@@ -1,0 +1,538 @@
+package pipeline_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/pipeline"
+)
+
+type fakeParts map[string]bool
+
+func (f fakeParts) Known(id string) bool { return f[id] }
+
+var parts = fakeParts{"sh": true, "agent": true, "stdout": true}
+
+func parse(t *testing.T, src string) *pipeline.Spec {
+	t.Helper()
+	s, err := pipeline.Parse("t.mill.yaml", []byte(src))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	return s
+}
+
+func compile(s *pipeline.Spec) (*pipeline.Graph, error) {
+	env, err := expr.NewEnv()
+	if err != nil {
+		return nil, err
+	}
+	return pipeline.Compile(s, env, parts)
+}
+
+func mustCompile(t *testing.T, src string) *pipeline.Graph {
+	t.Helper()
+	g, err := compile(parse(t, src))
+	if err != nil {
+		t.Fatalf("compile: %v", errs.Format(err))
+	}
+	return g
+}
+
+func asErr(t *testing.T, err error) *errs.Error {
+	t.Helper()
+	var e *errs.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("want *errs.Error, got %T: %v", err, err)
+	}
+	return e
+}
+
+func compileErr(t *testing.T, src string) *errs.Error {
+	t.Helper()
+	_, err := compile(parse(t, src))
+	if err == nil {
+		t.Fatal("want compile error, got nil")
+	}
+	return asErr(t, err)
+}
+
+func node(g *pipeline.Graph, id string) *pipeline.Node {
+	for _, n := range g.Nodes {
+		if n.ID == id {
+			return n
+		}
+	}
+	return nil
+}
+
+func ids(g *pipeline.Graph) []string {
+	var out []string
+	for _, n := range g.Nodes {
+		out = append(out, n.ID)
+	}
+	return out
+}
+
+func TestParseOrder(t *testing.T) {
+	s := parse(t, `mill: 1
+name: order
+inputs:
+  z: {type: string}
+  a: {type: string}
+nodes:
+  b: {uses: sh}
+  a: {uses: sh}
+outputs:
+  y: "1"
+  x: "2"
+`)
+	if s.Nodes[0].ID != "b" || s.Nodes[1].ID != "a" {
+		t.Errorf("node order: %+v", s.Nodes)
+	}
+	if s.Inputs[0].Name != "z" || s.Inputs[1].Name != "a" {
+		t.Errorf("input order: %+v", s.Inputs)
+	}
+	if s.Outputs[0].Name != "y" || s.Outputs[1].Name != "x" {
+		t.Errorf("output order: %+v", s.Outputs)
+	}
+	if s.Nodes[0].Pos != (pipeline.Pos{Line: 7, Col: 3}) {
+		t.Errorf("node b pos: %+v", s.Nodes[0].Pos)
+	}
+	if s.Mill != 1 || s.Name != "order" || s.Path != "t.mill.yaml" {
+		t.Errorf("header: %+v", s)
+	}
+}
+
+func TestParseErrors(t *testing.T) {
+	cases := []struct {
+		name, src, code, msg string
+		line                 int
+	}{
+		{"bad indentation", "mill: 1\nname: x\nnodes:\n  a:\n\tuses: sh\n", "M2101", "", 5},
+		{"yaml syntax", "mill: 1\nnodes: [\n", "M2101", "", 0},
+		{"mill 2", "mill: 2\nname: x\nnodes:\n  a: {uses: sh}\n", "M3001", "unsupported mill version 2", 1},
+		{"mill missing", "name: x\nnodes:\n  a: {uses: sh}\n", "M3002", `missing required key "mill"`, 0},
+		{"mill not int", "mill: one\nnodes:\n  a: {uses: sh}\n", "M3001", "unsupported mill version one", 1},
+		{"nodes missing", "mill: 1\nname: x\n", "M3002", `missing required key "nodes"`, 0},
+		{"top-level unknown", "mill: 1\nname: x\ntags: [a]\nnodes:\n  a: {uses: sh}\n", "M3001", `unknown key "tags"`, 3},
+		{"node unknown key", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    retry: 3\n", "M3001", `unknown key "retry"`, 6},
+		{"missing uses", "mill: 1\nname: x\nnodes:\n  a:\n    with: {run: x}\n", "M3002", `node "a" is missing required key "uses"`, 4},
+		{"duplicate node", "mill: 1\nname: x\nnodes:\n  a: {uses: sh}\n  a: {uses: sh}\n", "M2101", `duplicate key "a"`, 5},
+		{"with not map", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    with: [1]\n", "M2101", "`with` must be a mapping", 6},
+		{"in wrong type", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    in: {x: 1}\n", "M2101", "`in` must be a node id or a list of node ids", 6},
+		{"input unknown key", "mill: 1\nname: x\ninputs:\n  r:\n    kind: string\nnodes:\n  a: {uses: sh}\n", "M3001", `unknown key "kind"`, 5},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := pipeline.Parse("p.mill.yaml", []byte(c.src))
+			if err == nil {
+				t.Fatal("want error")
+			}
+			e := asErr(t, err)
+			if e.Code != c.code {
+				t.Errorf("code %s, want %s (%s)", e.Code, c.code, e.Message)
+			}
+			if c.msg != "" && e.Message != c.msg {
+				t.Errorf("message %q, want %q", e.Message, c.msg)
+			}
+			if c.line != 0 && e.Line != c.line {
+				t.Errorf("line %d, want %d", e.Line, c.line)
+			}
+			if e.File != "p.mill.yaml" {
+				t.Errorf("file %q", e.File)
+			}
+			if c.line != 0 && e.Source == "" {
+				t.Error("want Source line")
+			}
+		})
+	}
+}
+
+func TestPrimaryUpstream(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+nodes:
+  plan: {uses: sh}
+  review:
+    uses: agent
+    with: {prompt: "${{ nodes.plan.item }}"}
+  pr:
+    uses: sh
+    with:
+      run: "echo ${{ nodes.review.item }} ${{ nodes.plan.item }}"
+`)
+	pr := node(g, "pr")
+	if !reflect.DeepEqual(pr.In, []string{"review"}) {
+		t.Errorf("pr.In = %v", pr.In)
+	}
+	if !reflect.DeepEqual(pr.After, []string{"plan", "review"}) {
+		t.Errorf("pr.After = %v", pr.After)
+	}
+	if pr.Source || node(g, "review").Source || !node(g, "plan").Source {
+		t.Error("only plan is a source")
+	}
+	if !reflect.DeepEqual(node(g, "review").In, []string{"plan"}) {
+		t.Errorf("review.In = %v", node(g, "review").In)
+	}
+}
+
+func TestExplicitIn(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+nodes:
+  a: {uses: sh}
+  b: {uses: sh}
+  c:
+    uses: sh
+    in: [a, b]
+    with: {run: "echo ${{ nodes.a.item }}"}
+  d:
+    uses: sh
+    in: a
+`)
+	if got := node(g, "c").In; !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("c.In = %v", got)
+	}
+	if got := node(g, "c").After; !reflect.DeepEqual(got, []string{"a", "b"}) {
+		t.Errorf("c.After = %v", got)
+	}
+	if got := node(g, "d").In; !reflect.DeepEqual(got, []string{"a"}) {
+		t.Errorf("d.In (scalar form) = %v", got)
+	}
+	if node(g, "c").Source || node(g, "d").Source {
+		t.Error("nodes with in: are not sources")
+	}
+}
+
+func TestAmbiguous(t *testing.T) {
+	e := compileErr(t, `mill: 1
+nodes:
+  a: {uses: sh}
+  b: {uses: sh}
+  c:
+    uses: sh
+    with: {run: "echo ${{ nodes.a.item }} ${{ nodes.b.item }}"}
+`)
+	if e.Code != "M3021" || e.Help != "in: [a, b]" {
+		t.Errorf("got %s help %q", e.Code, e.Help)
+	}
+	if e.Line != 5 || e.File != "t.mill.yaml" {
+		t.Errorf("pos %s:%d", e.File, e.Line)
+	}
+}
+
+func TestCycle(t *testing.T) {
+	e := compileErr(t, `mill: 1
+nodes:
+  a:
+    uses: sh
+    with: {x: "${{ nodes.b.item }}"}
+  b:
+    uses: sh
+    with: {x: "${{ nodes.a.item }}"}
+`)
+	if e.Code != "M3020" || !strings.Contains(e.Message, "a → b → a") {
+		t.Errorf("got %s: %s", e.Code, e.Message)
+	}
+	e = compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with: {x: \"${{ nodes.a.item }}\"}\n")
+	if e.Code != "M3020" || !strings.Contains(e.Message, "a → a") {
+		t.Errorf("self cycle: %s: %s", e.Code, e.Message)
+	}
+}
+
+func TestUnknownRefs(t *testing.T) {
+	src := `mill: 1
+inputs:
+  repo: {type: string}
+nodes:
+  plan: {uses: sh}
+  show:
+    uses: sh
+    with:
+      run: echo ${{ nodes.plann.item }}
+`
+	e := compileErr(t, src)
+	if e.Code != "M3012" {
+		t.Fatalf("code %s", e.Code)
+	}
+	if e.Line != 9 || e.Col != 17 {
+		t.Errorf("pos %d:%d, want 9:17", e.Line, e.Col)
+	}
+	if e.Help != "did you mean nodes.plan" {
+		t.Errorf("help %q", e.Help)
+	}
+	if !strings.Contains(e.Source, "plann") || e.File != "t.mill.yaml" {
+		t.Errorf("source %q file %q", e.Source, e.File)
+	}
+
+	e = compileErr(t, strings.Replace(src, "nodes.plann.item", "inputs.rep", 1))
+	if e.Code != "M3013" || e.Help != "did you mean inputs.repo" || e.Line != 9 {
+		t.Errorf("inputs: %s %q line %d", e.Code, e.Help, e.Line)
+	}
+
+	e = compileErr(t, strings.Replace(src, "nodes.plann.item", `nodes["zzzzzz"].item`, 1))
+	if e.Code != "M3012" || e.Help == "" || strings.Contains(e.Help, "did you mean") {
+		t.Errorf("far name: %s help %q", e.Code, e.Help)
+	}
+
+	// Unknown ids in outputs and in `in:` too.
+	e = compileErr(t, "mill: 1\nnodes:\n  a: {uses: sh}\noutputs:\n  x: ${{ nodes.b.item }}\n")
+	if e.Code != "M3012" || e.Line != 5 {
+		t.Errorf("outputs: %s line %d", e.Code, e.Line)
+	}
+	e = compileErr(t, "mill: 1\nnodes:\n  aa: {uses: sh}\n  b:\n    uses: sh\n    in: [ab]\n")
+	if e.Code != "M3012" || e.Line != 6 || e.Help != "did you mean aa" {
+		t.Errorf("in: %s line %d help %q", e.Code, e.Line, e.Help)
+	}
+}
+
+func TestUnknownPart(t *testing.T) {
+	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: http\n")
+	if e.Code != "M5101" || e.Message != `unknown part "http" (M0 has sh, agent, stdout)` {
+		t.Errorf("got %s: %s", e.Code, e.Message)
+	}
+	if e.Line != 4 || e.Col != 11 {
+		t.Errorf("pos %d:%d, want 4:11", e.Line, e.Col)
+	}
+}
+
+func TestSources(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+nodes:
+  second: {uses: sh}
+  first: {uses: sh}
+`)
+	if !reflect.DeepEqual(ids(g), []string{"second", "first"}) {
+		t.Errorf("order %v", ids(g))
+	}
+	for _, n := range g.Nodes {
+		if !n.Source || len(n.In) != 0 || len(n.After) != 0 {
+			t.Errorf("%s: %+v", n.ID, n)
+		}
+	}
+}
+
+func TestTopoTieBreak(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+nodes:
+  c:
+    uses: sh
+    with: {x: "${{ nodes.a.item }}"}
+  b: {uses: sh}
+  a: {uses: sh}
+  d:
+    uses: sh
+    with: {x: "${{ nodes.c.item }}"}
+`)
+	// ready initially: b, a (file order b before a); after a: c; then d.
+	if got := ids(g); !reflect.DeepEqual(got, []string{"b", "a", "c", "d"}) {
+		t.Errorf("order %v", got)
+	}
+}
+
+func TestInputsAndLiterals(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "hello.mill.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := pipeline.Parse("hello.mill.yaml", data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Inputs) != 3 {
+		t.Fatalf("inputs %+v", s.Inputs)
+	}
+	who, times, ratio := s.Inputs[0], s.Inputs[1], s.Inputs[2]
+	if who.Type != "string" || who.Default != "mill" || !who.HasDefault || who.Description != "Whom to greet" {
+		t.Errorf("who %+v", who)
+	}
+	if v, ok := times.Default.(int64); !ok || v != 2 {
+		t.Errorf("times default %#v, want int64(2)", times.Default)
+	}
+	if v, ok := ratio.Default.(float64); !ok || v != 1.5 {
+		t.Errorf("ratio default %#v, want float64(1.5)", ratio.Default)
+	}
+	g, err := compile(s)
+	if err != nil {
+		t.Fatal(errs.Format(err))
+	}
+	if g.Name != "hello" || len(g.Outputs) != 1 || g.Outputs[0].Name != "greeting" {
+		t.Errorf("graph %+v", g)
+	}
+	if !reflect.DeepEqual(ids(g), []string{"greet", "show"}) {
+		t.Errorf("order %v", ids(g))
+	}
+	if g.Nodes[0].IO != "plain" {
+		t.Errorf("io %q", g.Nodes[0].IO)
+	}
+}
+
+func TestWithTree(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+nodes:
+  a:
+    uses: sh
+    with:
+      n: 3
+      f: 2.5
+      ok: true
+      nothing: null
+      list: [1, "x ${{ inputs.k }}"]
+      deep: {s: "lit"}
+inputs:
+  k: {type: string}
+`)
+	w, ok := node(g, "a").With.(map[string]any)
+	if !ok {
+		t.Fatalf("With is %T", node(g, "a").With)
+	}
+	if w["n"] != int64(3) || w["f"] != 2.5 || w["ok"] != true || w["nothing"] != nil {
+		t.Errorf("scalars %#v", w)
+	}
+	l := w["list"].([]any)
+	if l[0] != int64(1) {
+		t.Errorf("list[0] %#v", l[0])
+	}
+	if tpl, ok := l[1].(*expr.Template); !ok || tpl.IsLiteral() {
+		t.Errorf("list[1] %#v", l[1])
+	}
+	if tpl, ok := w["deep"].(map[string]any)["s"].(*expr.Template); !ok || !tpl.IsLiteral() {
+		t.Errorf("deep.s %#v", w["deep"])
+	}
+}
+
+func TestExprErrorPositions(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "bad-expr.mill.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	quotedOnly := strings.Replace(string(data), "      plain: x ${{ 1 + }} y\n", "", 1)
+	for _, c := range []struct {
+		name string
+		src  string
+		line int
+	}{
+		{"plain", string(data), 7},
+		{"quoted", quotedOnly, 7},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			e := compileErr(t, c.src)
+			if e.Code != "M3101" {
+				t.Fatalf("code %s: %s", e.Code, e.Message)
+			}
+			if e.File != "t.mill.yaml" || e.Line != c.line {
+				t.Errorf("pos %s:%d:%d, want line %d", e.File, e.Line, e.Col, c.line)
+			}
+			if strings.Contains(e.Message, "(offset") {
+				t.Errorf("message keeps relative offset: %q", e.Message)
+			}
+			if !strings.Contains(e.Source, "${{ 1 + }}") {
+				t.Fatalf("source %q", e.Source)
+			}
+			// the error lands inside the expression: after `${{`, no later than `}}`.
+			lo := strings.Index(e.Source, "${{") + 1
+			hi := strings.Index(e.Source, "}}") + 1
+			if e.Col < lo || e.Col > hi {
+				t.Errorf("col %d outside [%d,%d] in %q", e.Col, lo, hi, e.Source)
+			}
+		})
+	}
+}
+
+func TestBlockScalarPosition(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "block-error.mill.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := compileErr(t, string(data))
+	if e.Code != "M3012" {
+		t.Fatalf("code %s", e.Code)
+	}
+	// `        echo ${{ nodes.nope.item }}` is file line 9; `${{` is at col 14.
+	if e.Line != 9 || e.Col != 14 {
+		t.Errorf("pos %d:%d, want 9:14", e.Line, e.Col)
+	}
+	if e.Source != "        echo ${{ nodes.nope.item }}" {
+		t.Errorf("source %q", e.Source)
+	}
+}
+
+func TestBlockScalarExprError(t *testing.T) {
+	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n      run: |\n        echo one\n        echo ${{ 1 + }}\n")
+	if e.Code != "M3101" || e.Line != 8 {
+		t.Fatalf("got %s line %d: %s", e.Code, e.Line, e.Message)
+	}
+	// The error points inside the expression on the file line.
+	if e.Col < 14 || e.Col > len(e.Source) {
+		t.Errorf("col %d in %q", e.Col, e.Source)
+	}
+}
+
+func TestBundleHash(t *testing.T) {
+	src := []byte("mill: 1\nnodes:\n  a: {uses: sh}\n")
+	s, err := pipeline.Parse("/x/y.mill.yaml", src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := compile(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(src)
+	all := sha256.Sum256([]byte("mill-bundle-v1\n/x/y.mill.yaml\n" + hex.EncodeToString(sum[:])))
+	want := "sha256:" + hex.EncodeToString(all[:])
+	if g.BundleHash != want {
+		t.Errorf("hash %s want %s", g.BundleHash, want)
+	}
+}
+
+func TestNameFallback(t *testing.T) {
+	s, err := pipeline.Parse("/x/demo.mill.yaml", []byte("mill: 1\nnodes:\n  a: {uses: sh}\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := compile(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Name != "demo" {
+		t.Errorf("name %q", g.Name)
+	}
+}
+
+func TestExprErrorPositionsShifted(t *testing.T) {
+	// An escape in a quoted scalar and a folded plain scalar both shift
+	// offsets inside the string; the error still lands on the right file line.
+	cases := []struct {
+		name, with string
+		line, col  int
+	}{
+		{"escape", `      x: "abc\n ${{ 1 + }}"`, 6, 24},
+		{"multiline plain", "      x: plain one\n        two ${{ 1 + }}", 7, 20},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n"+c.with+"\n")
+			if e.Code != "M3101" || e.Line != c.line || e.Col != c.col {
+				t.Errorf("got %s %d:%d, want %d:%d", e.Code, e.Line, e.Col, c.line, c.col)
+			}
+			if !strings.Contains(e.Source, "${{ 1 + }}") {
+				t.Errorf("source %q", e.Source)
+			}
+		})
+	}
+}
+
+func TestBareNodesRefMapped(t *testing.T) {
+	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n      x: ${{ nodes }}\n")
+	if e.Code != "M3101" || e.Line != 6 || e.File != "t.mill.yaml" {
+		t.Errorf("got %s %s:%d", e.Code, e.File, e.Line)
+	}
+}

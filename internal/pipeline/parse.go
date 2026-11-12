@@ -1,0 +1,440 @@
+package pipeline
+
+import (
+	"crypto/sha256"
+	"errors"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/TristanBietsch/mill/internal/errs"
+	"go.yaml.in/yaml/v4"
+)
+
+const (
+	codeYAML    = "M2101"
+	codeUnknown = "M3001"
+	codeMissing = "M3002"
+
+	tagNull  = "!!null"
+	tagBool  = "!!bool"
+	tagInt   = "!!int"
+	tagFloat = "!!float"
+)
+
+const (
+	topKeys   = "mill, name, description, inputs, nodes, outputs"
+	nodeKeys  = "uses, with, in, io"
+	inputKeys = "type, description, default"
+)
+
+// Parse reads the M0 pipeline subset from src. path is used in diagnostics
+// and the bundle hash. Nodes, inputs and outputs keep file order; every
+// diagnostic is an *errs.Error carrying file, line, column and source line.
+func Parse(path string, src []byte) (*Spec, error) {
+	s := &Spec{
+		Path:  path,
+		lines: strings.Split(string(src), "\n"),
+		src:   sha256.Sum256(src),
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(src, &doc); err != nil {
+		return nil, s.yamlErr(err)
+	}
+	if len(doc.Content) == 0 {
+		return nil, s.errAt(codeYAML, "empty pipeline file", 0, 0, "start with mill: 1")
+	}
+	root := resolve(doc.Content[0])
+	pairs, err := s.pairs(root, "the pipeline file")
+	if err != nil {
+		return nil, err
+	}
+	var haveMill, haveNodes bool
+	for _, p := range pairs {
+		v := resolve(p.val)
+		switch p.key.Value {
+		case "mill":
+			haveMill = true
+			if err := s.parseMill(v); err != nil {
+				return nil, err
+			}
+		case "name":
+			if s.Name, err = s.text(v, "name"); err != nil {
+				return nil, err
+			}
+		case "description":
+			if s.Description, err = s.text(v, "description"); err != nil {
+				return nil, err
+			}
+		case "inputs":
+			if err := s.parseInputs(v); err != nil {
+				return nil, err
+			}
+		case "nodes":
+			haveNodes = true
+			if err := s.parseNodes(v); err != nil {
+				return nil, err
+			}
+		case "outputs":
+			if err := s.parseOutputs(v); err != nil {
+				return nil, err
+			}
+		default:
+			return nil, s.unknownKey(p.key, topKeys)
+		}
+	}
+	if !haveMill {
+		return nil, s.errAt(codeMissing, `missing required key "mill"`, 0, 0, "start the file with mill: 1")
+	}
+	if !haveNodes {
+		return nil, s.errAt(codeMissing, `missing required key "nodes"`, 0, 0, "add a nodes: mapping of node id to definition")
+	}
+	return s, nil
+}
+
+type pair struct{ key, val *yaml.Node }
+
+func resolve(n *yaml.Node) *yaml.Node {
+	for n.Kind == yaml.AliasNode && n.Alias != nil {
+		n = n.Alias
+	}
+	return n
+}
+
+func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == tagNull }
+
+func nodePos(n *yaml.Node) Pos { return Pos{Line: n.Line, Col: n.Column} }
+
+// pairs returns the key/value pairs of mapping n in file order, rejecting
+// non-scalar keys and duplicate keys.
+func (s *Spec) pairs(n *yaml.Node, what string) ([]pair, error) {
+	if n.Kind != yaml.MappingNode {
+		return nil, s.errAt(codeYAML, what+" must be a mapping", n.Line, n.Column, "")
+	}
+	seen := map[string]bool{}
+	out := make([]pair, 0, len(n.Content)/2)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := resolve(n.Content[i])
+		if k.Kind != yaml.ScalarNode {
+			return nil, s.errAt(codeYAML, "mapping keys must be plain text", k.Line, k.Column, "")
+		}
+		if seen[k.Value] {
+			return nil, s.errAt(codeYAML, "duplicate key "+strconv.Quote(k.Value), k.Line, k.Column, "")
+		}
+		seen[k.Value] = true
+		out = append(out, pair{k, n.Content[i+1]})
+	}
+	return out, nil
+}
+
+func (s *Spec) unknownKey(k *yaml.Node, allowed string) *errs.Error {
+	return s.errAt(codeUnknown, "unknown key "+strconv.Quote(k.Value), k.Line, k.Column,
+		"M0 accepts only: "+allowed)
+}
+
+// text returns the string value of scalar n (empty for null).
+func (s *Spec) text(n *yaml.Node, what string) (string, error) {
+	if n.Kind != yaml.ScalarNode {
+		return "", s.errAt(codeYAML, "`"+what+"` must be a text value", n.Line, n.Column, "")
+	}
+	if n.Tag == tagNull {
+		return "", nil
+	}
+	return n.Value, nil
+}
+
+func (s *Spec) parseMill(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.Tag != tagInt || n.Value != "1" {
+		v := n.Value
+		if n.Kind != yaml.ScalarNode {
+			v = "(not a number)"
+		}
+		return s.errAt(codeUnknown, "unsupported mill version "+v, n.Line, n.Column, "set mill: 1")
+	}
+	s.Mill = 1
+	return nil
+}
+
+func (s *Spec) parseInputs(n *yaml.Node) error {
+	if n.Tag == tagNull && n.Kind == yaml.ScalarNode {
+		return nil
+	}
+	ps, err := s.pairs(n, "`inputs`")
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		d := InputDecl{Name: p.key.Value, Pos: nodePos(p.key)}
+		v := resolve(p.val)
+		if isNull(v) {
+			s.Inputs = append(s.Inputs, d)
+			continue
+		}
+		fields, err := s.pairs(v, "input "+strconv.Quote(d.Name))
+		if err != nil {
+			return err
+		}
+		for _, f := range fields {
+			fv := resolve(f.val)
+			switch f.key.Value {
+			case "type":
+				d.Type, err = s.text(fv, "type")
+			case "description":
+				d.Description, err = s.text(fv, "description")
+			case "default":
+				d.HasDefault = true
+				d.Default, err = s.tree(fv, "", map[string]Pos{})
+			default:
+				return s.unknownKey(f.key, inputKeys)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		s.Inputs = append(s.Inputs, d)
+	}
+	return nil
+}
+
+func (s *Spec) parseNodes(n *yaml.Node) error {
+	var ps []pair
+	if !isNull(n) {
+		var err error
+		if ps, err = s.pairs(n, "`nodes`"); err != nil {
+			return err
+		}
+	}
+	if len(ps) == 0 {
+		return s.errAt(codeMissing, "`nodes` must declare at least one node", n.Line, n.Column, "add a node with uses: sh")
+	}
+	for _, p := range ps {
+		ns, err := s.parseNode(p)
+		if err != nil {
+			return err
+		}
+		s.Nodes = append(s.Nodes, ns)
+	}
+	return nil
+}
+
+func (s *Spec) parseNode(p pair) (NodeSpec, error) {
+	ns := NodeSpec{ID: p.key.Value, Pos: nodePos(p.key), WithPos: map[string]Pos{}}
+	v := resolve(p.val)
+	var fields []pair
+	if !isNull(v) {
+		var err error
+		if fields, err = s.pairs(v, "node "+strconv.Quote(ns.ID)); err != nil {
+			return ns, err
+		}
+	}
+	for _, f := range fields {
+		fv := resolve(f.val)
+		var err error
+		switch f.key.Value {
+		case "uses":
+			ns.usesPos = leafPos(fv, s.lines)
+			ns.Uses, err = s.text(fv, "uses")
+		case "io":
+			ns.IO, err = s.text(fv, "io")
+		case "with":
+			err = s.parseWith(&ns, fv)
+		case "in":
+			err = s.parseIn(&ns, fv)
+		default:
+			return ns, s.unknownKey(f.key, nodeKeys)
+		}
+		if err != nil {
+			return ns, err
+		}
+	}
+	if ns.Uses == "" {
+		return ns, s.errAt(codeMissing, "node "+strconv.Quote(ns.ID)+` is missing required key "uses"`,
+			ns.Pos.Line, ns.Pos.Col, "add uses: sh, agent or stdout")
+	}
+	return ns, nil
+}
+
+func (s *Spec) parseWith(ns *NodeSpec, n *yaml.Node) error {
+	ns.With = map[string]any{}
+	if isNull(n) {
+		return nil
+	}
+	if n.Kind != yaml.MappingNode {
+		return s.errAt(codeYAML, "`with` must be a mapping", n.Line, n.Column, "")
+	}
+	t, err := s.tree(n, "", ns.WithPos)
+	if err != nil {
+		return err
+	}
+	ns.With = t.(map[string]any)
+	return nil
+}
+
+func (s *Spec) parseIn(ns *NodeSpec, n *yaml.Node) error {
+	bad := func() error {
+		return s.errAt(codeYAML, "`in` must be a node id or a list of node ids", n.Line, n.Column, "")
+	}
+	switch {
+	case isNull(n):
+		return nil
+	case n.Kind == yaml.ScalarNode:
+		ns.In = []string{n.Value}
+		ns.inPos = []Pos{leafPos(n, s.lines)}
+	case n.Kind == yaml.SequenceNode:
+		ns.In = []string{}
+		for _, c := range n.Content {
+			c = resolve(c)
+			if c.Kind != yaml.ScalarNode {
+				return bad()
+			}
+			ns.In = append(ns.In, c.Value)
+			ns.inPos = append(ns.inPos, leafPos(c, s.lines))
+		}
+	default:
+		return bad()
+	}
+	return nil
+}
+
+func (s *Spec) parseOutputs(n *yaml.Node) error {
+	if isNull(n) {
+		return nil
+	}
+	ps, err := s.pairs(n, "`outputs`")
+	if err != nil {
+		return err
+	}
+	for _, p := range ps {
+		v := resolve(p.val)
+		if v.Kind != yaml.ScalarNode {
+			return s.errAt(codeYAML, "output "+strconv.Quote(p.key.Value)+" must be an expression string",
+				v.Line, v.Column, "")
+		}
+		s.Outputs = append(s.Outputs, OutputSpec{Name: p.key.Value, Expr: v.Value, Pos: leafPos(v, s.lines)})
+	}
+	return nil
+}
+
+// tree converts a YAML value to plain Go (map[string]any, []any, string,
+// int64, float64, bool, nil) and records, for every nested value, the file
+// position of its text in wp under its path.
+func (s *Spec) tree(n *yaml.Node, path string, wp map[string]Pos) (any, error) {
+	n = resolve(n)
+	if path != "" {
+		wp[path] = leafPos(n, s.lines)
+	}
+	switch n.Kind {
+	case yaml.MappingNode:
+		ps, err := s.pairs(n, "this mapping")
+		if err != nil {
+			return nil, err
+		}
+		m := make(map[string]any, len(ps))
+		for _, p := range ps {
+			v, err := s.tree(p.val, joinPath(path, p.key.Value), wp)
+			if err != nil {
+				return nil, err
+			}
+			m[p.key.Value] = v
+		}
+		return m, nil
+	case yaml.SequenceNode:
+		l := make([]any, 0, len(n.Content))
+		for i, c := range n.Content {
+			v, err := s.tree(c, path+"["+strconv.Itoa(i)+"]", wp)
+			if err != nil {
+				return nil, err
+			}
+			l = append(l, v)
+		}
+		return l, nil
+	case yaml.ScalarNode:
+		return s.scalar(n)
+	default:
+		return nil, s.errAt(codeYAML, "unsupported YAML value", n.Line, n.Column, "")
+	}
+}
+
+// scalar decodes a scalar by its resolved tag: whole numbers become int64,
+// fractional ones float64; anything unrecognised stays text.
+func (s *Spec) scalar(n *yaml.Node) (any, error) {
+	var err error
+	switch n.Tag {
+	case tagNull:
+		return nil, nil
+	case tagBool:
+		var b bool
+		err = n.Decode(&b)
+		return b, s.numErr(err, n)
+	case tagInt:
+		var i int64
+		err = n.Decode(&i)
+		return i, s.numErr(err, n)
+	case tagFloat:
+		var f float64
+		err = n.Decode(&f)
+		return f, s.numErr(err, n)
+	default:
+		return n.Value, nil
+	}
+}
+
+func (s *Spec) numErr(err error, n *yaml.Node) error {
+	if err == nil {
+		return nil
+	}
+	return s.errAt(codeYAML, "cannot read "+strconv.Quote(n.Value)+" as a "+strings.TrimPrefix(n.Tag, "!!"),
+		n.Line, n.Column, "")
+}
+
+func joinPath(parent, key string) string {
+	if parent == "" {
+		return key
+	}
+	return parent + "." + key
+}
+
+// leafPos is where the text of scalar n starts in the file: after the
+// opening quote of a quoted scalar, on the first content line (at the
+// content's indentation) of a block scalar.
+func leafPos(n *yaml.Node, lines []string) Pos {
+	switch {
+	case n.Kind == yaml.ScalarNode && n.Style&(yaml.LiteralStyle|yaml.FoldedStyle) != 0:
+		line := n.Line + 1
+		for i := line; i <= len(lines); i++ {
+			if t := strings.TrimLeft(lines[i-1], " "); strings.TrimSpace(t) != "" {
+				return Pos{Line: line, Col: len(lines[i-1]) - len(t) + 1}
+			}
+		}
+		return Pos{Line: line, Col: 1}
+	case n.Kind == yaml.ScalarNode && n.Style&(yaml.DoubleQuotedStyle|yaml.SingleQuotedStyle) != 0:
+		return Pos{Line: n.Line, Col: n.Column + 1}
+	default:
+		return nodePos(n)
+	}
+}
+
+var yamlLine = regexp.MustCompile(`line (\d+)`)
+
+// yamlErr converts a yaml/v4 load error to M2101 with the position it gives.
+func (s *Spec) yamlErr(err error) error {
+	var le *yaml.LoadError
+	var les *yaml.LoadErrors
+	switch {
+	case errors.As(err, &le):
+	case errors.As(err, &les) && len(les.Errors) > 0:
+		le = les.Errors[0]
+	}
+	if le != nil {
+		msg := le.Message
+		if msg == "" {
+			msg = err.Error()
+		}
+		return s.errAt(codeYAML, msg, le.Mark.Line, le.Mark.Column, "")
+	}
+	line := 0
+	if m := yamlLine.FindStringSubmatch(err.Error()); m != nil {
+		line, _ = strconv.Atoi(m[1])
+	}
+	return s.errAt(codeYAML, strings.TrimPrefix(err.Error(), "yaml: "), line, 0, "")
+}

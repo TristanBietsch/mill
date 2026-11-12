@@ -4,7 +4,10 @@ go 1.27
 
 toolchain go1.27.4
 
-require github.com/google/cel-go v0.30.0
+require (
+	github.com/google/cel-go v0.30.0
+	go.yaml.in/yaml/v4 v4.0.0
+)
 
 require (
 	cel.dev/expr v0.25.1 // indirect
