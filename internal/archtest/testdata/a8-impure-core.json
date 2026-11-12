@@ -1,0 +1,18 @@
+{
+  "Dir": "/src/mill/internal/clock",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/clock",
+  "Name": "clock",
+  "Imports": [
+    "time"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/core/ids",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/core/ids",
+  "Name": "ids",
+  "Imports": [
+    "fmt",
+    "github.com/google/uuid",
+    "github.com/TristanBietsch/mill/internal/clock"
+  ]
+}

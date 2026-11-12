@@ -1,0 +1,175 @@
+# copied from rex f792f1b, trimmed for mill M0
+# Base linter set from rex; depguard and forbidigo rules from
+# docs/plans/backend/layers.md §8.2-8.3 (M0 subset). `github.com/TristanBietsch/mill/internal` is spelled
+# out in every rule because YAML has no string variables.
+version: "2"
+linters:
+  default: none
+  enable:
+    - bodyclose
+    - contextcheck
+    - copyloopvar
+    - depguard
+    - durationcheck
+    - errcheck
+    - errorlint
+    - exhaustive
+    - forbidigo
+    - gocritic
+    - gosec
+    - govet
+    - ineffassign
+    - misspell
+    - nilerr
+    - noctx
+    - revive
+    - staticcheck
+    - unparam
+    - unused
+    - whitespace
+  settings:
+    exhaustive:
+      # A `default:` arm is an explicit "everything else" decision, so it
+      # counts as exhaustive.
+      default-signifies-exhaustive: true
+    gosec:
+      excludes:
+        # G304 (file inclusion via variable): mill reads user pipeline files
+        # and run-store paths built at runtime. Reading user-chosen files is
+        # the product.
+        - G304
+        # G204 (subprocess launched with variable): mill spawns the commands
+        # named in pipelines and the agent registry. Spawning them is the
+        # product.
+        - G204
+        # G104 (unhandled errors) duplicates errcheck, which is enabled and
+        # honors explicit `_ =` discards. It was hidden by the `legacy`
+        # exclusion preset, dropped because that preset also hid G301/G302.
+        - G104
+    revive:
+      rules:
+        - name: exported
+        - name: error-return
+        - name: error-naming
+        - name: unused-parameter
+          disabled: true
+    depguard:
+      rules:
+        L0-platform:
+          list-mode: strict
+          files: ["**/internal/errs/**", "**/internal/clock/**", "**/internal/paths/**", "**/internal/mlog/**",
+                  "**/internal/version/**", "**/internal/metrics/**", "**/internal/lock/**", "**/internal/proc/**",
+                  "**/internal/redact/**", "**/internal/wire/jsonl/**", "!$test"]
+          allow: [$gostd, golang.org/x/sys, golang.org/x/term,
+                  github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl]
+        L1-domain:
+          list-mode: strict
+          files: ["**/internal/core/**", "**/internal/partproto/**", "**/internal/wire/protocol/**", "!$test"]
+          allow: [$gostd,
+                  github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl,
+                  github.com/TristanBietsch/mill/internal/core, github.com/TristanBietsch/mill/internal/partproto, github.com/TristanBietsch/mill/internal/wire/protocol]
+        L1-pure-core:
+          list-mode: strict
+          files: ["**/internal/core/**", "!$test"]
+          allow: [$gostd, github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/core]
+        L2-language:
+          list-mode: strict
+          files: ["**/internal/expr/**", "**/internal/schema/**", "**/internal/pipeline/**", "!$test"]
+          allow: [$gostd,
+                  github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl,
+                  github.com/TristanBietsch/mill/internal/core, github.com/TristanBietsch/mill/internal/partproto, github.com/TristanBietsch/mill/internal/wire/protocol, github.com/TristanBietsch/mill/internal/expr, github.com/TristanBietsch/mill/internal/schema, github.com/TristanBietsch/mill/internal/pipeline,
+                  github.com/google/cel-go, cel.dev/expr, go.yaml.in/yaml/v4, github.com/santhosh-tekuri/jsonschema/v6,
+                  github.com/itchyny/gojq, github.com/bmatcuk/doublestar/v4]
+        L3-persistence:
+          list-mode: strict
+          files: ["**/internal/store/**", "!$test"]
+          allow: [$gostd,
+                  github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl,
+                  github.com/TristanBietsch/mill/internal/core, github.com/TristanBietsch/mill/internal/partproto, github.com/TristanBietsch/mill/internal/wire/protocol, github.com/TristanBietsch/mill/internal/store,
+                  modernc.org/sqlite, github.com/klauspost/compress]
+        L5-builtins-no-internals:
+          list-mode: lax
+          files: ["**/internal/parts/builtin/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/store, desc: "built-ins get storage through the Emitter (principle 7)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/engine, desc: "built-ins get sub-runs through HostServices (principle 7)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/runner, desc: "built-ins get a runner through HostServices (principle 7)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/workspace, desc: "built-ins get workspaces through HostServices (principle 7)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/secrets, desc: "built-ins get secrets through the SecretGrant (principle 7)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/parthost, desc: "parthost registers built-ins, not the reverse"}
+            - {pkg: github.com/TristanBietsch/mill/internal/trigger, desc: "built-ins may not import triggers"}
+            - {pkg: github.com/TristanBietsch/mill/internal/plugins, desc: "built-ins may not import plugins"}
+            - {pkg: github.com/TristanBietsch/mill/internal/config, desc: "config is data (rule 5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/drafter, desc: "not a built-in concern"}
+            - {pkg: github.com/TristanBietsch/mill/internal/wire/client, desc: "built-ins never dial the daemon"}
+            - {pkg: github.com/TristanBietsch/mill/internal/daemonctl, desc: "built-ins never start the daemon"}
+        L7-surface-closed:
+          list-mode: strict
+          files: ["**/internal/surface/**", "!**/internal/surface/cli/local/**", "**/cmd/mill/**", "!$test"]
+          allow: [$gostd,
+                  github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl,
+                  github.com/TristanBietsch/mill/internal/core, github.com/TristanBietsch/mill/internal/partproto, github.com/TristanBietsch/mill/internal/wire/protocol, github.com/TristanBietsch/mill/internal/expr, github.com/TristanBietsch/mill/internal/schema, github.com/TristanBietsch/mill/internal/pipeline,
+                  github.com/TristanBietsch/mill/internal/wire/client, github.com/TristanBietsch/mill/internal/daemonctl, github.com/TristanBietsch/mill/internal/config, github.com/TristanBietsch/mill/internal/surface,
+                  charm.land/bubbletea/v2, charm.land/lipgloss/v2, charm.land/bubbles/v2, github.com/rivo/uniseg,
+                  github.com/ebitengine/oto/v3, github.com/modelcontextprotocol/go-sdk, github.com/hinshun/vt10x,
+                  golang.org/x/term]
+        no-testutil-in-prod:
+          list-mode: lax
+          files: ["$all", "!$test", "!**/internal/testutil/**", "!**/internal/archtest/**"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/testutil, desc: "test helpers stay in tests"}
+            - {pkg: github.com/TristanBietsch/mill/internal/archtest, desc: "test helpers stay in tests"}
+    forbidigo:
+      forbid:
+        - pattern: ^time\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTimer|NewTicker)$
+          msg: "use the injected clock.Clock (layers.md §3 rule 7); tests use the fake clock"
+        - pattern: ^fmt\.Print(f|ln)?$
+          msg: "only surface/cli writes stdout in M0 (principle 6)"
+        - pattern: ^os\.(Stdout|Stderr)$
+          msg: "only surface/cli and cmd/* touch the process streams"
+        - pattern: ^os\.(Getenv|LookupEnv|Environ)$
+          msg: "env is read only in paths, config, secrets (env backend) and the step-env allowlist in proc/runner"
+        - pattern: ^exec\.Command(Context)?$
+          msg: "child processes start only through proc and runners"
+        - pattern: ^(log\.(Print|Fatal|Panic)\w*|slog\.(Debug|Info|Warn|Error|Default|SetDefault))$
+          msg: "log through the injected *slog.Logger from mlog"
+        - pattern: ^engine\.New$
+          msg: "only composition roots construct the engine (CA ch. 26)"
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - std-error-handling
+    rules:
+      - linters:
+          - unparam
+        path: _test\.go
+      # Tests are bounded by `go test -timeout`; per-call contexts add noise,
+      # not safety.
+      - linters:
+          - noctx
+        path: (_test\.go|internal/testutil/)
+      # internal/proc wraps os/exec.Command in proc.Command (ruling R4), the
+      # one place a child process is built without a context; proc.Start
+      # binds it to ctx.
+      - linters:
+          - noctx
+        path: internal/proc/
+        text: os/exec\.Command must not be called
+      # forbidigo exclusions, layers.md §8.3. M0 differs in one place: stdout
+      # is open to all of internal/surface/cli/ (M0 has no cli/core kit yet);
+      # M1 narrows it back to internal/surface/cli/core/.
+      - {path: internal/clock/, linters: [forbidigo], text: "time\\."}
+      - {path: "internal/surface/cli/|cmd/", linters: [forbidigo], text: "fmt\\.Print|os\\.(Stdout|Stderr)"}
+      - {path: "internal/paths/|internal/config/|internal/secrets/|internal/proc/|internal/runner/", linters: [forbidigo], text: "os\\.(Getenv|LookupEnv|Environ)"}
+      - {path: "internal/proc/|internal/runner/|internal/workspace/|internal/daemonctl/", linters: [forbidigo], text: "exec\\.Command"}
+      - {path: internal/mlog/, linters: [forbidigo], text: "slog\\."}
+      - {path: "internal/assemble/|internal/daemon/boot/|internal/surface/cli/local/", linters: [forbidigo], text: "engine\\.New"}
+      - {path: _test\.go, linters: [forbidigo], text: "time\\.|fmt\\.Print|os\\.(Getenv|Stdout|Stderr)|exec\\.Command|engine\\.New"}
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    generated: lax

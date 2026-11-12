@@ -1,0 +1,13 @@
+{
+  "Dir": "/src/mill/internal/store",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/store",
+  "Name": "store"
+}
+{
+  "Dir": "/src/mill/internal/surface/cli",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/surface/cli",
+  "Name": "cli",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/store"
+  ]
+}

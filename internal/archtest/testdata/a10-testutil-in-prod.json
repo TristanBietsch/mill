@@ -1,0 +1,19 @@
+{
+  "Dir": "/src/mill/internal/testutil/echoagent",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/testutil/echoagent",
+  "Name": "echoagent",
+  "Imports": [
+    "fmt"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/store",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/store",
+  "Name": "store",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/testutil/echoagent"
+  ],
+  "TestImports": [
+    "github.com/TristanBietsch/mill/internal/testutil/echoagent"
+  ]
+}
