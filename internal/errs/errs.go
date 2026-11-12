@@ -38,16 +38,21 @@ func Format(err error) string {
 				pos += ":" + strconv.Itoa(e.Col)
 			}
 		}
-		num := ""
+		// Always 3 spaces before corner and bars
+		b.WriteString("\n   ┌─ " + pos)
+
+		// Source line with right-aligned line number in 2-char field
 		if e.Line > 0 && e.Source != "" {
-			num = strconv.Itoa(e.Line)
-		}
-		pad := strings.Repeat(" ", len(num)+1)
-		b.WriteString("\n" + pad + "┌─ " + pos)
-		if num != "" {
-			b.WriteString("\n" + pad + "│")
-			b.WriteString("\n" + num + " │ " + e.Source)
-			b.WriteString("\n" + pad + "│")
+			b.WriteString("\n   │")
+			num := strconv.Itoa(e.Line)
+			var linePrefix string
+			if len(num) == 1 {
+				linePrefix = " " + num + " "
+			} else {
+				linePrefix = num + " "
+			}
+			b.WriteString("\n" + linePrefix + "│ " + e.Source)
+			b.WriteString("\n   │")
 		}
 	}
 	if e.Help != "" {

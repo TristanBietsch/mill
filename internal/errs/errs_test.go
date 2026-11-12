@@ -58,6 +58,56 @@ func TestErrorString(t *testing.T) {
 	}
 }
 
+func TestFormatGutterWidth(t *testing.T) {
+	cases := []struct {
+		name string
+		err  *errs.Error
+		want string
+	}{
+		{
+			name: "2-digit line with source",
+			err: &errs.Error{
+				Code:    "M3012",
+				Message: "test error",
+				File:    "test.yaml",
+				Line:    41,
+				Col:     13,
+				Source:  "some source line",
+			},
+			want: "error[M3012]: test error\n   ┌─ test.yaml:41:13\n   │\n41 │ some source line\n   │",
+		},
+		{
+			name: "1-digit line with source",
+			err: &errs.Error{
+				Code:    "M3012",
+				Message: "test error",
+				File:    "test.yaml",
+				Line:    7,
+				Col:     13,
+				Source:  "some source line",
+			},
+			want: "error[M3012]: test error\n   ┌─ test.yaml:7:13\n   │\n 7 │ some source line\n   │",
+		},
+		{
+			name: "File-only error (no line or source)",
+			err: &errs.Error{
+				Code:    "M1201",
+				Message: "file not found",
+				File:    "missing.yaml",
+			},
+			want: "error[M1201]: file not found\n   ┌─ missing.yaml",
+		},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := errs.Format(c.err)
+			if got != c.want {
+				t.Errorf("got:\n%q\nwant:\n%q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestExitCode(t *testing.T) {
 	cases := []struct {
 		err  error
