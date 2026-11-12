@@ -1,0 +1,23 @@
+package core
+
+// State is the lifecycle state of a run or node run (M0 subset).
+type State string
+
+// M0 states.
+const (
+	StatePending   State = "pending"
+	StateWorking   State = "working"
+	StateDone      State = "done"
+	StateFailed    State = "failed"
+	StateCancelled State = "cancelled"
+)
+
+// Terminal reports whether s is a final state.
+func (s State) Terminal() bool {
+	switch s {
+	case StateDone, StateFailed, StateCancelled:
+		return true
+	default:
+		return false
+	}
+}
