@@ -1,0 +1,213 @@
+//go:build unix
+
+package agent_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/TristanBietsch/mill/internal/clock"
+	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/partproto"
+	"github.com/TristanBietsch/mill/internal/parts/builtin/agent"
+	"github.com/TristanBietsch/mill/internal/proc"
+)
+
+// echoDir holds mill-echo-agent, built once for the package by TestMain.
+var echoDir string
+
+func TestMain(m *testing.M) {
+	os.Exit(testMain(m))
+}
+
+func testMain(m *testing.M) int {
+	dir, err := os.MkdirTemp("", "mill-echo-agent")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer os.RemoveAll(dir)
+	out, err := exec.Command("go", "build", "-o", filepath.Join(dir, "mill-echo-agent"),
+		"github.com/TristanBietsch/mill/internal/testutil/echoagent").CombinedOutput()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "go build echoagent: %v\n%s", err, out)
+		return 1
+	}
+	echoDir = dir
+	return m.Run()
+}
+
+// buildEcho puts the built mill-echo-agent dir first on PATH for the test.
+func buildEcho(t *testing.T) {
+	t.Helper()
+	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+func call(with map[string]any, extra map[string]string) partproto.Call {
+	return partproto.Call{
+		RunID: "rid",
+		Node:  "think",
+		NR:    "think@1",
+		With:  with,
+		Env:   proc.StepEnv("rid", "think", extra),
+	}
+}
+
+func run(c partproto.Call) (partproto.Result, error) {
+	return agent.New(clock.Real{}).Run(context.Background(), c)
+}
+
+func wantCode(t *testing.T, err error, code string) *errs.Error {
+	t.Helper()
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != code {
+		t.Fatalf("err = %v, want *errs.Error %s", err, code)
+	}
+	return e
+}
+
+func TestAgentEcho(t *testing.T) {
+	buildEcho(t)
+	res, err := run(call(map[string]any{"agent": "echo", "prompt": "hello"}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || string(res.Items[0]) != `"echo: hello"` {
+		t.Fatalf("items = %q", res.Items)
+	}
+}
+
+func TestAgentEchoJSON(t *testing.T) {
+	buildEcho(t)
+	res, err := run(call(map[string]any{"agent": "echo", "prompt": "hello"}, map[string]string{"ECHO_AGENT_JSON": "1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || string(res.Items[0]) != `{"ok":true}` {
+		t.Fatalf("items = %q", res.Items)
+	}
+}
+
+func TestAgentMissing(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, nil))
+	e := wantCode(t, err, "M6101")
+	if e.Message != "claude not found on PATH" {
+		t.Errorf("message = %q", e.Message)
+	}
+	if !strings.Contains(e.Help, "PATH=") || !strings.Contains(e.Help, "crontab") {
+		t.Errorf("help = %q, want PATH= and crontab", e.Help)
+	}
+}
+
+// The PATH in Call.Env decides, not the process PATH.
+func TestAgentResolvesAgainstCallEnvPath(t *testing.T) {
+	buildEcho(t) // process PATH has mill-echo-agent
+	c := call(map[string]any{"agent": "echo", "prompt": "hi"}, nil)
+	for i, kv := range c.Env {
+		if strings.HasPrefix(kv, "PATH=") {
+			c.Env[i] = "PATH=" + t.TempDir()
+		}
+	}
+	_, err := run(c)
+	_ = wantCode(t, err, "M6101")
+}
+
+func TestAgentFails(t *testing.T) {
+	buildEcho(t)
+	var stderr bytes.Buffer
+	c := call(map[string]any{"agent": "echo", "prompt": "hi"}, map[string]string{"ECHO_AGENT_EXIT": "2"})
+	c.Stderr = &stderr
+	res, err := run(c)
+	e := wantCode(t, err, "M6300")
+	if !strings.Contains(e.Message, "exit 2") || !strings.Contains(e.Message, "boom") {
+		t.Errorf("message = %q, want exit 2 and boom", e.Message)
+	}
+	if res.ExitCode != 2 {
+		t.Errorf("exit code = %d", res.ExitCode)
+	}
+	if !strings.Contains(stderr.String(), "boom") {
+		t.Errorf("Call.Stderr = %q, want boom", stderr.String())
+	}
+}
+
+func TestAgentModelSyntax(t *testing.T) {
+	// A fake claude that prints its argv as the result.
+	dir := t.TempDir()
+	script := "#!/bin/sh\nprintf '{\"result\":\"%s\"}' \"$*\"\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // a fake executable must be runnable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	a, err := run(call(map[string]any{"agent": "claude/haiku", "prompt": "hi"}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := run(call(map[string]any{"agent": "claude", "model": "haiku", "prompt": "hi"}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `"-p --output-format json --model haiku hi"`
+	if string(a.Items[0]) != want || string(b.Items[0]) != want {
+		t.Fatalf("a = %s b = %s, want %s", a.Items[0], b.Items[0], want)
+	}
+	// model overrides the id/model suffix
+	c, err := run(call(map[string]any{"agent": "claude/haiku", "model": "opus", "prompt": "hi"}, nil))
+	if err != nil || !strings.Contains(string(c.Items[0]), "--model opus") {
+		t.Fatalf("c = %s err = %v", c.Items, err)
+	}
+}
+
+func TestAgentBadWith(t *testing.T) {
+	for name, with := range map[string]map[string]any{
+		"no agent":      {"prompt": "x"},
+		"no prompt":     {"agent": "echo"},
+		"empty prompt":  {"agent": "echo", "prompt": "  "},
+		"unknown agent": {"agent": "nope", "prompt": "x"},
+		"unknown model": {"agent": "claude/gpt", "prompt": "x"},
+		"dir not str":   {"agent": "echo", "prompt": "x", "dir": 5},
+		"dir missing":   {"agent": "echo", "prompt": "x", "dir": "/no/such/dir"},
+	} {
+		_, err := run(call(with, nil))
+		if e := wantCode(t, err, "M5201"); e == nil {
+			t.Errorf("%s: no error", name)
+		}
+	}
+}
+
+func TestAgentDirTilde(t *testing.T) {
+	buildEcho(t)
+	home := t.TempDir()
+	c := call(map[string]any{"agent": "echo", "prompt": "hi", "dir": "~/"}, nil)
+	for i, kv := range c.Env {
+		if strings.HasPrefix(kv, "HOME=") {
+			c.Env[i] = "HOME=" + home
+		}
+	}
+	if _, err := run(c); err != nil {
+		t.Fatal(err)
+	}
+	c.With["dir"] = "~/nope"
+	_, err := run(c)
+	e := wantCode(t, err, "M5201")
+	if !strings.Contains(e.Message, filepath.Join(home, "nope")) {
+		t.Errorf("message = %q", e.Message)
+	}
+}
+
+func TestAgentCancel(t *testing.T) {
+	buildEcho(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := agent.New(clock.Real{}).Run(ctx, call(map[string]any{"agent": "echo", "prompt": "hi"}, nil))
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}

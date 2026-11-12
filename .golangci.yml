@@ -166,6 +166,8 @@ linters:
       - {path: "internal/proc/|internal/runner/|internal/workspace/|internal/daemonctl/", linters: [forbidigo], text: "exec\\.Command"}
       - {path: internal/mlog/, linters: [forbidigo], text: "slog\\."}
       - {path: "internal/assemble/|internal/daemon/boot/|internal/surface/cli/local/", linters: [forbidigo], text: "engine\\.New"}
+      # Test-helper binaries (echoagent) behave like real CLIs: own env, own streams.
+      - {path: internal/testutil/, linters: [forbidigo], text: "fmt\\.Print|os\\.(Getenv|Stdout|Stderr)"}
       - {path: _test\.go, linters: [forbidigo], text: "time\\.|fmt\\.Print|os\\.(Getenv|Stdout|Stderr)|exec\\.Command|engine\\.New"}
 formatters:
   enable:
