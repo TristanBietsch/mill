@@ -94,7 +94,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	}, res.Err
 }
 
-// checkInputs rejects --input names the pipeline does not declare (M1310).
+// checkInputs rejects --input names the pipeline does not declare (M1303).
 func checkInputs(declared []pipeline.InputDecl, given map[string]any) error {
 	names := make([]string, len(declared))
 	known := make(map[string]bool, len(declared))
@@ -107,7 +107,7 @@ func checkInputs(declared []pipeline.InputDecl, given map[string]any) error {
 			continue
 		}
 		return &errs.Error{
-			Code: "M1310", Message: fmt.Sprintf("unknown input %q", name),
+			Code: "M1303", Message: fmt.Sprintf("unknown input %q", name),
 			Help: inputHelp(name, names),
 		}
 	}

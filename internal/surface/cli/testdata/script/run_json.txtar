@@ -12,12 +12,12 @@ stdout '^\{"name":"world","x":\{"a":1\}\}$'
 
 # unknown input: did-you-mean, exit 5, nothing runs
 ! exec mill run n.mill.yaml --input m=2
-stderr 'error\[M1310\]: unknown input "m"'
+stderr 'error\[M1303\]: unknown input "m"'
 stderr 'help: did you mean n'
 ! stdout .
 
 ! exec mill run s.mill.yaml --input zzzzzz=1
-stderr 'error\[M1310\]: unknown input "zzzzzz"'
+stderr 'error\[M1303\]: unknown input "zzzzzz"'
 stderr 'help: declared inputs: x, name'
 
 # required input missing

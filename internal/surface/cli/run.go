@@ -174,9 +174,13 @@ func runCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if res.RunID == "" { // no run directory: the error decides the exit code
 		return fail(stderr, err)
 	}
+	if res.State == "done" || f.json {
+		// --json always ends with the run record once a run dir exists,
+		// so scripts get the run id and state on failure too (spec §14.1).
+		printResult(stdout, stderr, res, f.json)
+	}
 	switch res.State {
 	case "done":
-		printResult(stdout, res, f.json)
 		return exitOK
 	case "cancelled":
 		fmt.Fprintf(stderr, "cancelled · %s\n", res.Dir)
@@ -204,9 +208,10 @@ type runRecord struct {
 	Dir      string         `json:"dir"`
 }
 
-// printResult writes the final stdout line of a done run: the run record
-// with --json, else the outputs object when the pipeline declares outputs.
-func printResult(w io.Writer, res local.Result, asJSON bool) {
+// printResult writes the final stdout line: the run record with --json
+// (for any run that has a run dir), else, for a done run, the outputs
+// object when the pipeline declares outputs.
+func printResult(w, stderr io.Writer, res local.Result, asJSON bool) {
 	var v any
 	switch {
 	case asJSON:
@@ -224,7 +229,7 @@ func printResult(w io.Writer, res local.Result, asJSON bool) {
 	enc := json.NewEncoder(&buf)
 	enc.SetEscapeHTML(false)
 	if err := enc.Encode(v); err != nil {
-		fmt.Fprintf(os.Stderr, "error: encode result: %v\n", err)
+		fmt.Fprintf(stderr, "error: encode result: %v\n", err)
 		return
 	}
 	_, _ = w.Write(buf.Bytes())

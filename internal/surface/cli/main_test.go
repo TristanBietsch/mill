@@ -84,7 +84,7 @@ func TestMainRunExitCodes(t *testing.T) {
 		{"done", ok, nil, 0, "✓"},
 		{"failed", failing, nil, 1, "run dir: "},
 		{"compile error", typo, nil, 5, "error[M3012]"},
-		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1310]"},
+		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
 		{"unknown flag", ok, []string{"--nope"}, 5, "error[M1301]"},
 	}
 	for _, c := range cases {
@@ -98,6 +98,25 @@ func TestMainRunExitCodes(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", stderr, c.stderr)
 			}
 		})
+	}
+}
+
+func TestMainRunJSONRecordOnFailure(t *testing.T) {
+	failing := "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 4\"}\n"
+	p, _ := pipelineFile(t, failing)
+	code, stdout, _ := runMain(t, "run", p, "--json")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	var rec struct {
+		Run, Pipeline, State, Dir string
+		Outputs                   map[string]any
+	}
+	if err := json.Unmarshal([]byte(stdout), &rec); err != nil {
+		t.Fatalf("stdout is not one JSON record: %v\n%q", err, stdout)
+	}
+	if rec.State != "failed" || len(rec.Run) != 32 || rec.Pipeline != "f" || rec.Dir == "" {
+		t.Errorf("record = %+v, want state failed, a 32-char run id, pipeline f and a dir", rec)
 	}
 }
 

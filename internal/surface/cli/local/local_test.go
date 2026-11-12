@@ -116,7 +116,7 @@ nodes:
 		_, err := local.Run(context.Background(), local.Options{
 			File: file, StoreRoot: root, Inputs: map[string]any{c.given: 1},
 		})
-		if code(t, err) != "M1310" {
+		if code(t, err) != "M1303" {
 			t.Fatalf("%s: err = %v", c.given, err)
 		}
 		var e *errs.Error
