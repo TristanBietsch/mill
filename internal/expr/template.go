@@ -9,6 +9,8 @@ import (
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/google/cel-go/cel"
 	"github.com/google/cel-go/common/ast"
+	"github.com/google/cel-go/common/operators"
+	"github.com/google/cel-go/common/types"
 )
 
 // Vars is the data a Template is evaluated against. Now is supplied by the
@@ -75,13 +77,21 @@ func (e *Env) Compile(s string) (*Template, error) {
 		if iss != nil && iss.Err() != nil {
 			first := iss.Errors()[0]
 			off := base + exprOffset(sg.Expr, first.Location.Line(), first.Location.Column())
-			return nil, posError(s, off, "%s", first.Message)
+			pe := posError(s, off, "%s", first.Message)
+			if strings.Contains(first.Message, errDefaultArg) {
+				pe.Help = "use: x != null ? x : fallback"
+			}
+			return nil, pe
 		}
 		prog, err := e.env.Program(checked, cel.CostLimit(costLimit))
 		if err != nil {
 			return nil, posError(s, base, "%v", err)
 		}
-		collectRefs(checked.NativeRep().Expr(), nodes, inputs)
+		if bad, ok := collectRefs(checked.NativeRep().Expr(), nodes, inputs); !ok {
+			loc := checked.NativeRep().SourceInfo().GetStartLocation(bad)
+			off := base + exprOffset(sg.Expr, loc.Line(), loc.Column())
+			return nil, posError(s, off, `reference nodes by a literal id (nodes.<id> or nodes["<id>"]) so mill can order steps`)
+		}
 		t.segs = append(t.segs, tplSeg{expr: sg.Expr, prog: prog, isExpr: true})
 	}
 	t.refs = Refs{Nodes: sortedKeys(nodes), Inputs: sortedKeys(inputs)}
@@ -106,23 +116,52 @@ func exprOffset(src string, line, col int) int {
 	return off
 }
 
-func collectRefs(root ast.Expr, nodes, inputs map[string]bool) {
-	ast.PreOrderVisit(root, ast.NewExprVisitor(func(e ast.Expr) {
-		if e.Kind() != ast.SelectKind {
-			return
-		}
-		sel := e.AsSelect()
-		op := sel.Operand()
-		if op.Kind() != ast.IdentKind {
-			return
-		}
-		switch op.AsIdent() {
+// collectRefs records the nodes and inputs referenced by root: nodes.<id>,
+// nodes["id"], inputs.<k> and inputs["k"] (string-literal keys only). Bare
+// inputs is allowed and adds nothing. A bare nodes, or nodes[<non-literal>],
+// cannot be turned into dependency edges: ok is false and bad is the id of the
+// offending identifier.
+func collectRefs(root ast.Expr, nodes, inputs map[string]bool) (bad int64, ok bool) {
+	ok = true
+	handled := map[int64]bool{} // identifier ids already accounted for
+	record := func(base string, key string) {
+		switch base {
 		case "nodes":
-			nodes[sel.FieldName()] = true
+			nodes[key] = true
 		case "inputs":
-			inputs[sel.FieldName()] = true
+			inputs[key] = true
+		}
+	}
+	ast.PreOrderVisit(root, ast.NewExprVisitor(func(e ast.Expr) {
+		switch e.Kind() {
+		case ast.SelectKind:
+			sel := e.AsSelect()
+			op := sel.Operand()
+			if op.Kind() == ast.IdentKind {
+				handled[op.ID()] = true
+				record(op.AsIdent(), sel.FieldName())
+			}
+		case ast.CallKind:
+			c := e.AsCall()
+			if c.FunctionName() != operators.Index || len(c.Args()) != 2 {
+				return
+			}
+			target, key := c.Args()[0], c.Args()[1]
+			if target.Kind() != ast.IdentKind || key.Kind() != ast.LiteralKind {
+				return
+			}
+			if k, isStr := key.AsLiteral().(types.String); isStr {
+				handled[target.ID()] = true
+				record(target.AsIdent(), string(k))
+			}
+		case ast.IdentKind:
+			if e.AsIdent() == "nodes" && !handled[e.ID()] && ok {
+				bad, ok = e.ID(), false
+			}
+		default:
 		}
 	}))
+	return bad, ok
 }
 
 func sortedKeys(m map[string]bool) []string {

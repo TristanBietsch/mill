@@ -57,14 +57,41 @@ func NewEnv() (*Env, error) {
 	return &Env{env: env}, nil
 }
 
+// errDefaultArg is the macro error text for a default() whose first argument
+// is not a field selection; Compile attaches the help line.
+const errDefaultArg = "default() needs a field selection like inputs.x as its first argument"
+
+// expandDefault rewrites default(a.b.c, d) into
+// has(a.b) && has(a.b.c) ? a.b.c : d, guarding every selection level so a
+// missing parent yields d rather than "no such key". The first argument must
+// be a chain of field selections rooted at an identifier.
 func expandDefault(eh cel.MacroExprFactory, _ ast.Expr, args []ast.Expr) (ast.Expr, *common.Error) {
-	a, b := args[0], args[1]
-	if a.Kind() != ast.SelectKind {
-		return a, nil
+	a, d := args[0], args[1]
+	var fields []string
+	root := a
+	for root.Kind() == ast.SelectKind {
+		sel := root.AsSelect()
+		if sel.IsTestOnly() {
+			break
+		}
+		fields = append([]string{sel.FieldName()}, fields...)
+		root = sel.Operand()
 	}
-	sel := a.AsSelect()
-	present := eh.NewPresenceTest(eh.Copy(sel.Operand()), sel.FieldName())
-	return eh.NewCall(operators.Conditional, present, a, b), nil
+	if root.Kind() != ast.IdentKind || len(fields) == 0 {
+		return nil, eh.NewError(a.ID(), errDefaultArg)
+	}
+	var guard ast.Expr
+	path := eh.NewIdent(root.AsIdent())
+	for _, f := range fields {
+		test := eh.NewPresenceTest(eh.Copy(path), f)
+		path = eh.NewSelect(path, f)
+		if guard == nil {
+			guard = test
+		} else {
+			guard = eh.NewCall(operators.LogicalAnd, guard, test)
+		}
+	}
+	return eh.NewCall(operators.Conditional, guard, path, d), nil
 }
 
 func splitLines(s string) []string {

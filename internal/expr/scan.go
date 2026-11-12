@@ -62,8 +62,10 @@ func Scan(s string) ([]Segment, error) {
 
 // findClose returns the index of the "}}" closing an expression whose body
 // starts at from, skipping CEL string literals (single, double, triple-quoted
-// and raw).
+// and raw). Outside strings it tracks {} depth, so a "}}" only closes the
+// expression at depth 0 (map literals like {"a": {"b": 1}} nest freely).
 func findClose(s string, from int) (int, bool) {
+	depth := 0
 	for i := from; i < len(s); {
 		c := s[i]
 		switch {
@@ -73,8 +75,16 @@ func findClose(s string, from int) (int, bool) {
 				return 0, false
 			}
 			i = next
-		case c == '}' && i+1 < len(s) && s[i+1] == '}':
+		case c == '{':
+			depth++
+			i++
+		case c == '}' && depth == 0 && i+1 < len(s) && s[i+1] == '}':
 			return i, true
+		case c == '}':
+			if depth > 0 {
+				depth--
+			}
+			i++
 		default:
 			i++
 		}

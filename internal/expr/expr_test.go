@@ -3,6 +3,7 @@ package expr_test
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,6 +215,141 @@ func TestEvalError(t *testing.T) {
 	_, err := mustCompile(t, "${{ inputs.missing }}").Eval(expr.Vars{})
 	var e *errs.Error
 	if !errors.As(err, &e) || e.Code != "M3101" {
+		t.Errorf("got %v", err)
+	}
+}
+
+func compileErr(t *testing.T, src string) *errs.Error {
+	t.Helper()
+	env, err := expr.NewEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.Compile(src)
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != "M3101" {
+		t.Fatalf("%s: want M3101, got %v", src, err)
+	}
+	return e
+}
+
+func TestDefaultNested(t *testing.T) {
+	src := `${{ default(inputs.a.b, "d") }}`
+	cases := []struct {
+		name   string
+		inputs map[string]any
+		want   any
+	}{
+		{"parent missing", map[string]any{}, "d"},
+		{"child missing", map[string]any{"a": map[string]any{}}, "d"},
+		{"present", map[string]any{"a": map[string]any{"b": "v"}}, "v"},
+	}
+	for _, c := range cases {
+		got, err := mustCompile(t, src).Eval(expr.Vars{Inputs: c.inputs})
+		if err != nil || got != c.want {
+			t.Errorf("%s: got %#v %v want %#v", c.name, got, err, c.want)
+		}
+	}
+	got, err := mustCompile(t, `${{ default(inputs.a.b.c, "d") }}`).Eval(expr.Vars{
+		Inputs: map[string]any{"a": map[string]any{}},
+	})
+	if err != nil || got != "d" {
+		t.Errorf("three deep: got %#v %v", got, err)
+	}
+}
+
+func TestDefaultPresentNullKeyIsNull(t *testing.T) {
+	// Deliberate: a key that is present but null is not absent.
+	got, err := mustCompile(t, `${{ default(inputs.a, "d") }}`).Eval(expr.Vars{
+		Inputs: map[string]any{"a": nil},
+	})
+	if err != nil || got != nil {
+		t.Errorf("got %#v %v want nil", got, err)
+	}
+}
+
+func TestDefaultNeedsSelection(t *testing.T) {
+	for _, src := range []string{
+		`${{ default(item, "d") }}`,
+		`${{ default(inputs["k"], "d") }}`,
+		`${{ default("x", "d") }}`,
+		`${{ default(items[0], "d") }}`,
+	} {
+		e := compileErr(t, src)
+		if !strings.Contains(e.Message, "default() needs a field selection like inputs.x as its first argument") {
+			t.Errorf("%s: message %q", src, e.Message)
+		}
+		if e.Help != "use: x != null ? x : fallback" {
+			t.Errorf("%s: help %q", src, e.Help)
+		}
+	}
+}
+
+func TestRefsLiteralKeys(t *testing.T) {
+	r := mustCompile(t, `${{ nodes["a"].item + nodes.b.x }}`).Refs()
+	if !reflect.DeepEqual(r.Nodes, []string{"a", "b"}) {
+		t.Errorf("nodes: got %+v", r)
+	}
+	r = mustCompile(t, `${{ inputs["k"] + inputs.j }}`).Refs()
+	if !reflect.DeepEqual(r.Inputs, []string{"j", "k"}) {
+		t.Errorf("inputs: got %+v", r)
+	}
+	// bare inputs is allowed and adds no refs.
+	r = mustCompile(t, `${{ json(inputs) }}`).Refs()
+	if len(r.Inputs) != 0 || len(r.Nodes) != 0 {
+		t.Errorf("bare inputs: got %+v", r)
+	}
+	// dynamic inputs key is allowed, no refs.
+	r = mustCompile(t, `${{ inputs[item] }}`).Refs()
+	if len(r.Inputs) != 0 {
+		t.Errorf("dynamic inputs key: got %+v", r)
+	}
+}
+
+func TestRefsRejectNonLiteralNodes(t *testing.T) {
+	for _, src := range []string{
+		`${{ json(nodes) }}`,
+		`${{ nodes }}`,
+		`${{ nodes[inputs.x] }}`,
+		`${{ nodes[item].state }}`,
+		`${{ "a" in nodes }}`,
+	} {
+		e := compileErr(t, src)
+		if !strings.Contains(e.Message, `reference nodes by a literal id (nodes.<id> or nodes["<id>"]) so mill can order steps`) {
+			t.Errorf("%s: message %q", src, e.Message)
+		}
+	}
+}
+
+func TestScanNestedBraces(t *testing.T) {
+	segs, err := expr.Scan(`${{ {"a": {"b": 1}} }}`)
+	if err != nil || len(segs) != 1 || !segs[0].IsExpr || segs[0].Expr != `{"a": {"b": 1}}` {
+		t.Errorf("segs=%+v err=%v", segs, err)
+	}
+	got, err := mustCompile(t, `${{ {"a": {"b": 1}} }}`).Eval(expr.Vars{})
+	want := map[string]any{"a": map[string]any{"b": int64(1)}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("got %#v %v", got, err)
+	}
+	// braces inside strings do not count; two expressions still split.
+	segs, err = expr.Scan(`${{ "{" }}x${{ {"a": 1} }}`)
+	if err != nil || len(segs) != 3 {
+		t.Errorf("segs=%+v err=%v", segs, err)
+	}
+	// unbalanced open brace never closes.
+	if _, err = expr.Scan(`${{ { }}`); err == nil {
+		t.Error("want unterminated error")
+	}
+}
+
+func TestCostLimit(t *testing.T) {
+	big := make([]any, 1000)
+	for i := range big {
+		big[i] = int64(i)
+	}
+	_, err := mustCompile(t, `${{ items.map(a, items.map(b, items.map(c, a + b + c))) }}`).Eval(expr.Vars{Items: big})
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != "M3101" || !strings.Contains(e.Message, "cost limit") {
 		t.Errorf("got %v", err)
 	}
 }
