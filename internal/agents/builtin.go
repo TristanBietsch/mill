@@ -20,6 +20,9 @@ var builtins = map[string]Entry{
 		ResultPath: "result",
 		UsageIn:    "usage.input_tokens",
 		UsageOut:   "usage.output_tokens",
+		// The prompt is untrusted (it can carry item data), so it goes on
+		// stdin where claude cannot parse it as a flag.
+		PromptStdin: true,
 	},
 	"echo": {
 		ID:          "echo",

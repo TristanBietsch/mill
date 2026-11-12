@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/errs"
@@ -43,6 +44,14 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
 		return "", core.Usage{}, bad("stdout is not JSON")
+	}
+	if m, isMap := doc.(map[string]any); isMap && m["is_error"] == true {
+		reason, _ := m[resultKey(e.ResultPath)].(string)
+		return "", core.Usage{}, &errs.Error{
+			Code:    "M6300",
+			Message: fmt.Sprintf("%s reported an error: %s", e.ID, truncate(reason, previewBytes)),
+			Help:    "run the agent by hand to check it is installed, signed in and has credit",
+		}
 	}
 	v, ok := lookup(doc, e.ResultPath)
 	if !ok {
@@ -90,4 +99,21 @@ func number(doc any, path string) int64 {
 		return 0
 	}
 	return i
+}
+
+// resultKey is the top-level key ResultPath starts with.
+func resultKey(path string) string {
+	k, _, _ := strings.Cut(path, ".")
+	return k
+}
+
+// truncate is the first n bytes of s, cut on a rune boundary.
+func truncate(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

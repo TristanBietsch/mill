@@ -75,7 +75,7 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 			return partproto.Result{}, fail(`"dir" must be a string`, "")
 		}
 		var ok bool
-		if dir, ok = expandTilde(ds, c.Env); !ok {
+		if dir, ok = proc.ExpandTilde(ds, c.Env); !ok {
 			return partproto.Result{}, fail(`cannot expand "~": HOME is not set in the step environment`, "pass HOME through the step environment allowlist")
 		}
 		if dir != "" {
@@ -173,12 +173,7 @@ func lookPath(name string, env []string) (string, bool) {
 	if strings.Contains(name, "/") {
 		return name, isExec(name)
 	}
-	pathVar := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "PATH="); ok {
-			pathVar = v
-		}
-	}
+	pathVar, _ := proc.EnvLookup(env, "PATH")
 	for _, d := range filepath.SplitList(pathVar) {
 		if d == "" {
 			continue
@@ -193,23 +188,4 @@ func lookPath(name string, env []string) (string, bool) {
 func isExec(p string) bool {
 	st, err := os.Stat(p)
 	return err == nil && st.Mode().IsRegular() && st.Mode().Perm()&0o111 != 0
-}
-
-// expandTilde expands a leading "~" against HOME from env only; the process
-// environment is never consulted. ok is false when dir needs HOME and env has
-// none.
-func expandTilde(dir string, env []string) (string, bool) {
-	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir, true
-	}
-	home := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
-			home = v
-		}
-	}
-	if home == "" {
-		return dir, false
-	}
-	return filepath.Join(home, strings.TrimPrefix(dir, "~")), true
 }

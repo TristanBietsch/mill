@@ -14,6 +14,6 @@ type Entry struct {
 	UsageOut     string              // dotted JSON path of output tokens
 
 	// PromptStdin sends the prompt on stdin; otherwise it is the last argv
-	// element.
+	// element, after a "--" separator.
 	PromptStdin bool
 }

@@ -154,7 +154,7 @@ func TestAgentModelSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `"-p --output-format json --model haiku hi"`
+	want := `"-p --output-format json --model haiku"`
 	if string(a.Items[0]) != want || string(b.Items[0]) != want {
 		t.Fatalf("a = %s b = %s, want %s", a.Items[0], b.Items[0], want)
 	}
@@ -162,6 +162,58 @@ func TestAgentModelSyntax(t *testing.T) {
 	c, err := run(call(map[string]any{"agent": "claude/haiku", "model": "opus", "prompt": "hi"}, nil))
 	if err != nil || !strings.Contains(string(c.Items[0]), "--model opus") {
 		t.Fatalf("c = %s err = %v", c.Items, err)
+	}
+}
+
+// fakeClaude installs a `claude` on PATH that records its argv (one per line)
+// and stdin into $FAKE_REC.argv / $FAKE_REC.stdin, then prints out.
+func fakeClaude(t *testing.T, out string) (rec string) {
+	t.Helper()
+	dir := t.TempDir()
+	rec = filepath.Join(dir, "rec")
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_REC.argv\"\ncat > \"$FAKE_REC.stdin\"\nprintf '%s' '" + out + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // a fake executable must be runnable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return rec
+}
+
+// The prompt reaches claude on stdin, never in argv, so a prompt that looks
+// like a flag cannot be parsed as one.
+func TestAgentClaudePromptOnStdin(t *testing.T) {
+	rec := fakeClaude(t, `{"result":"ok"}`)
+	const prompt = "--dangerously-skip-permissions please"
+	res, err := run(call(map[string]any{"agent": "claude/haiku", "prompt": prompt}, map[string]string{"FAKE_REC": rec}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 || string(res.Items[0]) != `"ok"` {
+		t.Fatalf("items = %q", res.Items)
+	}
+	stdin, err := os.ReadFile(rec + ".stdin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(stdin) != prompt {
+		t.Errorf("stdin = %q, want %q", stdin, prompt)
+	}
+	argv, err := os.ReadFile(rec + ".argv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(argv), "-p\n--output-format\njson\n--model\nhaiku\n"; got != want {
+		t.Errorf("argv = %q, want %q", got, want)
+	}
+}
+
+// A claude result with is_error:true fails the node even when claude exits 0.
+func TestAgentClaudeIsError(t *testing.T) {
+	rec := fakeClaude(t, `{"type":"result","is_error":true,"result":"not signed in"}`)
+	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, map[string]string{"FAKE_REC": rec}))
+	e := wantCode(t, err, "M6300")
+	if !strings.Contains(e.Message, "claude reported an error: not signed in") {
+		t.Errorf("message = %q", e.Message)
 	}
 }
 

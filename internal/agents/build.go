@@ -34,5 +34,6 @@ func Build(e Entry, model, prompt string) (argv []string, stdin string, err erro
 	if e.PromptStdin {
 		return argv, prompt, nil
 	}
-	return append(argv, prompt), "", nil
+	// "--" ends option parsing so a prompt like "--flag" stays a positional.
+	return append(argv, "--", prompt), "", nil
 }

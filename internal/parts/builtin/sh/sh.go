@@ -11,7 +11,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -62,7 +61,7 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 			return partproto.Result{}, fail(`"dir" must be a string`, "")
 		}
 		var ok bool
-		if dir, ok = expandTilde(ds, c.Env); !ok {
+		if dir, ok = proc.ExpandTilde(ds, c.Env); !ok {
 			return partproto.Result{}, fail(`cannot expand "~": HOME is not set in the step environment`, "pass HOME through the step environment allowlist")
 		}
 		if dir != "" {
@@ -176,25 +175,6 @@ func preview(line []byte) string {
 		cut = cut[:len(cut)-1]
 	}
 	return string(cut)
-}
-
-// expandTilde expands a leading "~" against HOME from env only; the process
-// environment is never consulted. ok is false when dir needs HOME and env has
-// none.
-func expandTilde(dir string, env []string) (string, bool) {
-	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir, true
-	}
-	home := ""
-	for _, kv := range env {
-		if v, ok := strings.CutPrefix(kv, "HOME="); ok {
-			home = v
-		}
-	}
-	if home == "" {
-		return dir, false
-	}
-	return filepath.Join(home, strings.TrimPrefix(dir, "~")), true
 }
 
 func parseOKCodes(v any) (map[int]bool, error) {

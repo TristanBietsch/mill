@@ -5,7 +5,9 @@ package proc
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
+	"strings"
 )
 
 // allowlist is the step environment allowlist (ADR-031).
@@ -39,4 +41,30 @@ func StepEnv(runID, node string, extra map[string]string) []string {
 // proc.Start binds it to a context.
 func Command(name string, args ...string) *exec.Cmd {
 	return exec.Command(name, args...)
+}
+
+// EnvLookup returns the value of key in env (KEY=value entries). The last
+// entry wins, as for exec. The process environment is never consulted.
+func EnvLookup(env []string, key string) (string, bool) {
+	val, found := "", false
+	for _, kv := range env {
+		if k, v, ok := strings.Cut(kv, "="); ok && k == key {
+			val, found = v, true
+		}
+	}
+	return val, found
+}
+
+// ExpandTilde expands a leading "~" or "~/" in dir against HOME from env
+// only; the process environment is never consulted. ok is false when dir
+// needs HOME and env has none (or an empty one).
+func ExpandTilde(dir string, env []string) (string, bool) {
+	if dir != "~" && !strings.HasPrefix(dir, "~/") {
+		return dir, true
+	}
+	home, _ := EnvLookup(env, "HOME")
+	if home == "" {
+		return dir, false
+	}
+	return filepath.Join(home, strings.TrimPrefix(dir, "~")), true
 }
