@@ -15,12 +15,16 @@ const (
 	codeYAML    = "M2101"
 	codeUnknown = "M3001"
 	codeMissing = "M3002"
+	codeName    = "M1210"
 
 	tagNull  = "!!null"
 	tagBool  = "!!bool"
 	tagInt   = "!!int"
 	tagFloat = "!!float"
 )
+
+// kebab matches a pipeline id: lowercase letters and digits joined by single dashes.
+var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 const (
 	topKeys   = "mill, name, description, inputs, nodes, outputs"
@@ -49,7 +53,7 @@ func Parse(path string, src []byte) (*Spec, error) {
 	if err != nil {
 		return nil, err
 	}
-	var haveMill, haveNodes bool
+	var haveMill, haveName, haveNodes bool
 	for _, p := range pairs {
 		v := resolve(p.val)
 		switch p.key.Value {
@@ -59,8 +63,13 @@ func Parse(path string, src []byte) (*Spec, error) {
 				return nil, err
 			}
 		case "name":
+			haveName = true
 			if s.Name, err = s.text(v, "name"); err != nil {
 				return nil, err
+			}
+			if !kebab.MatchString(s.Name) {
+				return nil, s.errAt(codeName, "pipeline name "+strconv.Quote(s.Name)+" must be lowercase kebab-case",
+					v.Line, v.Column, "use lowercase letters, digits and dashes, e.g. issue-to-pr")
 			}
 		case "description":
 			if s.Description, err = s.text(v, "description"); err != nil {
@@ -85,6 +94,9 @@ func Parse(path string, src []byte) (*Spec, error) {
 	}
 	if !haveMill {
 		return nil, s.errAt(codeMissing, `missing required key "mill"`, 0, 0, "start the file with mill: 1")
+	}
+	if !haveName {
+		return nil, s.errAt(codeMissing, `missing required key "name"`, 1, 1, "add: name: <kebab-case-id>")
 	}
 	if !haveNodes {
 		return nil, s.errAt(codeMissing, `missing required key "nodes"`, 0, 0, "add a nodes: mapping of node id to definition")

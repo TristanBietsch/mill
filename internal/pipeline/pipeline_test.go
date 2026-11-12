@@ -159,6 +159,7 @@ func TestParseErrors(t *testing.T) {
 
 func TestPrimaryUpstream(t *testing.T) {
 	g := mustCompile(t, `mill: 1
+name: t
 nodes:
   plan: {uses: sh}
   review:
@@ -186,6 +187,7 @@ nodes:
 
 func TestExplicitIn(t *testing.T) {
 	g := mustCompile(t, `mill: 1
+name: t
 nodes:
   a: {uses: sh}
   b: {uses: sh}
@@ -213,6 +215,7 @@ nodes:
 
 func TestAmbiguous(t *testing.T) {
 	e := compileErr(t, `mill: 1
+name: t
 nodes:
   a: {uses: sh}
   b: {uses: sh}
@@ -223,13 +226,14 @@ nodes:
 	if e.Code != "M3021" || e.Help != "in: [a, b]" {
 		t.Errorf("got %s help %q", e.Code, e.Help)
 	}
-	if e.Line != 5 || e.File != "t.mill.yaml" {
+	if e.Line != 6 || e.File != "t.mill.yaml" {
 		t.Errorf("pos %s:%d", e.File, e.Line)
 	}
 }
 
 func TestCycle(t *testing.T) {
 	e := compileErr(t, `mill: 1
+name: t
 nodes:
   a:
     uses: sh
@@ -241,7 +245,7 @@ nodes:
 	if e.Code != "M3020" || !strings.Contains(e.Message, "a → b → a") {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	e = compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with: {x: \"${{ nodes.a.item }}\"}\n")
+	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with: {x: \"${{ nodes.a.item }}\"}\n")
 	if e.Code != "M3020" || !strings.Contains(e.Message, "a → a") {
 		t.Errorf("self cycle: %s: %s", e.Code, e.Message)
 	}
@@ -249,6 +253,7 @@ nodes:
 
 func TestUnknownRefs(t *testing.T) {
 	src := `mill: 1
+name: t
 inputs:
   repo: {type: string}
 nodes:
@@ -262,8 +267,8 @@ nodes:
 	if e.Code != "M3012" {
 		t.Fatalf("code %s", e.Code)
 	}
-	if e.Line != 9 || e.Col != 17 {
-		t.Errorf("pos %d:%d, want 9:17", e.Line, e.Col)
+	if e.Line != 10 || e.Col != 17 {
+		t.Errorf("pos %d:%d, want 10:17", e.Line, e.Col)
 	}
 	if e.Help != "did you mean nodes.plan" {
 		t.Errorf("help %q", e.Help)
@@ -273,7 +278,7 @@ nodes:
 	}
 
 	e = compileErr(t, strings.Replace(src, "nodes.plann.item", "inputs.rep", 1))
-	if e.Code != "M3013" || e.Help != "did you mean inputs.repo" || e.Line != 9 {
+	if e.Code != "M3013" || e.Help != "did you mean inputs.repo" || e.Line != 10 {
 		t.Errorf("inputs: %s %q line %d", e.Code, e.Help, e.Line)
 	}
 
@@ -283,28 +288,29 @@ nodes:
 	}
 
 	// Unknown ids in outputs and in `in:` too.
-	e = compileErr(t, "mill: 1\nnodes:\n  a: {uses: sh}\noutputs:\n  x: ${{ nodes.b.item }}\n")
-	if e.Code != "M3012" || e.Line != 5 {
+	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh}\noutputs:\n  x: ${{ nodes.b.item }}\n")
+	if e.Code != "M3012" || e.Line != 6 {
 		t.Errorf("outputs: %s line %d", e.Code, e.Line)
 	}
-	e = compileErr(t, "mill: 1\nnodes:\n  aa: {uses: sh}\n  b:\n    uses: sh\n    in: [ab]\n")
-	if e.Code != "M3012" || e.Line != 6 || e.Help != "did you mean aa" {
+	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  aa: {uses: sh}\n  b:\n    uses: sh\n    in: [ab]\n")
+	if e.Code != "M3012" || e.Line != 7 || e.Help != "did you mean aa" {
 		t.Errorf("in: %s line %d help %q", e.Code, e.Line, e.Help)
 	}
 }
 
 func TestUnknownPart(t *testing.T) {
-	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: http\n")
+	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n")
 	if e.Code != "M5101" || e.Message != `unknown part "http" (M0 has sh, agent, stdout)` {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	if e.Line != 4 || e.Col != 11 {
-		t.Errorf("pos %d:%d, want 4:11", e.Line, e.Col)
+	if e.Line != 5 || e.Col != 11 {
+		t.Errorf("pos %d:%d, want 5:11", e.Line, e.Col)
 	}
 }
 
 func TestSources(t *testing.T) {
 	g := mustCompile(t, `mill: 1
+name: t
 nodes:
   second: {uses: sh}
   first: {uses: sh}
@@ -321,6 +327,7 @@ nodes:
 
 func TestTopoTieBreak(t *testing.T) {
 	g := mustCompile(t, `mill: 1
+name: t
 nodes:
   c:
     uses: sh
@@ -376,6 +383,7 @@ func TestInputsAndLiterals(t *testing.T) {
 
 func TestWithTree(t *testing.T) {
 	g := mustCompile(t, `mill: 1
+name: t
 nodes:
   a:
     uses: sh
@@ -465,8 +473,8 @@ func TestBlockScalarPosition(t *testing.T) {
 }
 
 func TestBlockScalarExprError(t *testing.T) {
-	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n      run: |\n        echo one\n        echo ${{ 1 + }}\n")
-	if e.Code != "M3101" || e.Line != 8 {
+	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n      run: |\n        echo one\n        echo ${{ 1 + }}\n")
+	if e.Code != "M3101" || e.Line != 9 {
 		t.Fatalf("got %s line %d: %s", e.Code, e.Line, e.Message)
 	}
 	// The error points inside the expression on the file line.
@@ -476,7 +484,7 @@ func TestBlockScalarExprError(t *testing.T) {
 }
 
 func TestBundleHash(t *testing.T) {
-	src := []byte("mill: 1\nnodes:\n  a: {uses: sh}\n")
+	src := []byte("mill: 1\nname: t\nnodes:\n  a: {uses: sh}\n")
 	s, err := pipeline.Parse("/x/y.mill.yaml", src)
 	if err != nil {
 		t.Fatal(err)
@@ -493,17 +501,55 @@ func TestBundleHash(t *testing.T) {
 	}
 }
 
-func TestNameFallback(t *testing.T) {
-	s, err := pipeline.Parse("/x/demo.mill.yaml", []byte("mill: 1\nnodes:\n  a: {uses: sh}\n"))
-	if err != nil {
-		t.Fatal(err)
+func TestNameRequired(t *testing.T) {
+	_, err := pipeline.Parse("/x/demo.mill.yaml", []byte("mill: 1\nnodes:\n  a: {uses: sh}\n"))
+	if err == nil {
+		t.Fatal("want error for missing name (no file-stem fallback)")
 	}
-	g, err := compile(s)
-	if err != nil {
-		t.Fatal(err)
+	e := asErr(t, err)
+	if e.Code != "M3002" || e.Message != `missing required key "name"` {
+		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	if g.Name != "demo" {
-		t.Errorf("name %q", g.Name)
+	if e.Line != 1 || e.Col != 1 || e.File != "/x/demo.mill.yaml" {
+		t.Errorf("pos %s:%d:%d, want 1:1", e.File, e.Line, e.Col)
+	}
+	if e.Help != "add: name: <kebab-case-id>" {
+		t.Errorf("help %q", e.Help)
+	}
+}
+
+func TestNameNotKebab(t *testing.T) {
+	for _, bad := range []string{"Issue-To-PR", "issue_to_pr", "issue--pr", "-issue", "issue-", "has space", `""`} {
+		t.Run(bad, func(t *testing.T) {
+			src := "mill: 1\nname: " + bad + "\nnodes:\n  a: {uses: sh}\n"
+			_, err := pipeline.Parse("p.mill.yaml", []byte(src))
+			if err == nil {
+				t.Fatal("want error")
+			}
+			e := asErr(t, err)
+			val := strings.Trim(bad, `"`)
+			if e.Code != "M1210" || e.Message != `pipeline name "`+val+`" must be lowercase kebab-case` {
+				t.Errorf("got %s: %s", e.Code, e.Message)
+			}
+			if e.Line != 2 || e.Col != 7 || e.File != "p.mill.yaml" {
+				t.Errorf("pos %s:%d:%d, want 2:7", e.File, e.Line, e.Col)
+			}
+			if e.Help != "use lowercase letters, digits and dashes, e.g. issue-to-pr" {
+				t.Errorf("help %q", e.Help)
+			}
+			if e.Source != "name: "+bad {
+				t.Errorf("source %q", e.Source)
+			}
+		})
+	}
+}
+
+func TestNameValid(t *testing.T) {
+	for _, name := range []string{"issue-to-pr", "a", "v2-build", "123"} {
+		g := mustCompile(t, "mill: 1\nname: "+name+"\nnodes:\n  a: {uses: sh}\n")
+		if g.Name != name {
+			t.Errorf("graph name %q, want %q", g.Name, name)
+		}
 	}
 }
 
@@ -514,12 +560,12 @@ func TestExprErrorPositionsShifted(t *testing.T) {
 		name, with string
 		line, col  int
 	}{
-		{"escape", `      x: "abc\n ${{ 1 + }}"`, 6, 24},
-		{"multiline plain", "      x: plain one\n        two ${{ 1 + }}", 7, 20},
+		{"escape", `      x: "abc\n ${{ 1 + }}"`, 7, 24},
+		{"multiline plain", "      x: plain one\n        two ${{ 1 + }}", 8, 20},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n"+c.with+"\n")
+			e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n"+c.with+"\n")
 			if e.Code != "M3101" || e.Line != c.line || e.Col != c.col {
 				t.Errorf("got %s %d:%d, want %d:%d", e.Code, e.Line, e.Col, c.line, c.col)
 			}
@@ -531,8 +577,8 @@ func TestExprErrorPositionsShifted(t *testing.T) {
 }
 
 func TestBareNodesRefMapped(t *testing.T) {
-	e := compileErr(t, "mill: 1\nnodes:\n  a:\n    uses: sh\n    with:\n      x: ${{ nodes }}\n")
-	if e.Code != "M3101" || e.Line != 6 || e.File != "t.mill.yaml" {
+	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n      x: ${{ nodes }}\n")
+	if e.Code != "M3101" || e.Line != 7 || e.File != "t.mill.yaml" {
 		t.Errorf("got %s %s:%d", e.Code, e.File, e.Line)
 	}
 }

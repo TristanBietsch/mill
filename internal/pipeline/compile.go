@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
@@ -158,9 +157,6 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		BundleHash: s.bundleHash(),
 		Inputs:     append([]InputDecl(nil), s.Inputs...),
 		Outputs:    outs,
-	}
-	if g.Name == "" {
-		g.Name = nameFromPath(s.Path)
 	}
 	for _, i := range order {
 		g.Nodes = append(g.Nodes, nodes[i])
@@ -503,14 +499,4 @@ func topoOrder(deps [][]int) []int {
 func (s *Spec) bundleHash() string {
 	h := sha256.Sum256([]byte("mill-bundle-v1\n" + s.Path + "\n" + hex.EncodeToString(s.src[:])))
 	return "sha256:" + hex.EncodeToString(h[:])
-}
-
-func nameFromPath(path string) string {
-	b := filepath.Base(path)
-	for _, ext := range []string{".mill.yaml", ".mill.yml", ".yaml", ".yml"} {
-		if strings.HasSuffix(b, ext) {
-			return strings.TrimSuffix(b, ext)
-		}
-	}
-	return b
 }
