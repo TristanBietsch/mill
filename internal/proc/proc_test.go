@@ -3,8 +3,12 @@
 package proc_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -90,5 +94,47 @@ func TestStartKillAfterGrace(t *testing.T) {
 		case <-deadline:
 			t.Fatal("SIGKILL never sent")
 		}
+	}
+}
+
+// A descendant that escapes the process group (setsid) and keeps the stdout
+// pipe open must not keep Start blocked after cancel (WaitDelay).
+func TestStartEscapedChildHoldingPipe(t *testing.T) {
+	if _, err := exec.LookPath("perl"); err != nil {
+		t.Skip("perl not installed")
+	}
+	t.Cleanup(func() { _ = proc.Command("pkill", "-f", "sleep 309").Run() })
+	ready := filepath.Join(t.TempDir(), "ready")
+	script := `use POSIX; if (fork() == 0) { setsid(); open(F, ">", $ARGV[0]); close(F); exec("sleep", "309"); }`
+	cmd := proc.Command("/bin/sh", "-c", "perl -e '"+script+"' '"+ready+"'; sleep 309")
+	var out bytes.Buffer
+	cmd.Stdout = &out // a non-file writer makes exec create a pipe
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+
+	done := make(chan error, 1)
+	go func() { done <- proc.Start(ctx, cmd, clock.Real{}) }()
+
+	for i := 0; ; i++ {
+		if _, err := os.Stat(ready); err == nil {
+			break
+		}
+		if i > 500 {
+			t.Fatal("escaped grandchild never started")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	start := time.Now()
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("err = %v, want context.Canceled", err)
+		}
+		if d := time.Since(start); d > 4*time.Second {
+			t.Fatalf("took %v, want return within WaitDelay of the kill", d)
+		}
+	case <-time.After(8 * time.Second):
+		t.Fatal("Start still blocked on the escaped child's pipe")
 	}
 }

@@ -61,7 +61,10 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 		if !isStr {
 			return partproto.Result{}, fail(`"dir" must be a string`, "")
 		}
-		dir = expandTilde(ds, c.Env)
+		var ok bool
+		if dir, ok = expandTilde(ds, c.Env); !ok {
+			return partproto.Result{}, fail(`cannot expand "~": HOME is not set in the step environment`, "pass HOME through the step environment allowlist")
+		}
 		if dir != "" {
 			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
 				return partproto.Result{}, fail(fmt.Sprintf("dir %q does not exist", dir), "create the directory or fix `dir:` in the node")
@@ -175,9 +178,12 @@ func preview(line []byte) string {
 	return string(cut)
 }
 
-func expandTilde(dir string, env []string) string {
+// expandTilde expands a leading "~" against HOME from env only; the process
+// environment is never consulted. ok is false when dir needs HOME and env has
+// none.
+func expandTilde(dir string, env []string) (string, bool) {
 	if dir != "~" && !strings.HasPrefix(dir, "~/") {
-		return dir
+		return dir, true
 	}
 	home := ""
 	for _, kv := range env {
@@ -186,14 +192,9 @@ func expandTilde(dir string, env []string) string {
 		}
 	}
 	if home == "" {
-		if h, err := os.UserHomeDir(); err == nil {
-			home = h
-		}
+		return dir, false
 	}
-	if home == "" {
-		return dir
-	}
-	return filepath.Join(home, strings.TrimPrefix(dir, "~"))
+	return filepath.Join(home, strings.TrimPrefix(dir, "~")), true
 }
 
 func parseOKCodes(v any) (map[int]bool, error) {

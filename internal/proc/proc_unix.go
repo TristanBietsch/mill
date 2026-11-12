@@ -14,6 +14,11 @@ import (
 // killGrace is how long a process group gets after SIGTERM before SIGKILL.
 const killGrace = 5 * time.Second
 
+// waitDelay bounds how long Wait lingers on the stdio pipes after the process
+// exits, so a descendant that escaped the group and holds a pipe cannot block
+// Start forever.
+const waitDelay = 2 * time.Second
+
 // Start runs cmd in its own process group and waits for it to exit. When ctx
 // is done it sends SIGTERM to the whole group, waits killGrace on clk (or for
 // the process to exit), then sends SIGKILL to the group. It returns after the
@@ -24,6 +29,7 @@ func Start(ctx context.Context, cmd *exec.Cmd, clk clock.Clock) error {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.Setpgid = true
+	cmd.WaitDelay = waitDelay
 	if err := cmd.Start(); err != nil {
 		return err
 	}

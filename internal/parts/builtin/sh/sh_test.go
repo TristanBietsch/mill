@@ -9,6 +9,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -195,6 +196,49 @@ func TestShDirTilde(t *testing.T) {
 	e := wantM5201(t, err)
 	if !strings.Contains(e.Message, `dir "`) || !strings.Contains(e.Message, "no-such-dir-xyz") || !strings.Contains(e.Message, `" does not exist`) {
 		t.Errorf("message = %q", e.Message)
+	}
+}
+
+// Call.Env's HOME wins over the process HOME (R5: exactly Call.Env).
+func TestShDirTildeUsesStepEnvHome(t *testing.T) {
+	stepHome := t.TempDir()
+	t.Setenv("HOME", t.TempDir()) // a different process HOME
+	c := call("text", "pwd")
+	c.Env = proc.StepEnv("rid", "step", map[string]string{"HOME": stepHome})
+	c.With["dir"] = "~"
+	res, err := run(t, c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Items) != 1 {
+		t.Fatalf("items = %q", items(res))
+	}
+	var got string
+	if err := json.Unmarshal(res.Items[0], &got); err != nil {
+		t.Fatal(err)
+	}
+	gotR, err1 := filepath.EvalSymlinks(got)
+	wantR, err2 := filepath.EvalSymlinks(stepHome)
+	if err1 != nil || err2 != nil || gotR != wantR {
+		t.Fatalf("pwd = %q, want step-env HOME %q", got, stepHome)
+	}
+}
+
+// With no HOME in Call.Env, "~" is an error, never the process HOME.
+func TestShDirTildeNoStepHome(t *testing.T) {
+	t.Setenv("HOME", t.TempDir()) // a fallback to the process env would succeed
+	for _, dir := range []string{"~", "~/", "~/sub"} {
+		c := call("text", "pwd")
+		c.Env = []string{"PATH=/usr/bin:/bin"}
+		c.With["dir"] = dir
+		_, err := run(t, c)
+		e := wantM5201(t, err)
+		if !strings.Contains(e.Message, `cannot expand "~": HOME is not set in the step environment`) {
+			t.Errorf("dir %q: message = %q", dir, e.Message)
+		}
+		if e.Help != "pass HOME through the step environment allowlist" {
+			t.Errorf("dir %q: help = %q", dir, e.Help)
+		}
 	}
 }
 
