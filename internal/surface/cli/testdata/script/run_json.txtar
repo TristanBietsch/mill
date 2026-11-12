@@ -1,0 +1,56 @@
+exec mill run n.mill.yaml --input n=2
+stdout '^\{"out":3\}$'
+
+exec mill run n.mill.yaml --input=n=41
+stdout '^\{"out":42\}$'
+
+exec mill run n.mill.yaml --input n=2 --json
+stdout '"outputs":\{"out":3\}'
+
+exec mill run s.mill.yaml --input 'x={"a":1}' --input name=world
+stdout '^\{"name":"world","x":\{"a":1\}\}$'
+
+# unknown input: did-you-mean, exit 5, nothing runs
+! exec mill run n.mill.yaml --input m=2
+stderr 'error\[M1310\]: unknown input "m"'
+stderr 'help: did you mean n'
+! stdout .
+
+! exec mill run s.mill.yaml --input zzzzzz=1
+stderr 'error\[M1310\]: unknown input "zzzzzz"'
+stderr 'help: declared inputs: x, name'
+
+# required input missing
+! exec mill run n.mill.yaml
+stderr 'error\[M1309\]'
+
+! exec mill run n.mill.yaml --input novalue
+stderr 'error\[M1302\]'
+
+-- n.mill.yaml --
+mill: 1
+name: n
+inputs:
+  n:
+    type: number
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo 1"}
+outputs:
+  out: ${{ inputs.n + 1 }}
+-- s.mill.yaml --
+mill: 1
+name: s
+inputs:
+  x:
+    type: object
+  name:
+    type: string
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo 1"}
+outputs:
+  x: ${{ inputs.x }}
+  name: ${{ inputs.name }}

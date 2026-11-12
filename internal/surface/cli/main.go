@@ -20,7 +20,7 @@ const (
 
 // Main runs the mill CLI and returns the process exit code. Results go to
 // stdout; errors and progress go to stderr.
-func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
+func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		fmt.Fprint(stderr, "error[M1306]: no command given\n  help: mill run <pipeline.mill.yaml>\n")
 		return exitInvalid
@@ -29,9 +29,8 @@ func Main(args []string, _ io.Reader, stdout, stderr io.Writer) int {
 	case "--version":
 		fmt.Fprintf(stdout, "mill %s\n", Version)
 		return exitOK
-	case "run": // stub until Task 9 wires the local runner
-		fmt.Fprint(stderr, "error: mill run is not implemented yet\n")
-		return exitInvalid
+	case "run":
+		return runCmd(args[1:], stdin, stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "error[M1306]: unknown command %q\n  help: mill run <pipeline.mill.yaml>\n", args[0])
 		return exitInvalid

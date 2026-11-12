@@ -1,0 +1,15 @@
+! exec mill run sleep.mill.yaml &mill&
+exec sleep 1
+kill -INT mill
+wait mill
+stderr 'cancelled · '
+! stderr 'context canceled'
+! exec pgrep -f 'sleep 311'
+
+-- sleep.mill.yaml --
+mill: 1
+name: sleepy
+nodes:
+  nap:
+    uses: sh
+    with: {run: "sleep 311"}

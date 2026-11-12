@@ -1,0 +1,30 @@
+[!exec:jq] skip 'jq not installed'
+
+exec mill run hello.mill.yaml
+stdout '^\{"greeting":"hello, mill"\}$'
+stderr '✓'
+
+exec mill run hello.mill.yaml --json
+stdout '"state":"done"'
+stderr '✓'
+exec mill run hello.mill.yaml --json
+stdout '"pipeline":"hello"'
+cp stdout out.json
+exec jq -e '.state == "done" and .outputs.greeting == "hello, mill"' out.json
+exec jq -r .dir out.json
+cp stdout dir.txt
+exec sh -c 'test -d "$(cat dir.txt)"'
+
+-- hello.mill.yaml --
+mill: 1
+name: hello
+nodes:
+  first:
+    uses: sh
+    with: {run: "echo '\"hello\"'"}
+  second:
+    uses: sh
+    in: [first]
+    with: {run: "jq -c '. + \", mill\"'"}
+outputs:
+  greeting: ${{ nodes.second.item }}
