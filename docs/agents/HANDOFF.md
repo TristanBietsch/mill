@@ -90,7 +90,7 @@ Code copied from rex gets a header naming the rex commit and path it came from (
 
 ## 7. How to pick up work
 
-1. Ask the user which task, or take the next unstarted task in the current plan.
+1. Ask the user which task, or take the next unstarted task in the current plan. **1.0 scope and order are in [../plans/headless-1.0.md](../plans/headless-1.0.md)** (headless: no TUI, gateway or plugins). Work outside that file needs the user's answer first.
 2. Read the plan, its Decisions table and the spec sections it cites. If the plan and spec disagree, the spec wins unless the plan's decision was accepted.
 3. Follow [WORKFLOWS.md](WORKFLOWS.md): worktree → TDD → gate → independent review → PR.
 4. If a task has no plan and is bigger than one small commit, write the plan first ([../plans/README.md](../plans/README.md)) and get it reviewed.
