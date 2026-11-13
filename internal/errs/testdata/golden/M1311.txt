@@ -1,0 +1,2 @@
+error[M1311]: --stdin line 3 is not valid JSON
+  help: one JSON value per line, or pass --text for plain lines  ·  mill explain M1311

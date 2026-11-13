@@ -174,9 +174,8 @@ func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []json.RawMes
 
 	part, ok := r.opt.Parts.Lookup(n.Uses)
 	if !ok {
-		return core.StateFailed, r.failNodeEarly(nr, n, &errs.Error{
-			Code: codeUnknownPart, Message: fmt.Sprintf("node %q uses unknown part %q", n.ID, n.Uses),
-		})
+		return core.StateFailed, r.failNodeEarly(nr, n,
+			errs.New(codeUnknownPart, "node %q uses unknown part %q", n.ID, n.Uses).InNode(string(n.ID)))
 	}
 
 	logOut, logErr, err := r.rd.Logs(nr)
@@ -329,10 +328,8 @@ func resolveInputs(g *pipeline.Graph, given map[string]any) (map[string]any, err
 		case d.HasDefault:
 			out[d.Name] = normalize(d.Default)
 		default:
-			return nil, &errs.Error{
-				Code: codeInputRequired, Message: fmt.Sprintf("input %q is required", d.Name),
-				Help: fmt.Sprintf("pass it with --input %s=<value>", d.Name),
-			}
+			return nil, errs.New(codeInputRequired, "input %q is required", d.Name).
+				WithHelp(fmt.Sprintf("pass it with --input %s=<value>", d.Name))
 		}
 	}
 	return out, nil
@@ -349,7 +346,7 @@ func evalWith(n *pipeline.Node, v expr.Vars) (map[string]any, error) {
 	}
 	m, ok := val.(map[string]any)
 	if !ok {
-		return nil, &errs.Error{Code: codeExpr, Message: fmt.Sprintf("node %q: with must be a map", n.ID)}
+		return nil, errs.New(codeExpr, "node %q: with must be a map", n.ID)
 	}
 	return m, nil
 }
@@ -387,16 +384,14 @@ func evalTree(t any, v expr.Vars) (any, error) {
 func withContext(err error, ctxt string) error {
 	var ee *errs.Error
 	if errors.As(err, &ee) {
-		c := *ee
-		c.Code = codeExpr
-		c.Message = ctxt + ": " + ee.Message
-		return &c
+		return errs.New(codeExpr, "%s: %s", ctxt, ee.Message).
+			At(ee.Where.File, ee.Where.Line, ee.Where.Col).Src(ee.Where.Source).WithHelp(ee.Help...)
 	}
-	return &errs.Error{Code: codeExpr, Message: ctxt + ": " + err.Error()}
+	return errs.New(codeExpr, "%s: %v", ctxt, err)
 }
 
 func partFailed(node, msg string) *errs.Error {
-	return &errs.Error{Code: codePartFailed, Message: fmt.Sprintf("node %q failed: %s", node, msg)}
+	return errs.New(codePartFailed, "node %q failed: %s", node, msg).InNode(node)
 }
 
 // decodeAll decodes item JSON for expressions.

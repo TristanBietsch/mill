@@ -1,0 +1,1 @@
+{"error":{"code":"M1311","class":"user","message":"--stdin line 3 is not valid JSON","where":{},"suggestions":[],"help":["one JSON value per line, or pass --text for plain lines"],"retryable":false,"cause":null,"docs":"mill explain M1311"}}

@@ -94,10 +94,7 @@ type PartSet interface{ Known(id string) bool }
 // errAt builds a positioned error in this spec's file, attaching the source
 // line when the spec was produced by Parse.
 func (s *Spec) errAt(code, msg string, line, col int, help string) *errs.Error {
-	return &errs.Error{
-		Code: code, Message: msg, File: s.Path,
-		Line: line, Col: col, Source: s.srcLine(line), Help: help,
-	}
+	return errs.New(code, "%s", msg).At(s.Path, line, col).Src(s.srcLine(line)).WithHelp(help)
 }
 
 func (s *Spec) srcLine(line int) string {

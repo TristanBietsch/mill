@@ -1,0 +1,3 @@
+error[M0001]: internal error: this is a bug in mill
+  caused by: store: unexpected end of events.jsonl
+  help: report it at https://github.com/TristanBietsch/mill/issues  ·  mill explain M0001

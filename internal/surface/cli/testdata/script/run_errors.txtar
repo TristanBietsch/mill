@@ -9,7 +9,7 @@ stderr 'error\[M1301\]'
 
 # no file
 ! exec mill run
-stderr 'error\[M1302\]'
+stderr 'error\[M1308\]'
 
 # compile error: positioned
 ! exec mill run typo.mill.yaml
@@ -18,7 +18,7 @@ stderr '┌─'
 
 # unknown part
 ! exec mill run part.mill.yaml
-stderr 'error\[M5101\]'
+stderr 'error\[M3010\]'
 
 # failing node: run fails, run dir reported, exit 1
 ! exec mill run fail.mill.yaml

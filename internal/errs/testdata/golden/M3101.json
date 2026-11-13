@@ -1,0 +1,1 @@
+{"error":{"code":"M3101","class":"user","message":"expression ${{ 1 + }} failed: syntax error","where":{"file":"nightly.mill.yaml","line":10,"col":17},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3101"}}

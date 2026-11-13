@@ -1,0 +1,2 @@
+error[M5101]: node "scan" uses unknown part "sj"
+  help: mill explain M5101

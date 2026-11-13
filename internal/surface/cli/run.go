@@ -24,6 +24,9 @@ const (
 	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir]"
 )
 
+// runFlagNames backs the did-you-mean for an unknown flag.
+var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store"}
+
 // runFlags is the parsed `mill run` command line.
 type runFlags struct {
 	file   string
@@ -44,7 +47,7 @@ func parseRun(args []string) (runFlags, error) {
 			return inline, nil
 		}
 		if *i+1 >= len(args) {
-			return "", &errs.Error{Code: "M1302", Message: fmt.Sprintf("%s needs a value", name), Help: runUsage}
+			return "", errs.New("M1308", "%s needs a value", name).WithHelp(runUsage)
 		}
 		*i++
 		return args[*i], nil
@@ -53,7 +56,7 @@ func parseRun(args []string) (runFlags, error) {
 		a := args[i]
 		if !strings.HasPrefix(a, "-") || a == "-" {
 			if f.file != "" {
-				return f, &errs.Error{Code: "M1302", Message: fmt.Sprintf("unexpected argument %q", a), Help: runUsage}
+				return f, errs.New("M1312", "unexpected argument %q", a).WithHelp(runUsage)
 			}
 			f.file = a
 			continue
@@ -73,10 +76,7 @@ func parseRun(args []string) (runFlags, error) {
 			}
 			k, raw, ok := strings.Cut(v, "=")
 			if !ok || k == "" {
-				return f, &errs.Error{
-					Code: "M1302", Message: fmt.Sprintf("--input %q is not key=value", v),
-					Help: "--input name=value",
-				}
+				return f, errs.New("M1302", "--input %q is not key=value", v).WithHelp("--input name=value")
 			}
 			f.inputs[k] = parseInputValue(raw)
 		case "--store":
@@ -86,11 +86,11 @@ func parseRun(args []string) (runFlags, error) {
 			}
 			f.store = v
 		default:
-			return f, &errs.Error{Code: "M1301", Message: fmt.Sprintf("unknown flag %q", name), Help: runUsage}
+			return f, errs.New("M1301", "unknown flag %q", name).Suggest(errs.Nearest(name, runFlagNames)...).WithHelp(runUsage)
 		}
 	}
 	if f.file == "" {
-		return f, &errs.Error{Code: "M1302", Message: "no pipeline file given", Help: runUsage}
+		return f, errs.New("M1308", "no pipeline file given").WithHelp(runUsage)
 	}
 	return f, nil
 }
@@ -129,15 +129,13 @@ func readStdin(r io.Reader, text bool) ([]json.RawMessage, error) {
 			continue
 		}
 		if !json.Valid(line) {
-			return nil, &errs.Error{
-				Code: "M1311", Message: fmt.Sprintf("--stdin line %d is not valid JSON", n),
-				Help: "one JSON value per line, or pass --text for plain lines",
-			}
+			return nil, errs.New("M1311", "--stdin line %d is not valid JSON", n).
+				WithHelp("one JSON value per line, or pass --text for plain lines")
 		}
 		items = append(items, json.RawMessage(bytes.Clone(line)))
 	}
 	if err := sc.Err(); err != nil {
-		return nil, fmt.Errorf("read stdin: %w", err)
+		return nil, errs.Wrap(err, "M2003", "cannot read stdin")
 	}
 	return items, nil
 }
@@ -186,7 +184,7 @@ func runCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "cancelled · %s\n", res.Dir)
 	default:
 		if err != nil {
-			fmt.Fprintln(stderr, errs.Format(err))
+			fmt.Fprintln(stderr, errs.Human(err))
 		}
 		fmt.Fprintf(stderr, "run dir: %s\n", res.Dir)
 	}
@@ -195,7 +193,7 @@ func runCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 // fail prints err to stderr and returns its exit code.
 func fail(stderr io.Writer, err error) int {
-	fmt.Fprintln(stderr, errs.Format(err))
+	fmt.Fprintln(stderr, errs.Human(err))
 	return errs.ExitCode(err)
 }
 

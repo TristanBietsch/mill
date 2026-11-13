@@ -53,8 +53,8 @@ func TestMainRunNoFile(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty", stdout)
 	}
-	if !strings.HasPrefix(stderr, "error[M1302]") {
-		t.Errorf("stderr = %q, want M1302", stderr)
+	if !strings.HasPrefix(stderr, "error[M1308]") {
+		t.Errorf("stderr = %q, want M1308", stderr)
 	}
 }
 
@@ -86,6 +86,7 @@ func TestMainRunExitCodes(t *testing.T) {
 		{"compile error", typo, nil, 5, "error[M3012]"},
 		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
 		{"unknown flag", ok, []string{"--nope"}, 5, "error[M1301]"},
+		{"flag typo", ok, []string{"--jsno"}, 5, "did you mean  --json"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

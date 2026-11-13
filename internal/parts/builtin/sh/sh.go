@@ -34,7 +34,7 @@ func New(clk clock.Clock) partproto.Part { return &part{clk: clk} }
 
 func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, error) {
 	fail := func(msg, help string) error {
-		return &errs.Error{Code: "M5201", Message: fmt.Sprintf("node %q: %s", c.Node, msg), Help: help}
+		return errs.New("M5201", "node %q: %s", c.Node, msg).InNode(c.Node).WithHelp(help)
 	}
 
 	run, ok := c.With["run"].(string)

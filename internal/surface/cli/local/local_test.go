@@ -84,7 +84,7 @@ func TestLocal_UnknownPartFailsAtCompile(t *testing.T) {
 	file := write(t, "http.mill.yaml", "mill: 1\nname: h\nnodes:\n  a:\n    uses: http\n")
 	root := t.TempDir()
 	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: root})
-	if code(t, err) != "M5101" {
+	if code(t, err) != "M3010" {
 		t.Fatalf("err = %v", err)
 	}
 	if res.RunID != "" {
@@ -107,8 +107,8 @@ nodes:
     with: {run: "echo 1"}
 `)
 	cases := []struct{ given, help string }{
-		{"rep", "did you mean repo"},
-		{"countt", "did you mean count"},
+		{"rep", "repo"},
+		{"countt", "count"},
 		{"qqqqqqq", "declared inputs: repo, count"},
 	}
 	for _, c := range cases {
@@ -121,8 +121,8 @@ nodes:
 		}
 		var e *errs.Error
 		_ = errors.As(err, &e)
-		if e.Help != c.help {
-			t.Errorf("%s: help = %q, want %q", c.given, e.Help, c.help)
+		if got := strings.Join(append(e.Suggestions, e.Help...), "; "); got != c.help {
+			t.Errorf("%s: suggestions and help = %q, want %q", c.given, got, c.help)
 		}
 		if _, serr := os.Stat(filepath.Join(root, "runs")); serr == nil {
 			t.Errorf("%s: unknown input created a run dir", c.given)

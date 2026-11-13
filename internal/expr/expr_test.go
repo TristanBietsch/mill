@@ -194,7 +194,7 @@ func TestCompileError(t *testing.T) {
 
 	// offset is exposed: error in 2nd expression of a longer string
 	_, err = env.Compile("abc ${{ 1 }} ${{ 1 + }}")
-	if !errors.As(err, &e) || e.Code != "M3101" || e.Line != 1 || e.Col < 15 {
+	if !errors.As(err, &e) || e.Code != "M3101" || e.Where.Line != 1 || e.Where.Col < 15 {
 		t.Errorf("got %+v", e)
 	}
 
@@ -279,8 +279,8 @@ func TestDefaultNeedsSelection(t *testing.T) {
 		if !strings.Contains(e.Message, "default() needs a field selection like inputs.x as its first argument") {
 			t.Errorf("%s: message %q", src, e.Message)
 		}
-		if e.Help != "use: x != null ? x : fallback" {
-			t.Errorf("%s: help %q", src, e.Help)
+		if strings.Join(e.Help, "; ") != "use: x != null ? x : fallback" {
+			t.Errorf("%s: help %q", src, strings.Join(e.Help, "; "))
 		}
 	}
 }

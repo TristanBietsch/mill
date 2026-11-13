@@ -1,0 +1,1 @@
+{"error":{"code":"M3001","class":"user","message":"unknown key \"retries\" in node \"scan\"","where":{"file":"nightly.mill.yaml","line":9,"col":5},"suggestions":[],"help":["allowed keys: uses, with, in, io"],"retryable":false,"cause":null,"docs":"mill explain M3001"}}

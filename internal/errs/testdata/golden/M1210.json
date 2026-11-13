@@ -1,0 +1,1 @@
+{"error":{"code":"M1210","class":"user","message":"pipeline name \"Nightly Sweep\" must be kebab-case","where":{"file":"nightly.mill.yaml","line":2,"col":7},"suggestions":[],"help":["use lowercase letters, digits and dashes: nightly-sweep"],"retryable":false,"cause":null,"docs":"mill explain M1210"}}
