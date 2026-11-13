@@ -1,0 +1,8 @@
+# exceptions.txt — package  code  until  reason
+# A code created outside the layers its range allows (errors.md §2).
+# `until` is the M1 slice that removes the line, or - for a permanent one.
+internal/pipeline  M1210  -    the pipeline name rule is checked where the file is parsed
+internal/engine    M1309  M1c  required inputs are checked at run start until the compile step takes them
+internal/engine    M3101  M1c  runtime expression failures get an M4xxx code with the run actor
+internal/engine    M5101  M1c  unknown part at run start moves behind the PartSource port
+internal/engine    M5201  M1c  part failures are translated in parthost (T4)
