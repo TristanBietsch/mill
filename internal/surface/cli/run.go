@@ -5,7 +5,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/paths"
+	"github.com/TristanBietsch/mill/internal/surface/cli/core"
 	"github.com/TristanBietsch/mill/internal/surface/cli/local"
 )
 
@@ -141,94 +141,88 @@ func readStdin(r io.Reader, text bool) ([]json.RawMessage, error) {
 }
 
 // runCmd implements `mill run`. It returns the process exit code.
-func runCmd(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+func runCmd(o core.IO, args []string) int {
 	f, err := parseRun(args)
 	if err != nil {
-		return fail(stderr, err)
+		return o.Fail(err)
 	}
 	var items []json.RawMessage
 	if f.stdin {
-		if items, err = readStdin(stdin, f.text); err != nil {
-			return fail(stderr, err)
+		if items, err = readStdin(o.In, f.text); err != nil {
+			return o.Fail(err)
 		}
 	}
 	root := f.store
 	if root == "" {
 		if root, err = paths.DataDir(); err != nil {
-			return fail(stderr, err)
+			return o.Fail(errs.Wrap(err, "M2003", "cannot find the data directory").
+				WithHelp("set MILL_DATA_DIR or pass --store <dir>"))
 		}
 	}
 	if root, err = filepath.Abs(root); err != nil {
-		return fail(stderr, err)
+		return o.Fail(errs.Wrap(err, "M2003", "cannot resolve the store directory %q", root))
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	res, err := local.Run(ctx, local.Options{
 		File: f.file, Inputs: f.inputs, Stdin: items, StoreRoot: root,
-		Out: stdout, Progress: stderr,
+		Out: o.Out, Progress: o.Err,
 	})
 
 	if res.RunID == "" { // no run directory: the error decides the exit code
-		return fail(stderr, err)
+		return o.Fail(err)
 	}
 	if res.State == "done" || f.json {
 		// --json always ends with the run record once a run dir exists,
 		// so scripts get the run id and state on failure too (spec §14.1).
-		printResult(stdout, stderr, res, f.json)
+		if pErr := printResult(o, res, err, f.json); pErr != nil {
+			return o.Fail(pErr)
+		}
 	}
 	switch res.State {
 	case "done":
 		return exitOK
 	case "cancelled":
-		fmt.Fprintf(stderr, "cancelled · %s\n", res.Dir)
+		o.Note("cancelled · %s\n", res.Dir)
 	default:
 		if err != nil {
-			fmt.Fprintln(stderr, errs.Human(err))
+			o.Explain(err)
 		}
-		fmt.Fprintf(stderr, "run dir: %s\n", res.Dir)
+		o.Note("run dir: %s\n", res.Dir)
 	}
+	// A run's exit code comes from its state, not its error's class (§17.2).
 	return exitFailed
 }
 
-// fail prints err to stderr and returns its exit code.
-func fail(stderr io.Writer, err error) int {
-	fmt.Fprintln(stderr, errs.Human(err))
-	return errs.ExitCode(err)
-}
-
-// runRecord is the --json final line.
+// runRecord is the --json final line. Error is the §29.3 object of the
+// failure, absent for a done run.
 type runRecord struct {
 	Run      string         `json:"run"`
 	Pipeline string         `json:"pipeline"`
 	State    string         `json:"state"`
 	Outputs  map[string]any `json:"outputs"`
 	Dir      string         `json:"dir"`
+	Error    *errs.Object   `json:"error,omitempty"`
 }
 
 // printResult writes the final stdout line: the run record with --json
 // (for any run that has a run dir), else, for a done run, the outputs
 // object when the pipeline declares outputs.
-func printResult(w, stderr io.Writer, res local.Result, asJSON bool) {
-	var v any
+func printResult(o core.IO, res local.Result, runErr error, asJSON bool) error {
 	switch {
 	case asJSON:
 		outs := res.Outputs
 		if outs == nil {
 			outs = map[string]any{}
 		}
-		v = runRecord{Run: res.RunID, Pipeline: res.Pipeline, State: res.State, Outputs: outs, Dir: res.Dir}
+		rec := runRecord{Run: res.RunID, Pipeline: res.Pipeline, State: res.State, Outputs: outs, Dir: res.Dir}
+		if e, ok := errs.As(runErr); ok {
+			rec.Error = errs.ToObject(e)
+		}
+		return o.Line(rec)
 	case len(res.Outputs) > 0:
-		v = res.Outputs
-	default:
-		return
+		return o.Line(res.Outputs)
 	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
-		fmt.Fprintf(stderr, "error: encode result: %v\n", err)
-		return
-	}
-	_, _ = w.Write(buf.Bytes())
+	return nil
 }

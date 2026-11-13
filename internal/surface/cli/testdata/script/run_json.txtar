@@ -27,6 +27,22 @@ stderr 'error\[M1309\]'
 ! exec mill run n.mill.yaml --input novalue
 stderr 'error\[M1302\]'
 
+# --json failures: before a run exists, the error object; after, the run
+# record carries it
+! exec mill run nope.mill.yaml --json
+stdout '^\{"error":\{"code":"M1201","class":"not_found"'
+! stderr 'error\['
+! exec mill run f.mill.yaml --json
+stdout '"state":"failed"'
+stdout '"error":\{"code":"M5201"'
+
+-- f.mill.yaml --
+mill: 1
+name: f
+nodes:
+  a:
+    uses: sh
+    with: {run: "exit 3"}
 -- n.mill.yaml --
 mill: 1
 name: n

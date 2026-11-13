@@ -1,5 +1,5 @@
 ! exec mill run sleep.mill.yaml &mill&
-exec sleep 1
+exec sleep 3
 kill -INT mill
 wait mill
 stderr 'cancelled · '

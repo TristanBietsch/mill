@@ -3,36 +3,41 @@
 package cli
 
 import (
-	"fmt"
 	"io"
+	"slices"
+
+	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/surface/cli/core"
 )
 
 // Version is the mill version. Release builds set it with
 // -ldflags "-X github.com/TristanBietsch/mill/internal/surface/cli.Version=...".
 var Version = "0.0.0-dev"
 
-// Exit codes (spec §17.2). Done and failed runs are 0 and 1; 5 is invalid
-// arguments or a compile or lint failure.
-const (
-	exitOK      = 0
-	exitInvalid = 5
-)
+const exitOK = 0
+
+const usage = "mill run <pipeline.mill.yaml>  ·  mill explain <code>"
+
+// commands lists the subcommands, for did-you-mean.
+var commands = []string{"run", "explain"}
 
 // Main runs the mill CLI and returns the process exit code. Results go to
 // stdout; errors and progress go to stderr.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	o := core.IO{In: stdin, Out: stdout, Err: stderr, JSON: slices.Contains(args, "--json")}
 	if len(args) == 0 {
-		fmt.Fprint(stderr, "error[M1306]: no command given\n  help: mill run <pipeline.mill.yaml>\n")
-		return exitInvalid
+		return o.Fail(errs.New("M1308", "no command given").WithHelp(usage))
 	}
 	switch args[0] {
 	case "--version":
-		fmt.Fprintf(stdout, "mill %s\n", Version)
+		o.Text("mill %s\n", Version)
 		return exitOK
 	case "run":
-		return runCmd(args[1:], stdin, stdout, stderr)
+		return runCmd(o, args[1:])
+	case "explain":
+		return explainCmd(o, args[1:])
 	default:
-		fmt.Fprintf(stderr, "error[M1306]: unknown command %q\n  help: mill run <pipeline.mill.yaml>\n", args[0])
-		return exitInvalid
+		return o.Fail(errs.New("M1306", "unknown command %q", args[0]).
+			Suggest(errs.Nearest(args[0], commands)...).WithHelp(usage))
 	}
 }
