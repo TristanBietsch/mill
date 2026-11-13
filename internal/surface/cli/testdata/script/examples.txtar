@@ -1,0 +1,43 @@
+# The shipped examples run end to end. jq is required by hello and pipe-demo.
+[!exec:jq] skip 'jq not on PATH'
+
+# hello: two sh nodes and an output.
+exec mill run $EXAMPLES/hello.mill.yaml
+stdout '^\{"greeting":"hello, mill"\}$'
+
+# pipe-demo: three items in, transformed by jq, filtered, printed by stdout.
+stdin three.jsonl
+exec mill run $EXAMPLES/pipe-demo.mill.yaml --stdin
+stdout -count=2 '^\{"n":'
+stdout '"n":20'
+stdout '"n":30'
+! stdout '"n":10'
+
+# nightly-vuln-sweep-lite with the echo agent and a fake go that prints a
+# canned govulncheck stream (no network in tests).
+chmod 755 bin/go
+env PATH=$WORK/bin${:}$ECHOBIN${:}$PATH
+exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --input agent=echo --input repo=$WORK/repo --input notes=$WORK/notes
+stdout '"report":".*/notes/vuln-.*\.md"'
+exec sh -c 'cat "$WORK"/notes/vuln-*.md'
+stdout '^echo: Triage these govulncheck findings'
+
+-- three.jsonl --
+{"n":1}
+{"n":2}
+{"n":3}
+-- repo/go.mod --
+module example.com/tiny
+
+go 1.27
+-- repo/main.go --
+package main
+
+func main() {}
+-- bin/go --
+#!/bin/sh
+# Fake go: answers `go run golang.org/x/vuln/cmd/govulncheck@... -format json ./...`.
+cat <<'JSON'
+{"config":{"protocol_version":"v1.0.0","scanner_name":"govulncheck"}}
+{"finding":{"osv":"GO-2026-0001","trace":[{"module":"stdlib","version":"v1.27.0"}]}}
+JSON
