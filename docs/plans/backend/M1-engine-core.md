@@ -1,6 +1,6 @@
 # M1: Engine core, local mode
 
-Status: in progress (slice A). Date: 2026-11-13.
+Status: in progress (slice A built 2026-11-13, awaiting PR review). Date: 2026-11-13.
 Spec: [milestones.md § M1](milestones.md#m1--engine-core-local-mode), scope trimmed by [../headless-1.0.md](../headless-1.0.md) §2. Slice A: spec [§29](../../spec/29-errors.md), [§17.2](../../spec/17-cli.md#172-exit-codes), [errors.md](errors.md), [layers.md](layers.md) §3, §8.
 
 > **For agentic workers:** work through this plan task by task (subagent-driven or inline). Steps use checkboxes (`- [ ]`).
@@ -17,10 +17,10 @@ M1 is about 10 days. It ships as six slices, one branch and one PR each, each en
 |---|---|---|---|
 | **A** Errors | `errs.Error` with class, where, suggestions, cause; code registry; human and JSON rendering; exit codes by class; `surface/cli/core` output kit; `mill explain`; `errors-check` in the gate | 2 d | `feat/M1a-errors` |
 | **B** Parts | Full `partproto` (Open/Session/Emitter), loopback, conformance suite; parts `exec`, `check`, `map`, `filter`, `take`, `split`, `jq`, `if`, `assert`, `fail`, `noop`, `stdin`; `io: envelope` | 2 d | `feat/M1b-parts` |
-| **C** Engine | `core/event`, `core/fold`, run actor, scheduler with slot pools; `batch` and `each` with `concurrency`; `when`; skipped propagation; `on_error`; `fail_fast` | 2.5 d | `feat/M1c-engine` |
-| **D** Reliability | Retries with backoff, timeouts, budgets, cancel and teardown; store group commit, item commit protocol, `run.lock`; `redact` and the `env` secrets backend | 1.5 d | `feat/M1d-reliability` |
+| **C** Engine | `core/event`, `core/fold`, run actor, scheduler with slot pools; `runner/local` with process groups; `batch` and `each` with `concurrency`; `when`; skipped propagation; `on_error`; `fail_fast` | 2.5 d | `feat/M1c-engine` |
+| **D** Reliability | Retries with backoff, timeouts, budgets, cancel and teardown; store group commit, item commit protocol, `store/cas`, `run.lock`; `redact` and the `env` secrets backend | 1.5 d | `feat/M1d-reliability` |
 | **E** Agents and config | Agent registry in Go, `codex`, usage, error normalization (T3), structured output; Lua `init.lua`, settings registry, `config get --why` | 1.5 d | `feat/M1e-agents-config` |
-| **F** CLI and exit | `--local`, `--each`, `--dry-run`, `mill lint`, `mill runs --store`; example suite; `morning-brief-lite`; M1 fitness functions and coverage floors | 1 d | `feat/M1f-cli` |
+| **F** CLI and exit | `--local`, `--each`, `--dry-run`, `mill lint`, `mill runs --store`; example suite; `morning-brief-lite`; `mlog` and the `metrics` registry; M1 fitness functions and coverage floors | 1 d | `feat/M1f-cli` |
 
 Order is A, B, C, D, E, F. A goes first because spec §28 puts the error system before the first command, and every later slice creates errors.
 
@@ -55,11 +55,35 @@ Order is A, B, C, D, E, F. A goes first because spec §28 puts the error system 
 | A2 | Exit-code function | `errs.ExitCode(err) int` from class only (layers.md §2 puts the exit-code map in `errs`). The run state and reason → code mapping stays in `surface/cli` | errors.md's `ExitCode(err, core.State)`, which would make L0 import L1 | default, agent's call (2026-11-13) |
 | A3 | M0's own codes | Keep `M1309` (required input missing), `M1311` (`--stdin` line not JSON) and `M1210` (bad pipeline name) as registered; add `M1310` (unknown error code, for `mill explain`) | Renumber into spec-listed ranges | default; all are free in the spec |
 | A4 | Class of each M0 code | Table in Task A-1 | — | default |
+| A5 | New code numbers `M1312` (unexpected argument), `M2003` (cannot read or write a file), `M1310` (unknown error code, `not_found`) | These numbers; codes are permanent once released | Other free numbers | default, agent's call (2026-11-13); nothing is released yet, so the user can still change them before 1.0 |
+| A6 | Failed `--json` run record carries `error` | Yes, additive | Leave it out until M2 | default, agent's call (2026-11-13) |
+
+### Independent review (2026-11-13) and what was built
+
+A separate agent reviewed this slice against the spec, errors.md, layers.md and the M0 code before Task A-2. Its findings and what was done:
+
+| Finding | Outcome |
+|---|---|
+| The layer check (E5) fails on M0 code: `engine` creates `M1309`, `M3101`, `M5101`, `M5201`; `pipeline` creates `M1210` | `internal/errs/errscheck/exceptions.txt`, each line with the slice that removes it (`M1c`); the test fails on a stale line |
+| A call-site scan (E6) cannot follow codes passed through helpers such as `errAt(code, …)` | `errors-check` scans every `MXXXX` string literal in non-test source instead. No E6 |
+| Unknown part at compile was `M5101` (`not_found`, exit 2); the spec's lint code is `M3010` | Compile uses `M3010` (`user`, exit 5). `M5101` stays for the engine's run-time guard |
+| `M1302` meant four things | `M1302` is only "input isn't key=value" (spec). A missing argument or flag value is `M1308`; an extra argument is new code `M1312` |
+| `! exec` cannot assert an exit code | `TestMainExitCodeFollowsClass` in `main_test.go` |
+| forbidigo does not see `fmt.Fprint*` on injected writers | `TestNoDirectWrites` in `surface/cli` |
+| Plain errors (stdin read, data dir, unreadable file) would print as "a bug in mill" | New code `M2003` (`refused`) wraps them; `ClassOf` maps a cancelled context to `cancelled` and a deadline to `timeout`. `errs.FromOS` (T1) waits for the store work in slice D |
+| Agent output in headlines | Moved to the cause (`agent.go`, `output.go`) |
+| No field for the spec's detail lines (`looked in …`) | `Error.Notes` and `Note()` |
+| Wire and events need the §29.3 object as a value | `errs.Object` and `errs.ToObject` are exported; `JSON` uses them |
+| A failed `--json` run record carried no code | The record gains `"error": {§29.3 object}` |
+
+Deferred, with the slice that takes it: redaction of rendered errors (D); a non-panicking constructor for codes that come from Lua config or a newer daemon (E, M2); `mill explain --list --unused|--undocumented` (not planned: `errors-check` covers both in the gate); the caret line and `--verbose` chain (F).
+
+Also as built: `errors.md` §2 gains L7 for `M2xxx` (the CLI reads files the user names). `M0001`'s help points at the issue tracker until `mill doctor --bundle` exists (M5-lite). Tasks A-1 and A-2 landed as one commit. The CLI kit is written for mill, not copied from rex: slice A needs only streams, JSON lines and error output, about 60 lines; rex's kit is revisited when selectors and tables arrive (M2).
 
 ### Task A-1: error type, classes, registry
 
-- [ ] **Files:** modify `internal/errs/errs.go`; create `internal/errs/class.go`, `internal/errs/codes.go`; modify every `&errs.Error{…}` call site (26, in `pipeline`, `expr`, `engine`, `parts/builtin/*`, `agents`, `surface/cli`, `surface/cli/local`).
-- [ ] **Interfaces produced:**
+- [x] **Files:** modify `internal/errs/errs.go`; create `internal/errs/class.go`, `internal/errs/codes.go`; modify every `&errs.Error{…}` call site (26, in `pipeline`, `expr`, `engine`, `parts/builtin/*`, `agents`, `surface/cli`, `surface/cli/local`).
+- [x] **Interfaces produced:**
   ```go
   type Class string // user not_found ambiguous conflict refused unreachable transient rate_limited auth timeout budget cancelled agent internal
   type Where struct{ File string; Line, Col int; Source, Pipeline, Node, Run, Part, Setting string }
@@ -82,25 +106,25 @@ Order is A, B, C, D, E, F. A goes first because spec §28 puts the error system 
   func Nearest(want string, have []string) []string                      // edit distance ≤ 2, best first, max 3
   ```
   `New` and `Wrap` take the class from the registry (one place decides a code's class; errors.md's signatures pass it at each call site, which lets two sites disagree). An unregistered code panics.
-- [ ] **Registry (A4):** `M0001` internal · `M1201` not_found · `M1210` user · `M1301` `M1302` `M1303` `M1306` `M1309` `M1311` user · `M1310` not_found · `M2101` user · `M3001` `M3002` `M3012` `M3013` `M3020` `M3021` `M3101` user · `M5101` not_found · `M5201` user · `M6101` not_found · `M6300` agent.
+- [x] **Registry (A4):** `M0001` internal · `M1201` not_found · `M1210` user · `M1301` `M1302` `M1303` `M1306` `M1309` `M1311` user · `M1310` not_found · `M2101` user · `M3001` `M3002` `M3012` `M3013` `M3020` `M3021` `M3101` user · `M5101` not_found · `M5201` user · `M6101` not_found · `M6300` agent.
   `M5201` (part failed) has no single right class: it depends on why the part failed. The registry default is `user` (not retried, which is right for a shell command that exits non-zero), and `func (e *Error) WithClass(c Class) *Error` lets a call site override it; slice D sets it from the part's `Fail{class}`. A failed run's exit code comes from the run state (1), never from this class (Task A-3).
-- [ ] **Tests (first):** `TestNew_UnregisteredPanics`, `TestNew_ClassFromRegistry`, `TestWrap_UnwrapAndAs` (through two `fmt.Errorf("%w")` layers), `TestClassOf_PlainIsInternal`, `TestRegistry_SortedUniqueTitlesFollowRules` (lowercase start, no period, < 100 chars), `TestNearest` (`isue-to-pr` → `issue-to-pr`; nothing within 2 → empty).
-- [ ] **Acceptance:** `go build ./... && go test ./...` green with all call sites migrated; `grep -rn 'errs.Error{' internal --include=*.go | grep -v internal/errs/` is empty.
-- [ ] **Commit** `feat(errs): classes, where, causes and the code registry`.
+- [x] **Tests (first):** `TestNew_UnregisteredPanics`, `TestNew_ClassFromRegistry`, `TestWrap_UnwrapAndAs` (through two `fmt.Errorf("%w")` layers), `TestClassOf_PlainIsInternal`, `TestRegistry_SortedUniqueTitlesFollowRules` (lowercase start, no period, < 100 chars), `TestNearest` (`isue-to-pr` → `issue-to-pr`; nothing within 2 → empty).
+- [x] **Acceptance:** `go build ./... && go test ./...` green with all call sites migrated; `grep -rn 'errs.Error{' internal --include=*.go | grep -v internal/errs/` is empty.
+- [x] **Commit** `feat(errs): classes, where, causes and the code registry`.
 
 ### Task A-2: human and JSON rendering, exit codes
 
-- [ ] **Files:** create `internal/errs/render.go`, `internal/errs/exit.go`, `internal/errs/testdata/golden/M*.txt` and `M*.json`; modify `internal/errs/errs.go` (remove `Format`, old `ExitCode`).
-- [ ] **Interfaces produced:** `func Human(err error) string` · `func JSON(err error) []byte` (the §29.3 object wrapped in `{"error":…}`, one line, keys in spec order, `"docs":"mill explain <code>"`, `"cause"` nested or `null`) · `func ExitCode(err error) int` (§29.6 table; `nil` → 0) · `func Internal(cause error) *Error` (M0001 with help `mill doctor --bundle`).
-- [ ] **Human shape:** line 1 `error[CODE]: message`; then the `┌─ file:line:col` block and source line as M0 when `Where.File` is set; then `  caused by: <msg>   [<code>]` per cause, up to three, then `  … N more`; then `  did you mean  a, b`; then `  help: h1  ·  h2  ·  mill explain CODE` (the explain hint is always last, on every code).
-- [ ] **Tests (first):** `TestGolden` (one sample error per registered code, defined in `samples_test.go`; `-update` flag rewrites), `TestHuman_PlainErrorBecomesInternal`, `TestWrap_ChainRendersThreeLevels`, `TestJSON_ShapeMatchesSpec` (decode into a struct with every §29.3 field, `DisallowUnknownFields`), `TestExitCode_ByClass` (all 14 classes).
-- [ ] **Acceptance:** goldens exist for every registered code in both forms.
-- [ ] **Commit** `feat(errs): human and JSON rendering, exit codes by class`.
+- [x] **Files:** create `internal/errs/render.go`, `internal/errs/exit.go`, `internal/errs/testdata/golden/M*.txt` and `M*.json`; modify `internal/errs/errs.go` (remove `Format`, old `ExitCode`).
+- [x] **Interfaces produced:** `func Human(err error) string` · `func JSON(err error) []byte` (the §29.3 object wrapped in `{"error":…}`, one line, keys in spec order, `"docs":"mill explain <code>"`, `"cause"` nested or `null`) · `func ExitCode(err error) int` (§29.6 table; `nil` → 0) · `func Internal(cause error) *Error` (M0001 with help `mill doctor --bundle`).
+- [x] **Human shape:** line 1 `error[CODE]: message`; then the `┌─ file:line:col` block and source line as M0 when `Where.File` is set; then `  caused by: <msg>   [<code>]` per cause, up to three, then `  … N more`; then `  did you mean  a, b`; then `  help: h1  ·  h2  ·  mill explain CODE` (the explain hint is always last, on every code).
+- [x] **Tests (first):** `TestGolden` (one sample error per registered code, defined in `samples_test.go`; `-update` flag rewrites), `TestHuman_PlainErrorBecomesInternal`, `TestWrap_ChainRendersThreeLevels`, `TestJSON_ShapeMatchesSpec` (decode into a struct with every §29.3 field, `DisallowUnknownFields`), `TestExitCode_ByClass` (all 14 classes).
+- [x] **Acceptance:** goldens exist for every registered code in both forms.
+- [x] **Commit** `feat(errs): human and JSON rendering, exit codes by class`.
 
 ### Task A-3: the CLI output kit
 
-- [ ] **Files:** create `internal/surface/cli/core/core.go`, `core_test.go`; modify `internal/surface/cli/main.go`, `run.go`, `.golangci.yml` (forbidigo exclusion path and messages), `internal/archtest/layers.txt`, testscripts under `internal/surface/cli/testdata/script/`.
-- [ ] **Interfaces produced:**
+- [x] **Files:** create `internal/surface/cli/core/core.go`, `core_test.go`; modify `internal/surface/cli/main.go`, `run.go`, `.golangci.yml` (forbidigo exclusion path and messages), `internal/archtest/layers.txt`, testscripts under `internal/surface/cli/testdata/script/`.
+- [x] **Interfaces produced:**
   ```go
   type IO struct{ In io.Reader; Out, Err io.Writer; JSON bool }
   func (o IO) Fail(err error) int      // human → Err, or JSON → Out when o.JSON; uncoded → errs.Internal; returns errs.ExitCode
@@ -108,29 +132,30 @@ Order is A, B, C, D, E, F. A goes first because spec §28 puts the error system 
   func (o IO) Text(format string, args ...any)   // Out
   func (o IO) Note(format string, args ...any)   // Err (progress, warnings)
   ```
-- [ ] `Main` builds one `core.IO`; no `fmt.Fprint*` to stdout or stderr remains in `surface/cli` outside `core`. Unknown command → `errs.New("M1306", …).Suggest(errs.Nearest(arg, commands)...)`. A failed run with `--json` prints the run record as M0 does (it is a result, not an error object); a failure before a run exists (flags, parse, compile) prints the `{"error":…}` object.
-- [ ] **Tests (first):** `TestFail_Human`, `TestFail_JSONOnStdout`, `TestFail_UncodedBecomesInternal`; testscripts: missing file exits 2; `mill rnu` suggests `run`; `mill run nope.yaml --json` → `jq -e '.error.code == "M1201"'` on stdout.
-- [ ] **Acceptance:** `make check` green; forbidigo proves the stream rule.
-- [ ] **Commit** `feat(cli): output kit in cli/core, class exit codes, did-you-mean`.
+- [x] `Main` builds one `core.IO`; no `fmt.Fprint*` to stdout or stderr remains in `surface/cli` outside `core`. Unknown command → `errs.New("M1306", …).Suggest(errs.Nearest(arg, commands)...)`. A failed run with `--json` prints the run record as M0 does (it is a result, not an error object); a failure before a run exists (flags, parse, compile) prints the `{"error":…}` object.
+- [x] **Tests (first):** `TestFail_Human`, `TestFail_JSONOnStdout`, `TestFail_UncodedBecomesInternal`; testscripts: missing file exits 2; `mill rnu` suggests `run`; `mill run nope.yaml --json` → `jq -e '.error.code == "M1201"'` on stdout.
+- [x] **Acceptance:** `make check` green; forbidigo proves the stream rule.
+- [x] **Commit** `feat(cli): output kit in cli/core, class exit codes, did-you-mean`.
 
 ### Task A-4: `mill explain`
 
-- [ ] **Files:** create `internal/errs/explain/M*.md` (one per registered code), `internal/errs/explain.go` (`//go:embed explain/*.md`), `internal/surface/cli/explain.go`, `testdata/script/explain.txtar`.
-- [ ] **Interfaces produced:** `func Explain(code string) (string, bool)` · `func Areas() []Area` (`{Prefix:"M1", Name:"cli"}` … from §29.4).
-- [ ] **Page format** (spec §29.5): line 1 `MXXXX  <registry title>`, blank, one paragraph, then any of `Common causes`, `What mill does`, `Fix`, `Example`. A test checks line 1 equals the registry title and a `Fix` section exists.
-- [ ] **CLI:** `mill explain M6101` prints the page on stdout, exit 0. `mill explain m6101` and `6101` work. `mill explain --list [--area <name>]` prints `CODE  class  title` rows (`--json`: one object per line). Unknown code → `M1310` with nearest codes, exit 2.
-- [ ] **Tests (first):** `TestExplain_EveryCodeHasPage`, `TestExplain_EveryPageHasCode`, `TestExplain_PageShape`; `explain.txtar` covers the four CLI cases.
-- [ ] **Commit** `feat(cli): mill explain with a page per error code`.
+- [x] **Files:** create `internal/errs/explain/M*.md` (one per registered code), `internal/errs/explain.go` (`//go:embed explain/*.md`), `internal/surface/cli/explain.go`, `testdata/script/explain.txtar`.
+- [x] **Interfaces produced:** `func Explain(code string) (string, bool)` · `func Areas() []Area` (`{Prefix:"M1", Name:"cli"}` … from §29.4).
+- [x] **Page format** (spec §29.5): line 1 `MXXXX  <registry title>`, blank, one paragraph, then any of `Common causes`, `What mill does`, `Fix`, `Example`. A test checks line 1 equals the registry title and a `Fix` section exists.
+- [x] **CLI:** `mill explain M6101` prints the page on stdout, exit 0. `mill explain m6101` and `6101` work. `mill explain --list [--area <name>]` prints `CODE  class  title` rows (`--json`: one object per line). Unknown code → `M1310` with nearest codes, exit 2.
+- [x] **Tests (first):** `TestExplain_EveryCodeHasPage`, `TestExplain_EveryPageHasCode`, `TestExplain_PageShape`; `explain.txtar` covers the four CLI cases.
+- [x] **Commit** `feat(cli): mill explain with a page per error code`.
 
 ### Task A-5: `errors-check` in the gate
 
-- [ ] **Files:** create `internal/errs/errscheck/errscheck_test.go`, `internal/errs/errscheck/testdata/` fixtures; modify `Makefile` (`errors-check: go test ./internal/errs/errscheck/`, added to `check`), `internal/archtest/layers.txt`, `.github/workflows/*` only if `check` is not what CI runs.
-- [ ] **Checks** (source scan with `go/parser` over non-test files; call sites are `errs.New(` / `errs.Wrap(` with a string-literal code or a constant that resolves to one in the same package): E1 used code is registered · E2 registered code is used · E3 code has an explain page and both goldens · E4 page has a code · E5 the creating package's layer is allowed for the code's range (errors.md §2 table, with the layer from `archtest/layers.txt`). A non-literal code argument fails with E6 naming the call site.
-- [ ] **Tests (first):** `TestCheck_Fixtures` (one fixture tree per check, review focus 5), `TestCheck_Module` (the real module is clean).
-- [ ] **Acceptance:** `make check` runs `errors-check`; deleting any explain page makes it fail naming the code.
-- [ ] **Commit** `chore(errs): errors-check gate for codes, pages, goldens and layers`.
+- [x] **Files:** create `internal/errs/errscheck/errscheck_test.go`, `internal/errs/errscheck/testdata/` fixtures; modify `Makefile` (`errors-check: go test ./internal/errs/errscheck/`, added to `check`), `internal/archtest/layers.txt`, `.github/workflows/*` only if `check` is not what CI runs.
+- [x] **Checks** (source scan with `go/parser` over non-test files; call sites are `errs.New(` / `errs.Wrap(` with a string-literal code or a constant that resolves to one in the same package): E1 used code is registered · E2 registered code is used · E3 code has an explain page and both goldens · E4 page has a code · E5 the creating package's layer is allowed for the code's range (errors.md §2 table, with the layer from `archtest/layers.txt`). A non-literal code argument fails with E6 naming the call site.
+- [x] **Tests (first):** `TestCheck_Fixtures` (one fixture tree per check, review focus 5), `TestCheck_Module` (the real module is clean).
+- [x] **Acceptance:** `make check` runs `errors-check`; deleting any explain page makes it fail naming the code.
+- [x] **Commit** `chore(errs): errors-check gate for codes, pages, goldens and layers`.
 
 ### Task A-6: docs
 
-- [ ] `CHANGELOG.md` (`### Added`: `mill explain`, JSON errors; `### Changed`: exit codes follow the error class), `docs/agents/HANDOFF.md` §2 and §5, `docs/plans/README.md` row for this plan, `docs/plans/backend/errors.md` (A1, A2 and the `New`/`Wrap` signatures as built).
-- [ ] **Commit** `docs: M1 slice A state`; push, PR, independent review.
+- [x] `CHANGELOG.md` (`### Added`: `mill explain`, JSON errors; `### Changed`: exit codes follow the error class), `docs/agents/HANDOFF.md` §2 and §5, `docs/plans/README.md` row for this plan, `docs/plans/backend/errors.md` (A1, A2 and the `New`/`Wrap` signatures as built).
+- [x] **Commit** `docs: M1 slice A state`.
+- [ ] Push, PR, independent code review (needs the user's go-ahead to push).
