@@ -64,8 +64,9 @@ type Result struct {
 // nodeDone is what downstream nodes see of a finished node: its items per
 // port and, in all, every item in the order the part emitted them.
 type nodeDone struct {
-	ports map[string][]core.Item
-	all   []core.Item
+	ports   map[string][]core.Item
+	all     []core.Item
+	skipped bool
 }
 
 // input returns the items ref selects: one port, or for the default port
@@ -159,6 +160,12 @@ func (r *runner) execute(ctx context.Context) (core.State, map[string]any, error
 				in = append(in, r.done[ref.Node].input(ref)...)
 			}
 		}
+		if reason := r.skipReason(n); reason != "" {
+			if err := r.skipNode(n, reason); err != nil {
+				return core.StateFailed, nil, err
+			}
+			continue
+		}
 		if state, err := r.runNode(ctx, n, in); err != nil {
 			return state, nil, err
 		}
@@ -169,6 +176,53 @@ func (r *runner) execute(ctx context.Context) (core.State, map[string]any, error
 		return core.StateFailed, nil, err
 	}
 	return core.StateDone, outs, nil
+}
+
+// skipReason says why n does not run, or "" when it does (engine.md §4). A
+// node is skipped when every input it reads is closed to it: the upstream
+// node was skipped, or the input is a port of a branching part that got no
+// items. A plain part that emitted nothing does not skip its readers.
+func (r *runner) skipReason(n *pipeline.Node) string {
+	if len(n.In) == 0 {
+		return ""
+	}
+	reason := "upstream_skipped"
+	for _, ref := range n.In {
+		up := r.done[ref.Node]
+		switch {
+		case up.skipped:
+		case up.branching() && len(up.input(ref)) == 0:
+			reason = "branch_not_taken"
+		default:
+			return ""
+		}
+	}
+	return reason
+}
+
+// branching reports whether the node's part has ports besides "out".
+func (d *nodeDone) branching() bool {
+	_, out := d.ports[partproto.PortOut]
+	return len(d.ports) > 1 || !out
+}
+
+// skipNode records a node that did not run. Downstream it counts as a node
+// with no items.
+func (r *runner) skipNode(n *pipeline.Node, reason string) error {
+	if err := r.rd.Event("NodeRunFinished", n.ID+"@1", map[string]any{
+		"state": string(core.StateSkipped), "reason": reason,
+		"exit_code": 0, "duration_ms": 0, "items_out": map[string]int{},
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintf(r.prog, "  – %s skipped (%s)\n", n.ID, strings.ReplaceAll(reason, "_", " "))
+	nd := &nodeDone{ports: make(map[string][]core.Item, len(n.Ports)), skipped: true}
+	for _, p := range n.Ports {
+		nd.ports[p] = nil
+	}
+	r.done[n.ID] = nd
+	r.vars[n.ID] = expr.NodeVars{State: string(core.StateSkipped)}
+	return nil
 }
 
 // runNode runs one node end to end: it opens a session on the node's part,
@@ -490,7 +544,7 @@ func resolveInputs(g *pipeline.Graph, given map[string]any) (map[string]any, err
 	for _, d := range g.Inputs {
 		switch v, ok := given[d.Name]; {
 		case ok:
-			out[d.Name] = normalize(v)
+			out[d.Name] = normalize(asDeclared(d.Type, v))
 		case d.HasDefault:
 			out[d.Name] = normalize(d.Default)
 		default:
@@ -499,6 +553,30 @@ func resolveInputs(g *pipeline.Graph, given map[string]any) (map[string]any, err
 		}
 	}
 	return out, nil
+}
+
+// asDeclared keeps a value given for a `type: string` input as text. The
+// command line reads `--input x=true` and `x=42` as JSON, which is right
+// for other types and wrong for a string: the text the user typed is what
+// the pipeline should see.
+func asDeclared(typ string, v any) any {
+	if typ != "string" {
+		return v
+	}
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool, int, int64, float64:
+		return fmt.Sprint(x)
+	case nil:
+		return "null"
+	}
+	if b, err := json.Marshal(v); err == nil {
+		return string(b)
+	}
+	return v
 }
 
 // evalWith evaluates a node's with-tree into the map a part receives.

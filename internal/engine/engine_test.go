@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -798,4 +799,75 @@ func lastNodeFinished(t *testing.T, dir, nr string) map[string]any {
 		t.Fatalf("no NodeRunFinished for %s", nr)
 	}
 	return out
+}
+
+// A node whose only input is a branch that got no items is skipped, and so
+// is what reads from it. A plain part that emits nothing skips no one.
+func TestEngine_SkipsBranchNotTaken(t *testing.T) {
+	calls := 0
+	ran := map[string]bool{}
+	see := func(name string) partproto.Part {
+		return fakePart(func(context.Context, fakeCall) (fakeResult, error) { ran[name] = true; return fakeResult{}, nil })
+	}
+	parts := reg{
+		"emit": emitPart(`{"n":2}`), "even": evenPart(&calls),
+		"a": see("a"), "b": see("b"), "c": see("c"), "d": see("d"), "e": see("e"),
+	}
+	g := compile(t, parts, `mill: 1
+name: skip
+nodes:
+  src: {uses: emit}
+  split: {uses: even, in: src, with: {n: "${{ item.n }}"}}
+  taken: {uses: a, in: split.even}
+  not-taken: {uses: b, in: split.odd}
+  after: {uses: c, in: not-taken}
+  mixed: {uses: d, in: [split.odd, split.even]}
+  after-empty: {uses: e, in: taken}
+`)
+	var prog bytes.Buffer
+	o := opts(t, parts, clock.Real{})
+	o.Progress = &prog
+	res := engine.Run(context.Background(), g, o)
+	if res.Err != nil || res.State != core.StateDone {
+		t.Fatalf("state %s err %v", res.State, res.Err)
+	}
+	// "taken" emits nothing, but it is a plain part: after-empty still runs.
+	want := map[string]bool{"a": true, "d": true, "e": true}
+	if fmt.Sprint(ran) != fmt.Sprint(want) {
+		t.Errorf("ran %v, want %v", ran, want)
+	}
+	if nf := lastNodeFinished(t, res.Dir, "not-taken@1"); nf["state"] != "skipped" || nf["reason"] != "branch_not_taken" {
+		t.Errorf("not-taken: %v", nf)
+	}
+	if nf := lastNodeFinished(t, res.Dir, "after@1"); nf["state"] != "skipped" || nf["reason"] != "upstream_skipped" {
+		t.Errorf("after: %v", nf)
+	}
+	if !strings.Contains(prog.String(), "  – not-taken skipped (branch not taken)\n") {
+		t.Errorf("progress:\n%s", prog.String())
+	}
+}
+
+// A value for a string input stays the text that was typed, also when it
+// reads as JSON.
+func TestRunStringInputKeepsText(t *testing.T) {
+	var got map[string]any
+	parts := reg{"see": fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) { got = c.With; return fakeResult{}, nil })}
+	g := compile(t, parts, `mill: 1
+name: s
+inputs:
+  a: {type: string}
+  b: {type: string}
+  c: {type: string}
+  n: {type: number}
+nodes:
+  x: {uses: see, with: {a: "${{ inputs.a }}", b: "${{ inputs.b }}", c: "${{ inputs.c }}", n: "${{ inputs.n }}"}}
+`)
+	o := opts(t, parts, clock.Real{})
+	o.Inputs = map[string]any{"a": true, "b": json.Number("1.50"), "c": map[string]any{"k": json.Number("1")}, "n": json.Number("2")}
+	if res := engine.Run(context.Background(), g, o); res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if got["a"] != "true" || got["b"] != "1.50" || got["c"] != `{"k":1}` || got["n"] != int64(2) {
+		t.Errorf("with = %#v", got)
+	}
 }
