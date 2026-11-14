@@ -340,6 +340,34 @@ Differences from the tasks below, beyond the review table:
 | C6 | Nodes never started when a run fails | Downstream of the failed node: `skipped(upstream_failed)`. Others not yet started: no event; `fold` leaves them `pending` in a terminal run | Mark every unstarted node skipped | default |
 | C7 | `mode: stream`, `cache`, `retry`, `timeout`, `runner`, `workspace`, `output`, `env`, `destructive`, `discard` keys | Still `M3001` unknown key until their slice or milestone | Accept and ignore | default: accepting a key that does nothing is a lie |
 
+### Independent review (2026-11-13): changes to the tasks below
+
+A separate agent reviewed slice C before the engine work. Where a task below disagrees with this table, the table wins.
+
+| Finding | Change |
+|---|---|
+| The four events cannot support M2 recovery: no queued state, skips with no part, a zero-item `each` leaves no trace | Event set follows [storage.md](storage.md) §3: `RunCreated`, `NodeExpanded{node, count}`, `NodeRunCreated{node, attempt, item, mode, part}` (queued), `NodeRunStarted` (working; written by the actor when the worker reports its grant, and the worker waits for that before opening the part), `NodeRunFinished`, `NodeRunSkipped{node, part, reason}`, `RunFinished`. The wire shape changes; nothing reads the log before M2 |
+| `Data any` lets type and payload disagree; `Seq` type mismatch | A sealed `Payload` interface gives the type; unknown types decode to `Raw`, which `fold` ignores. `Seq` is `uint64`. `store.Append` returns the stamped event and the actor folds that one |
+| `Flags.Light` does not exist | Added to `partproto.Flags`; set on the `data` parts |
+| Pool names and lifetime | Fixed pools come from `sched.New(sizes)`. A node's pool is `node:<run>/<node>`, sized by its first request and dropped when idle. `TestAcquire_CancelRacesGrant` added |
+| A worker that selects on the context can drop its report, and the actor waits forever | A worker's report is sent unconditionally into an inbox sized for every node-run; the actor leaves its loop only when nothing is live, on every path. Slots are acquired on a "may start" context that fail-fast and cancel both end; only the caller's context means `cancelled`. A worker that never got slots reports `not started` |
+| Concurrent `stdout` node-runs race on mill's stdout | The engine wraps `Options.Out` in a locked writer |
+| Failure wording | With fail-fast (the only mode, see C8) nothing new starts after a failure. Outputs are evaluated for every finished run; an output that reads a node that did not finish with items is `null` instead of an error |
+| The vuln-sweep fix cannot work: skipping `triage` skips `write` | A separate `no-findings` node with the opposite `when` writes the fallback line |
+| `when` refs left out of input inference, against spec §7.4 | They count like any reference. `when` may read `inputs`, `nodes`, `items` and `now`; `item` in `when` is a compile error. A `when` that fails or is not true or false fails the node (`M3101`), under its `on_error` |
+| Bad `mode` or `on_error` used `M2101` (YAML parse error) | New code `M3201` invalid setting value, with its page and golden in the same commit |
+| goleak is not a dependency | `go.uber.org/goleak` added (test-only, already on the allowlist) |
+| Keys accepted before the engine honours them | The pipeline keys and the engine land in one commit |
+| Node state under `on_error: continue` | One rule: the failed node-runs are recorded `failed`; the node counts as finished for its readers, with the items of the node-runs that succeeded; `nodes.x.state` is `failed` |
+| Docs | C-5 also updates concurrency.md (no scheduler goroutine) and storage.md §3.1 |
+
+| # | Decision | Answer |
+|---|---|---|
+| C8 | Cut `on_error: route` (and the `error` port) and `policy.fail_fast: false` | Cut to 1.x, agent's call (2026-11-13): no dogfood pipeline uses either. `on_error` is `fail` or `continue`; fail-fast is always on |
+| C9 | `when` is per node, not per node-run | Yes; `filter` gates per item |
+| C4 (revised) | `nodes.x.item` inside an `each` node-run | Lineage is built now: it is the item of `x` this node-run's item descends from (a walk of `meta.parents`), else `x`'s first item. A silent "always item 0" was the alternative |
+| C10 | Event names | storage.md's, with two simplifications recorded there: no `NodeRunStateChanged` (created means queued, started means working) and no `RunStateChanged` |
+
 ### Task C-1: node keys in the pipeline
 
 - [ ] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
