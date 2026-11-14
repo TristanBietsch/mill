@@ -36,6 +36,8 @@ type Options struct {
 	StoreRoot string            // run store root (the data dir)
 	Out       io.Writer         // results stream: the stdout part writes here
 	Progress  io.Writer         // human progress lines
+	// BudgetTokens, when above zero, overrides the pipeline's budget.max_tokens.
+	BudgetTokens int64
 }
 
 // Result is the outcome of a run that got as far as creating a run directory.
@@ -45,6 +47,7 @@ type Result struct {
 	RunID    string
 	Pipeline string
 	State    string // done, failed or cancelled
+	Reason   string // "cancelled" or "budget" for a cancelled run, else ""
 	Outputs  map[string]any
 	Dir      string
 }
@@ -93,10 +96,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 
 	res := engine.Run(ctx, g, engine.Options{
 		Parts: reg, Clock: clk, StoreRoot: o.StoreRoot, Inputs: o.Inputs,
-		Stdin: o.Stdin, Out: o.Out, Progress: o.Progress,
+		Stdin: o.Stdin, Out: o.Out, Progress: o.Progress, BudgetTokens: o.BudgetTokens,
 	})
 	return Result{
-		RunID: string(res.RunID), Pipeline: g.Name, State: string(res.State),
+		RunID: string(res.RunID), Pipeline: g.Name, State: string(res.State), Reason: res.Reason,
 		Outputs: res.Outputs, Dir: res.Dir,
 	}, res.Err
 }

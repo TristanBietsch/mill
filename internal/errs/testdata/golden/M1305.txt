@@ -1,0 +1,2 @@
+error[M1305]: --budget-tokens "lots" is not a token count
+  help: invalid count "lots": want a positive whole number such as 1500, 500k, 2m or 1_000_000  ·  mill explain M1305

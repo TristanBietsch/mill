@@ -1,5 +1,10 @@
+[!exec:pgrep] skip 'pgrep not on PATH'
+
+# Ctrl-C cancels the run: the node's whole process group is stopped and the
+# run ends cancelled. The interrupt is sent only once the node is running
+# (it writes a marker file first), not after a fixed wait.
 ! exec mill run sleep.mill.yaml &mill&
-exec sleep 3
+exec sh -c 'i=0; until [ -f started ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done; [ -f started ]'
 kill -INT mill
 wait mill
 stderr 'cancelled · '
@@ -12,4 +17,4 @@ name: sleepy
 nodes:
   nap:
     uses: sh
-    with: {run: "sleep 311"}
+    with: {run: "touch started; sleep 311"}

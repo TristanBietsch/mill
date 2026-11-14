@@ -300,18 +300,25 @@ func DefaultPolicy() Policy {
 // many attempts are left. A non-idempotent part may have had side effects, so
 // the default policy retries it only when the failure says it is retryable.
 func (p Policy) Match(f Failure, idempotent bool) bool {
+	_, ok := p.Matched(f, idempotent)
+	return ok
+}
+
+// Matched is Match that also says which matcher selected the failure: the
+// first in On that does. The engine records it as the reason for a retry.
+func (p Policy) Matched(f Failure, idempotent bool) (Matcher, bool) {
 	if p.Max <= 0 || len(p.On) == 0 {
-		return false
+		return Matcher{}, false
 	}
 	if p.Default && !idempotent && !f.Retryable {
-		return false
+		return Matcher{}, false
 	}
 	for _, m := range p.On {
 		if m.matches(f) {
-			return true
+			return m, true
 		}
 	}
-	return false
+	return Matcher{}, false
 }
 
 // Jitter spreads d uniformly over [d/2, d] so retries of parallel node-runs

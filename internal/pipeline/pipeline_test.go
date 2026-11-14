@@ -10,7 +10,10 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/TristanBietsch/mill/internal/core/budget"
+	"github.com/TristanBietsch/mill/internal/core/retry"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/partproto"
@@ -31,7 +34,7 @@ func (f fakeParts) IDs() []string {
 }
 
 var parts = fakeParts{
-	"sh": {ID: "sh"}, "agent": {ID: "agent"}, "stdout": {ID: "stdout"},
+	"sh": {ID: "sh"}, "agent": {ID: "agent", Flags: partproto.Flags{Agent: true}}, "stdout": {ID: "stdout"},
 	"if":  {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
 	"map": {ID: "map", PerItem: []string{"expr"}},
 }
@@ -148,7 +151,7 @@ func TestParseErrors(t *testing.T) {
 		{"mill not int", "mill: one\nnodes:\n  a: {uses: sh}\n", "M3001", "unsupported mill version one", 1},
 		{"nodes missing", "mill: 1\nname: x\n", "M3002", `missing required key "nodes"`, 0},
 		{"top-level unknown", "mill: 1\nname: x\ntags: [a]\nnodes:\n  a: {uses: sh}\n", "M3001", `unknown key "tags"`, 3},
-		{"node unknown key", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    retry: 3\n", "M3001", `unknown key "retry"`, 6},
+		{"node unknown key", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    cache: 3\n", "M3001", `unknown key "cache"`, 6},
 		{"missing uses", "mill: 1\nname: x\nnodes:\n  a:\n    with: {run: x}\n", "M3002", `node "a" is missing required key "uses"`, 4},
 		{"duplicate node", "mill: 1\nname: x\nnodes:\n  a: {uses: sh}\n  a: {uses: sh}\n", "M2101", `duplicate key "a"`, 5},
 		{"with not map", "mill: 1\nname: x\nnodes:\n  a:\n    uses: sh\n    with: [1]\n", "M2101", "`with` must be a mapping", 6},
@@ -754,7 +757,7 @@ func TestParse_NodeKeyErrors(t *testing.T) {
 		{"when syntax", "    when: ${{ 1 + }}\n", "M3101", "", 8},
 		{"when reads item", "    when: ${{ item.ok }}\n", "M3101", "cannot read `item`", 8},
 		{"no error port", "  c: {uses: sh, in: b.error}\n", "M3011", `no port "error"`, 8},
-		{"still unknown", "    retry: {max: 2}\n", "M3001", `unknown key "retry"`, 8},
+		{"still unknown", "    cache: {ttl: 2}\n", "M3001", `unknown key "cache"`, 8},
 	}
 	for _, c := range cases {
 		spec, err := pipeline.Parse("t.mill.yaml", []byte(head+c.body))
@@ -787,5 +790,207 @@ func TestCompile_WhenAndNeedsCycles(t *testing.T) {
 	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh, needs: b}\n  b: {uses: sh, needs: [a]}\n")
 	if e.Code != "M3020" {
 		t.Errorf("needs cycle: %v", e)
+	}
+}
+
+const retryHead = "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n"
+
+// valueCases runs src through Parse and Compile and checks code, a message
+// fragment and the line, and the headline rules.
+func valueCases(t *testing.T, cases []struct {
+	name, src, code, want string
+	line                  int
+}) {
+	t.Helper()
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			spec, err := pipeline.Parse("t.mill.yaml", []byte(c.src))
+			if err == nil {
+				_, err = compile(spec)
+			}
+			e, ok := errs.As(err)
+			if !ok {
+				t.Fatalf("err = %v, want %s", err, c.code)
+			}
+			if e.Code != c.code || !strings.Contains(e.Message, c.want) || e.Where.Line != c.line {
+				t.Errorf("got %s %q at line %d, want %s %q at line %d", e.Code, e.Message, e.Where.Line, c.code, c.want, c.line)
+			}
+			if e.Where.Col == 0 || e.Where.Source == "" {
+				t.Errorf("want a column and source line, got col %d src %q", e.Where.Col, e.Where.Source)
+			}
+			if len(e.Message) >= 100 || strings.HasSuffix(e.Message, ".") ||
+				e.Message[0] >= 'A' && e.Message[0] <= 'Z' {
+				t.Errorf("headline breaks the rules: %q", e.Message)
+			}
+		})
+	}
+}
+
+func TestParse_Retry(t *testing.T) {
+	def := retry.DefaultPolicy()
+	t.Run("absent", func(t *testing.T) {
+		g := mustCompile(t, retryHead)
+		if got := node(g, "a").Retry; !reflect.DeepEqual(got, def) || !got.Default {
+			t.Errorf("Retry = %+v, want the default policy", got)
+		}
+	})
+	t.Run("full", func(t *testing.T) {
+		g := mustCompile(t, retryHead+"    retry:\n      max: 5\n      backoff: fixed(10ms)\n      on: [exit:7, class:transient, code:M4201]\n")
+		want := retry.Policy{
+			Max:     5,
+			Backoff: retry.Backoff{Kind: retry.KindFixed, Initial: 10 * time.Millisecond},
+			On: []retry.Matcher{
+				{Kind: retry.MatchExit, Value: "7"}, {Kind: retry.MatchClass, Value: "transient"}, {Kind: retry.MatchCode, Value: "M4201"},
+			},
+		}
+		if got := node(g, "a").Retry; !reflect.DeepEqual(got, want) {
+			t.Errorf("Retry = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("exp backoff", func(t *testing.T) {
+		g := mustCompile(t, retryHead+"    retry: {backoff: \"exp(2s, x2, max 5m)\"}\n")
+		if got := node(g, "a").Retry; got.Backoff != def.Backoff || got.Max != 2 || got.Default {
+			t.Errorf("Retry = %+v", got)
+		}
+	})
+	t.Run("explicit empty", func(t *testing.T) {
+		g := mustCompile(t, retryHead+"    retry: {}\n")
+		want := def
+		want.Default = false
+		if got := node(g, "a").Retry; !reflect.DeepEqual(got, want) {
+			t.Errorf("Retry = %+v, want %+v", got, want)
+		}
+	})
+	t.Run("max zero", func(t *testing.T) {
+		g := mustCompile(t, retryHead+"    retry: {max: 0}\n")
+		if got := node(g, "a").Retry; got.Max != 0 || got.Default {
+			t.Errorf("Retry = %+v, want Max 0 and not default", got)
+		}
+	})
+	t.Run("on string", func(t *testing.T) {
+		g := mustCompile(t, retryHead+"    retry: {on: exit:7}\n")
+		if got := node(g, "a").Retry.On; !reflect.DeepEqual(got, []retry.Matcher{{Kind: retry.MatchExit, Value: "7"}}) {
+			t.Errorf("On = %+v", got)
+		}
+	})
+	t.Run("on empty", func(t *testing.T) {
+		for _, on := range []string{"[]", `""`, "null"} {
+			g := mustCompile(t, retryHead+"    retry: {on: "+on+"}\n")
+			if got := node(g, "a").Retry.On; !reflect.DeepEqual(got, def.On) {
+				t.Errorf("on: %s gave %+v, want the default matchers", on, got)
+			}
+		}
+	})
+	valueCases(t, []struct {
+		name, src, code, want string
+		line                  int
+	}{
+		{"not a mapping", retryHead + "    retry: 3\n", "M3201", "`retry` must be a mapping", 6},
+		{"unknown key", retryHead + "    retry:\n      max: 1\n      jitter: no\n", "M3001", `unknown key "jitter"`, 8},
+		{"max negative", retryHead + "    retry: {max: -1}\n", "M3201", "`retry.max` must be a whole number from 0 to 20", 6},
+		{"max too big", retryHead + "    retry: {max: 21}\n", "M3201", "from 0 to 20", 6},
+		{"max text", retryHead + "    retry: {max: two}\n", "M3201", "whole number", 6},
+		{"max fraction", retryHead + "    retry: {max: 1.5}\n", "M3201", "whole number", 6},
+		{"backoff kind", retryHead + "    retry:\n      max: 1\n      backoff: wobble(2s)\n", "M3201", "`retry.backoff` is not valid", 8},
+		{"backoff not text", retryHead + "    retry:\n      backoff: [1]\n", "M3201", "`retry.backoff` must be text", 7},
+		{"matcher bad", retryHead + "    retry:\n      on:\n        - exit:7\n        - nope:1\n", "M3201", "`retry.on` entry is not valid", 9},
+		{"matcher string bad", retryHead + "    retry: {on: class:weird}\n", "M3201", "`retry.on` entry is not valid", 6},
+		{"on mapping", retryHead + "    retry:\n      on: {a: 1}\n", "M3201", "`retry.on` must be", 7},
+		{"on entry not text", retryHead + "    retry:\n      on: [[1]]\n", "M3201", "`retry.on` entries must be text", 7},
+	})
+	e := asErr(t, func() error {
+		_, err := pipeline.Parse("t.mill.yaml", []byte(retryHead+"    retry: {wait: 1}\n"))
+		return err
+	}())
+	if e.Code != "M3001" || len(e.Help) == 0 || !strings.Contains(e.Help[0], "max, backoff, on") {
+		t.Errorf("unknown retry key: %+v", e)
+	}
+}
+
+func TestParse_Timeout(t *testing.T) {
+	cases := []struct {
+		name, src string
+		want      time.Duration
+	}{
+		{"default sh", "    uses: sh\n", pipeline.DefaultTimeout},
+		{"default agent", "    uses: agent\n", pipeline.DefaultAgentTimeout},
+		{"explicit", "    uses: sh\n    timeout: 90s\n", 90 * time.Second},
+		{"explicit agent", "    uses: agent\n    timeout: 10m\n", 10 * time.Minute},
+		{"max", "    uses: sh\n    timeout: 24h\n", 24 * time.Hour},
+		{"compound", "    uses: sh\n    timeout: 1h30m\n", 90 * time.Minute},
+	}
+	for _, c := range cases {
+		g := mustCompile(t, "mill: 1\nname: t\nnodes:\n  a:\n"+c.src)
+		if got := node(g, "a").Timeout; got != c.want {
+			t.Errorf("%s: Timeout = %v, want %v", c.name, got, c.want)
+		}
+	}
+	if pipeline.DefaultTimeout != 30*time.Minute || pipeline.DefaultAgentTimeout != 2*time.Hour {
+		t.Error("default timeouts changed")
+	}
+	bad := func(name, v string) struct {
+		name, src, code, want string
+		line                  int
+	} {
+		return struct {
+			name, src, code, want string
+			line                  int
+		}{name, retryHead + "    timeout: " + v + "\n", "M3201", "`timeout` must be a duration above 0 and up to 24h", 6}
+	}
+	valueCases(t, []struct {
+		name, src, code, want string
+		line                  int
+	}{
+		bad("word", "soon"), bad("zero", "0s"), bad("bare zero", "0"), bad("negative", "-1s"),
+		bad("too long", "25h"), bad("no unit", "30"), bad("list", "[1h]"), bad("null", "null"),
+	})
+}
+
+func TestParse_Budget(t *testing.T) {
+	const tail = "nodes:\n  a: {uses: sh}\n"
+	good := []struct {
+		name, v string
+		want    int64
+	}{
+		{"int", "max_tokens: 500000", 500000},
+		{"underscores", "max_tokens: 2_000_000", 2_000_000},
+		{"k", `max_tokens: "500k"`, 500_000},
+		{"m", "max_tokens: 2m", 2_000_000},
+		{"string digits", `max_tokens: "1500"`, 1500},
+	}
+	for _, c := range good {
+		g := mustCompile(t, "mill: 1\nname: t\nbudget:\n  "+c.v+"\n"+tail)
+		if got := g.Budget; got != (budget.Limits{MaxTokens: c.want}) {
+			t.Errorf("%s: Budget = %+v, want %d tokens", c.name, got, c.want)
+		}
+	}
+	if g := mustCompile(t, "mill: 1\nname: t\n"+tail); g.Budget != (budget.Limits{}) {
+		t.Errorf("absent: Budget = %+v", g.Budget)
+	}
+	if g := mustCompile(t, "mill: 1\nname: t\nbudget: {}\n"+tail); g.Budget != (budget.Limits{}) {
+		t.Errorf("empty: Budget = %+v", g.Budget)
+	}
+	const head = "mill: 1\nname: t\nbudget:\n"
+	valueCases(t, []struct {
+		name, src, code, want string
+		line                  int
+	}{
+		{"zero", head + "  max_tokens: 0\n" + tail, "M3201", "`budget.max_tokens` must be a whole number above 0", 4},
+		{"negative", head + "  max_tokens: -5\n" + tail, "M3201", "above 0", 4},
+		{"fraction", head + "  max_tokens: 1.5\n" + tail, "M3201", "`budget.max_tokens`", 4},
+		{"bad count", head + "  max_tokens: lots\n" + tail, "M3201", "`budget.max_tokens` is not valid", 4},
+		{"bad suffix", head + "  max_tokens: \"5g\"\n" + tail, "M3201", "is not valid", 4},
+		{"list", head + "  max_tokens: [1]\n" + tail, "M3201", "`budget.max_tokens` must be", 4},
+		{"not a mapping", "mill: 1\nname: t\nbudget: 5\n" + tail, "M3201", "`budget` must be a mapping", 3},
+		{"null", "mill: 1\nname: t\nbudget:\n" + tail, "M3201", "`budget` must be a mapping", 3},
+		{"huge", head + "  max_tokens: 99999999999999999999\n" + tail, "M3201", "`budget.max_tokens`", 4},
+	})
+	for _, k := range []string{"max_wall", "max_nodes", "max_cost_usd", "max_agents"} {
+		_, err := pipeline.Parse("t.mill.yaml", []byte(head+"  "+k+": 5\n"+tail))
+		e, ok := errs.As(err)
+		if !ok || e.Code != "M3001" || e.Message != "unknown key "+`"`+k+`"` || e.Where.Line != 4 ||
+			len(e.Help) == 0 || !strings.Contains(e.Help[0], "max_tokens") {
+			t.Errorf("%s: err = %v", k, err)
+		}
 	}
 }

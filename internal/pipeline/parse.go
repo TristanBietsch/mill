@@ -6,7 +6,11 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
+	"github.com/TristanBietsch/mill/internal/core/budget"
+	"github.com/TristanBietsch/mill/internal/core/retry"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"go.yaml.in/yaml/v4"
 )
@@ -27,9 +31,11 @@ const (
 var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 const (
-	topKeys   = "mill, name, description, inputs, nodes, outputs"
-	nodeKeys  = "uses, with, in, needs, mode, concurrency, when, on_error, io"
-	inputKeys = "type, description, default"
+	topKeys    = "mill, name, description, inputs, nodes, outputs, budget"
+	nodeKeys   = "uses, with, in, needs, mode, concurrency, when, on_error, io, retry, timeout"
+	inputKeys  = "type, description, default"
+	retryKeys  = "max, backoff, on"
+	budgetKeys = "max_tokens"
 )
 
 // Parse reads the M0 pipeline subset from src. path is used in diagnostics
@@ -88,6 +94,10 @@ func Parse(path string, src []byte) (*Spec, error) {
 			if err := s.parseOutputs(v); err != nil {
 				return nil, err
 			}
+		case "budget":
+			if err := s.parseBudget(v); err != nil {
+				return nil, err
+			}
 		default:
 			return nil, s.unknownKey(p.key, topKeys)
 		}
@@ -141,7 +151,7 @@ func (s *Spec) pairs(n *yaml.Node, what string) ([]pair, error) {
 
 func (s *Spec) unknownKey(k *yaml.Node, allowed string) *errs.Error {
 	return s.errAt(codeUnknown, "unknown key "+strconv.Quote(k.Value), k.Line, k.Column,
-		"M0 accepts only: "+allowed)
+		"allowed here: "+allowed)
 }
 
 // text returns the string value of scalar n (empty for null).
@@ -284,6 +294,10 @@ func (s *Spec) parseNode(p pair) (NodeSpec, error) {
 				ns.OnError != OnErrorFail && ns.OnError != OnErrorContinue {
 				err = s.errAt(codeValue, "`on_error` must be fail or continue, not "+strconv.Quote(ns.OnError), fv.Line, fv.Column, "")
 			}
+		case "retry":
+			ns.Retry, err = s.parseRetry(fv)
+		case "timeout":
+			ns.Timeout, err = s.parseTimeout(fv)
 		default:
 			return ns, s.unknownKey(f.key, nodeKeys)
 		}
@@ -498,4 +512,161 @@ func suggestID(s string) string {
 		return "node"
 	}
 	return id
+}
+
+// maxRetries is the largest `retry.max` a node may set.
+const maxRetries = 20
+
+// valueErr is an M3201 at the value n. The headline stays under 100
+// characters; text that would overflow it (a parser's message) is cut there
+// and given whole in the help.
+func (s *Spec) valueErr(n *yaml.Node, msg, detail string) *errs.Error {
+	help := ""
+	if detail != "" {
+		full := msg + ": " + detail
+		msg = full
+		if utf8.RuneCountInString(msg) > 99 {
+			msg = strings.TrimRight(string([]rune(msg)[:99]), " .,:;(")
+			help = full
+		}
+	}
+	return s.errAt(codeValue, msg, n.Line, n.Column, help)
+}
+
+// parseTimeout reads a Go duration above zero and at most 24h.
+func (s *Spec) parseTimeout(n *yaml.Node) (time.Duration, error) {
+	const msg = "`timeout` must be a duration above 0 and up to 24h, such as 30s or 2h"
+	if n.Kind != yaml.ScalarNode || isNull(n) {
+		return 0, s.valueErr(n, msg, "")
+	}
+	d, err := time.ParseDuration(n.Value)
+	if err != nil || d <= 0 || d > maxTimeout {
+		return 0, s.valueErr(n, msg+", not "+strconv.Quote(n.Value), "")
+	}
+	return d, nil
+}
+
+// parseRetry reads an explicit retry policy; keys left out take the default
+// policy's values, except Default, which stays false.
+func (s *Spec) parseRetry(n *yaml.Node) (*retry.Policy, error) {
+	if n.Kind != yaml.MappingNode {
+		return nil, s.valueErr(n, "`retry` must be a mapping with "+retryKeys, "")
+	}
+	ps, err := s.pairs(n, "`retry`")
+	if err != nil {
+		return nil, err
+	}
+	def := retry.DefaultPolicy()
+	p := retry.Policy{Max: 2, Backoff: def.Backoff, On: def.On}
+	for _, kv := range ps {
+		v := resolve(kv.val)
+		switch kv.key.Value {
+		case "max":
+			i, err := s.wholeNumber(v)
+			if err != nil || i < 0 || i > maxRetries {
+				return nil, s.valueErr(v, "`retry.max` must be a whole number from 0 to "+strconv.Itoa(maxRetries), "")
+			}
+			p.Max = int(i)
+		case "backoff":
+			if v.Kind != yaml.ScalarNode || isNull(v) {
+				return nil, s.valueErr(v, "`retry.backoff` must be text such as \"exp(2s, x2, max 5m)\"", "")
+			}
+			b, err := retry.ParseBackoff(v.Value)
+			if err != nil {
+				return nil, s.valueErr(v, "`retry.backoff` is not valid", err.Error())
+			}
+			p.Backoff = b
+		case "on":
+			on, err := s.matchers(v)
+			if err != nil {
+				return nil, err
+			}
+			if len(on) > 0 {
+				p.On = on
+			}
+		default:
+			return nil, s.unknownKey(kv.key, retryKeys)
+		}
+	}
+	return &p, nil
+}
+
+// matchers reads `retry.on`: one matcher string or a list of them. Null and
+// an empty list or string give none, which means the default matchers.
+func (s *Spec) matchers(n *yaml.Node) ([]retry.Matcher, error) {
+	var items []*yaml.Node
+	switch {
+	case isNull(n):
+		return nil, nil
+	case n.Kind == yaml.ScalarNode:
+		items = []*yaml.Node{n}
+	case n.Kind == yaml.SequenceNode:
+		for _, c := range n.Content {
+			items = append(items, resolve(c))
+		}
+	default:
+		return nil, s.valueErr(n, "`retry.on` must be a matcher or a list of matchers such as class:transient", "")
+	}
+	var out []retry.Matcher
+	for _, it := range items {
+		if it.Kind != yaml.ScalarNode || isNull(it) {
+			return nil, s.valueErr(it, "`retry.on` entries must be text such as exit:7 or class:transient", "")
+		}
+		if it.Value == "" && n.Kind == yaml.ScalarNode {
+			return nil, nil
+		}
+		m, err := retry.ParseMatcher(it.Value)
+		if err != nil {
+			return nil, s.valueErr(it, "`retry.on` entry is not valid", err.Error())
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// parseBudget reads the `budget` mapping. This version has one limit.
+func (s *Spec) parseBudget(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		return s.valueErr(n, "`budget` must be a mapping with "+budgetKeys, "")
+	}
+	ps, err := s.pairs(n, "`budget`")
+	if err != nil {
+		return err
+	}
+	for _, kv := range ps {
+		v := resolve(kv.val)
+		if kv.key.Value != "max_tokens" {
+			return s.unknownKey(kv.key, budgetKeys)
+		}
+		const msg = "`budget.max_tokens` must be a whole number above 0, or text such as 500k or 2m"
+		switch {
+		case v.Kind != yaml.ScalarNode || isNull(v):
+			return s.valueErr(v, msg, "")
+		case v.Tag == tagInt:
+			i, err := s.wholeNumber(v)
+			if err != nil || i < 1 {
+				return s.valueErr(v, msg, "")
+			}
+			s.Budget.MaxTokens = i
+		default:
+			c, err := budget.ParseCount(v.Value)
+			if err != nil {
+				return s.valueErr(v, "`budget.max_tokens` is not valid", err.Error())
+			}
+			s.Budget.MaxTokens = c
+		}
+	}
+	return nil
+}
+
+// wholeNumber reads scalar n as a YAML integer.
+func (s *Spec) wholeNumber(n *yaml.Node) (int64, error) {
+	if n.Kind != yaml.ScalarNode || n.Tag != tagInt {
+		return 0, errors.New("not a whole number")
+	}
+	var i int64
+	if err := n.Decode(&i); err != nil {
+		return 0, err
+	}
+	return i, nil
 }

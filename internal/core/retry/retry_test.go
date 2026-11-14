@@ -510,3 +510,35 @@ func FuzzParseMatcher(f *testing.F) {
 		}
 	})
 }
+
+func TestPolicyMatched(t *testing.T) {
+	explicit := Policy{Max: 2, On: []Matcher{{MatchExit, "7"}, {MatchClass, "rate_limited"}}}
+	tests := []struct {
+		name       string
+		p          Policy
+		f          Failure
+		idempotent bool
+		want       string
+		ok         bool
+	}{
+		{"first matcher", explicit, Failure{ExitCode: 7}, false, "exit:7", true},
+		{"second matcher", explicit, Failure{Class: errs.ClassRateLimited}, false, "class:rate_limited", true},
+		{"first of two that match", explicit, Failure{ExitCode: 7, Class: errs.ClassRateLimited}, false, "exit:7", true},
+		{"no match", explicit, Failure{ExitCode: 1}, true, "", false},
+		{"max zero", Policy{On: explicit.On}, Failure{ExitCode: 7}, true, "", false},
+		{"default needs idempotent or retryable", DefaultPolicy(), Failure{Class: errs.ClassTransient}, false, "", false},
+		{"default idempotent", DefaultPolicy(), Failure{Class: errs.ClassTransient}, true, "class:transient", true},
+		{"default retryable", DefaultPolicy(), Failure{Class: errs.ClassRateLimited, Retryable: true}, false, "class:rate_limited", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, ok := tc.p.Matched(tc.f, tc.idempotent)
+			if ok != tc.ok || (ok && m.String() != tc.want) {
+				t.Errorf("Matched = %v, %v; want %q, %v", m, ok, tc.want, tc.ok)
+			}
+			if got := tc.p.Match(tc.f, tc.idempotent); got != tc.ok {
+				t.Errorf("Match = %v, want %v", got, tc.ok)
+			}
+		})
+	}
+}

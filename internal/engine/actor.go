@@ -5,14 +5,17 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/budget"
 	"github.com/TristanBietsch/mill/internal/core/event"
 	"github.com/TristanBietsch/mill/internal/core/fold"
+	"github.com/TristanBietsch/mill/internal/core/retry"
 	"github.com/TristanBietsch/mill/internal/engine/sched"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
@@ -21,7 +24,8 @@ import (
 	"github.com/TristanBietsch/mill/internal/store"
 )
 
-// Skip reasons (engine.md §4) and the reasons a node-run is cancelled.
+// Skip reasons (engine.md §4), the reasons a node-run is cancelled and the
+// reasons a run stops (stop).
 const (
 	reasonBranchNotTaken  = "branch_not_taken"
 	reasonUpstreamSkipped = "upstream_skipped"
@@ -29,6 +33,8 @@ const (
 	reasonWhenFalse       = "when_false"
 	reasonCancelled       = "cancelled"
 	reasonFailFast        = "fail_fast"
+	reasonBudget          = "budget"
+	reasonInternal        = "internal"
 )
 
 // nodeStatus is where a node stands for the nodes that wait on it.
@@ -53,19 +59,23 @@ type nodeState struct {
 	runs    []*runState // in input order
 	live    int
 	started time.Time
+	part    partproto.Part         // what every attempt runs
+	req     sched.Request          // the slots every attempt takes
 	ports   map[string][]core.Item // every finished node has all its ports here
 	all     []core.Item            // its items in emit order, node-run by node-run
 }
 
 // runState is one node-run.
 type runState struct {
-	nr    string
-	index int // input item index for each, -1 for batch
-	in    []core.Item
-	state core.State
-	items []core.Item // stored items, in emit order
-	exit  int
-	err   error
+	nr      string
+	attempt int // 1 for the first try; a retry replaces the node-run with the next
+	index   int // input item index for each, -1 for batch
+	in      []core.Item
+	vars    expr.Vars // what `with` sees; a retry keeps the first attempt's
+	state   core.State
+	items   []core.Item // stored items, in emit order
+	exit    int
+	err     error
 }
 
 // input returns the items ref selects from a finished node: one port, or
@@ -107,6 +117,8 @@ type outcome struct {
 	done       *partproto.DoneInfo
 	fail       *partproto.Failure
 	err        error // could not run the session at all
+	timedOut   bool  // the node's timeout fired before the part finished
+	usage      core.Usage
 	dur        time.Duration
 }
 
@@ -126,14 +138,16 @@ type actor struct {
 	work     context.Context // ends on cancel and on the first failure
 	stopWork context.CancelFunc
 
-	state   fold.Run // the fold of every event appended
-	nodes   map[string]*nodeState
-	vars    map[string]expr.NodeVars
-	byID    map[string]core.Item // every stored item by id, for lineage
-	inbox   chan report
-	live    int
-	failure error // the first failure that fails the run
-	stdin   bool  // the run's stdin items were handed to a source
+	state      fold.Run // the fold of every event appended
+	nodes      map[string]*nodeState
+	vars       map[string]expr.NodeVars
+	byID       map[string]core.Item // every stored item by id, for lineage
+	inbox      chan report
+	live       int
+	stopReason string // why the run is stopping, "" while it is not (stop)
+	failure    error  // the error that goes with stopReason
+	limits     budget.Limits
+	stdin      bool // the run's stdin items were handed to a source
 
 	workers sync.WaitGroup
 }
@@ -176,6 +190,10 @@ func Run(ctx context.Context, g *pipeline.Graph, opt Options) Result {
 	}
 	defer func() { _ = rd.Close() }()
 	a.rd = rd
+	a.limits = g.Budget
+	if opt.BudgetTokens > 0 {
+		a.limits.MaxTokens = opt.BudgetTokens
+	}
 	a.work, a.stopWork = context.WithCancel(ctx)
 	defer a.stopWork()
 
@@ -190,7 +208,7 @@ func Run(ctx context.Context, g *pipeline.Graph, opt Options) Result {
 // so no report is ever sent to nobody.
 func (a *actor) loop() {
 	if err := a.rd.WriteJSON("inputs.json", a.inputs); err != nil {
-		a.fail(err)
+		a.stop(reasonInternal, err)
 	}
 	a.append("", event.RunCreated{
 		LogV: event.LogV, Run: a.id, Pipeline: a.g.Name, BundleHash: a.g.BundleHash, Local: true,
@@ -209,17 +227,29 @@ func (a *actor) loop() {
 	}
 }
 
-// stopping reports whether the run has been cancelled or has failed:
+// stopping reports whether the run has been cancelled or has been stopped:
 // nothing new starts.
-func (a *actor) stopping() bool { return a.failure != nil || a.ctx.Err() != nil }
+func (a *actor) stopping() bool { return a.stopReason != "" || a.ctx.Err() != nil }
 
-// fail records the failure that fails the run (the first one wins) and
-// cancels everything live.
-func (a *actor) fail(err error) {
-	if a.failure == nil {
-		a.failure = err
+// stop ends the run early and cancels everything live. reason is
+// reasonFailFast (a node failed with on_error: fail; the run ends failed),
+// reasonBudget (the run ends cancelled) or reasonInternal (the log could not
+// be written; the run ends failed). The first call wins, for the reason and
+// the error both. The caller's cancel is not a stop: it is seen in a.ctx and
+// wins over any reason.
+func (a *actor) stop(reason string, err error) {
+	if a.stopReason == "" {
+		a.stopReason, a.failure = reason, err
 	}
 	a.stopWork()
+}
+
+// cancelReason is the reason a node-run that was cancelled carries.
+func (a *actor) cancelReason() string {
+	if a.ctx.Err() != nil {
+		return reasonCancelled
+	}
+	return a.stopReason
 }
 
 // append writes one event and folds it into the run's state. A failure to
@@ -227,12 +257,12 @@ func (a *actor) fail(err error) {
 func (a *actor) append(nr string, p event.Payload) {
 	e, err := a.rd.Append(nr, p)
 	if err != nil {
-		a.fail(err)
+		a.stop(reasonInternal, err)
 		return
 	}
 	next, err := fold.Apply(a.state, e)
 	if err != nil {
-		a.fail(errs.Internal(err))
+		a.stop(reasonInternal, errs.Internal(err))
 		return
 	}
 	a.state = next
@@ -380,13 +410,13 @@ func (a *actor) expand(ns *nodeState, in []core.Item, items []any) {
 		a.failNode(ns, errs.New(codeUnknownPart, "node %q uses unknown part %q", n.ID, n.Uses).InNode(n.ID))
 		return
 	}
-	ns.status, ns.started = nodeRunning, a.clk.Now()
+	ns.status, ns.started, ns.part = nodeRunning, a.clk.Now(), part
 	if n.Mode == pipeline.ModeEach {
 		for i := range in {
-			ns.runs = append(ns.runs, &runState{nr: fmt.Sprintf("%s[%d]@1", n.ID, i), index: i, in: in[i : i+1]})
+			ns.runs = append(ns.runs, &runState{nr: nrID(n.ID, i, 1), attempt: 1, index: i, in: in[i : i+1]})
 		}
 	} else {
-		ns.runs = []*runState{{nr: n.ID + "@1", index: -1, in: in}}
+		ns.runs = []*runState{{nr: nrID(n.ID, -1, 1), attempt: 1, index: -1, in: in}}
 	}
 	a.append("", event.NodeExpanded{Node: n.ID, Count: len(ns.runs)})
 	if len(ns.runs) == 0 { // an each node with no items is done at once
@@ -394,34 +424,56 @@ func (a *actor) expand(ns *nodeState, in []core.Item, items []any) {
 		return
 	}
 
-	req := sched.Request{Order: ns.order}
+	ns.req = sched.Request{Order: ns.order}
 	if !n.Light {
-		req.Pools = append(req.Pools, sched.Pool{Name: PoolNodes})
+		ns.req.Pools = append(ns.req.Pools, sched.Pool{Name: PoolNodes})
 	}
 	if n.Agent {
-		req.Pools = append(req.Pools, sched.Pool{Name: PoolAgents})
+		ns.req.Pools = append(ns.req.Pools, sched.Pool{Name: PoolAgents})
 	}
 	if n.Mode == pipeline.ModeEach {
-		req.Pools = append(req.Pools, sched.Pool{Name: "node:" + string(a.id) + "/" + n.ID, Size: n.Concurrency})
+		ns.req.Pools = append(ns.req.Pools, sched.Pool{Name: "node:" + string(a.id) + "/" + n.ID, Size: n.Concurrency})
 	}
 	base := expr.Vars{Inputs: a.inputs, Items: items, Nodes: maps.Clone(a.vars), Now: ns.started}
 	for _, run := range ns.runs {
-		var item *int
-		vars := base
+		run.vars = base
 		switch {
 		case run.index >= 0:
-			item = &run.index
-			vars.Item = items[run.index]
-			vars.Nodes = a.lineage(base.Nodes, run.in[0])
+			run.vars.Item = items[run.index]
+			run.vars.Nodes = a.lineage(base.Nodes, run.in[0])
 		case len(items) > 0:
-			vars.Item = items[0]
+			run.vars.Item = items[0]
 		}
-		a.append(run.nr, event.NodeRunCreated{Node: n.ID, Attempt: 1, Item: item, Mode: n.Mode, Part: n.Uses})
-		ns.live++
-		a.live++
-		a.workers.Add(1)
-		go a.worker(ns, run, part, req, vars)
+		a.create(ns, run)
+		a.launch(ns, run, 0)
 	}
+}
+
+// nrID is the id of a node-run: "build@1", or "build[2]@1" for item 2 of an
+// each node. The number after @ is the attempt.
+func nrID(node string, index, attempt int) string {
+	if index < 0 {
+		return fmt.Sprintf("%s@%d", node, attempt)
+	}
+	return fmt.Sprintf("%s[%d]@%d", node, index, attempt)
+}
+
+// create appends NodeRunCreated for run.
+func (a *actor) create(ns *nodeState, run *runState) {
+	var item *int
+	if run.index >= 0 {
+		item = &run.index
+	}
+	a.append(run.nr, event.NodeRunCreated{Node: ns.n.ID, Attempt: run.attempt, Item: item, Mode: ns.n.Mode, Part: ns.n.Uses})
+}
+
+// launch starts run's worker. It counts as live from now on, also while it
+// waits out a retry delay.
+func (a *actor) launch(ns *nodeState, run *runState, delay time.Duration) {
+	ns.live++
+	a.live++
+	a.workers.Add(1)
+	go a.worker(a.work, ns, run, delay)
 }
 
 // lineage returns nodes with, for every node the item descends from, that
@@ -465,8 +517,9 @@ func (a *actor) start(m report) bool {
 	return !a.stopping() // the append itself may have failed the run
 }
 
-// finished takes a node-run's outcome: it stores its items, records the
-// event, and completes the node when this was its last node-run.
+// finished takes a node-run's outcome: it stores its items, records its
+// usage and the event, checks the token budget, schedules a retry when the
+// policy wants one, and completes the node when this was its last node-run.
 func (a *actor) finished(m report) {
 	ns, run, o := m.ns, m.run, m.out
 	a.live--
@@ -476,9 +529,13 @@ func (a *actor) finished(m report) {
 	reason := ""
 	switch {
 	case o.notStarted || o.cancelled:
-		run.state, reason = core.StateCancelled, reasonFailFast
-		if a.ctx.Err() != nil {
-			reason = reasonCancelled
+		run.state, reason = core.StateCancelled, a.cancelReason()
+	case o.timedOut:
+		run.state, run.exit = core.StateFailed, 0
+		run.err = errs.New(codeNodeTimeout, "node %q timed out after %s", ns.n.ID, ns.n.Timeout).InNode(ns.n.ID).
+			WithHelp("raise it with `timeout:` on the node")
+		if o.fail != nil {
+			run.exit = o.fail.ExitCode
 		}
 	case o.err != nil:
 		run.state, run.err = core.StateFailed, o.err
@@ -505,18 +562,78 @@ func (a *actor) finished(m report) {
 			}
 		}
 	}
+	// Usage goes in before the node-run ends: fold refuses it afterwards.
+	spent := o.usage.TokensIn + o.usage.TokensOut
+	if spent > 0 {
+		a.append(run.nr, event.Usage{TokensIn: o.usage.TokensIn, TokensOut: o.usage.TokensOut, Model: o.usage.Model})
+	}
 	a.append(run.nr, event.NodeRunFinished{
 		State: run.state, Reason: reason, ExitCode: run.exit,
 		DurationMS: o.dur.Milliseconds(), ItemsOut: counts, Error: errObject(run.err),
 	})
+	if spent > 0 {
+		a.checkBudget()
+	}
+
+	// A failure the policy retries is not the node's result: the node-run is
+	// replaced by its next attempt and the run goes on.
+	retried := run.state == core.StateFailed && !a.stopping() && a.retry(ns, run)
 	// Fail fast: the first failure of an on_error: fail node cancels what is
 	// live at once, before the rest of its node-runs report.
-	if run.state == core.StateFailed && ns.n.OnError == pipeline.OnErrorFail {
-		a.fail(run.err)
+	if run.state == core.StateFailed && !retried && ns.n.OnError == pipeline.OnErrorFail {
+		a.stop(reasonFailFast, run.err)
 	}
 	if ns.live == 0 {
 		a.complete(ns)
 	}
+}
+
+// checkBudget stops the run, once, when the tokens its node-runs reported
+// are over the limit. The error is the run's: the node-run that crossed the
+// limit keeps its own state.
+func (a *actor) checkBudget() {
+	if a.stopping() {
+		return
+	}
+	total := core.Usage{TokensIn: a.state.TokensIn, TokensOut: a.state.TokensOut}
+	hit, over := budget.New(a.limits).AddUsage(total).Exceeded(0)
+	if !over {
+		return
+	}
+	a.append("", event.BudgetExceeded{Limit: hit.Limit, Used: hit.Used, Max: hit.Max})
+	a.stop(reasonBudget, errs.New(codeBudgetTokens, "token budget %d reached (%d used)", hit.Max, hit.Used).
+		WithHelp("raise it: mill run … --budget-tokens <n>, or budget.max_tokens in the pipeline"))
+}
+
+// retry replaces the failed node-run with its next attempt when the node's
+// policy asks for one, and reports whether it did. The attempt is created
+// and scheduled here; its worker waits out the delay, so no slot is held.
+func (a *actor) retry(ns *nodeState, run *runState) bool {
+	n := ns.n
+	f := retry.Failure{ExitCode: run.exit, Class: errs.ClassOf(run.err)}
+	if e, ok := errs.As(run.err); ok {
+		f.Code, f.Retryable, f.RetryAfter = e.Code, e.Retryable, e.RetryAfter
+	}
+	next := &runState{
+		nr: nrID(n.ID, run.index, run.attempt+1), attempt: run.attempt + 1,
+		index: run.index, in: run.in, vars: run.vars,
+	}
+	delay, ok := n.Retry.Next(f, n.Idempotent, run.attempt, string(a.id)+"/"+next.nr)
+	if !ok {
+		return false
+	}
+	matched, _ := n.Retry.Matched(f, n.Idempotent)
+	i := slices.Index(ns.runs, run)
+	ns.runs[i] = next
+	of := n.Retry.Max + 1
+	a.create(ns, next)
+	a.append(next.nr, event.RetryScheduled{
+		Attempt: next.attempt, Of: of, RetryAt: a.clk.Now().Add(delay).UTC(),
+		DelayMS: delay.Milliseconds(), Reason: matched.String(),
+	})
+	fmt.Fprintf(a.prog, "  ↻ %s retry %d/%d in %s (%s)\n", next.nr, next.attempt, of, fmtDur(delay), matched)
+	a.launch(ns, next, delay)
+	return true
 }
 
 // complete settles a node whose node-runs have all ended.
@@ -538,7 +655,7 @@ func (a *actor) complete(ns *nodeState) {
 	dur := a.clk.Now().Sub(ns.started)
 	switch {
 	case firstErr != nil && ns.n.OnError == pipeline.OnErrorFail:
-		a.fail(firstErr)
+		a.stop(reasonFailFast, firstErr)
 		fmt.Fprintf(a.prog, "  ✗ %s %s\n", ns.n.ID, failLabel(core.StateFailed, firstErr))
 		a.settle(ns, nodeFailed, core.StateFailed, exit)
 	case cancelled:
@@ -664,8 +781,12 @@ func (a *actor) storeItems(n *pipeline.Node, run *runState, out []emitted) ([]co
 // the outputs, and writes RunFinished and run.json, whatever the outcome.
 func (a *actor) finish(started time.Time) Result {
 	state := core.StateDone
+	// A budget stop that was already recorded stays a budget stop when the
+	// caller cancels while the run winds down: the log says BudgetExceeded,
+	// and the exit code must say so too.
+	budgetStop := a.stopReason == reasonBudget
 	switch {
-	case a.ctx.Err() != nil:
+	case budgetStop, a.ctx.Err() != nil:
 		state = core.StateCancelled
 	case a.failure != nil:
 		state = core.StateFailed
@@ -680,12 +801,15 @@ func (a *actor) finish(started time.Time) Result {
 	ended := a.clk.Now()
 	res := Result{RunID: a.id, State: state, Outputs: outputs, Dir: a.rd.Path}
 	fin := event.RunFinished{State: state, DurationMS: ended.Sub(started).Milliseconds()}
-	if state == core.StateCancelled {
+	switch {
+	case state == core.StateCancelled && budgetStop:
+		res.Err, fin.Reason, fin.Error = a.failure, reasonBudget, errObject(a.failure)
+	case state == core.StateCancelled:
 		res.Err, fin.Reason = a.ctx.Err(), reasonCancelled
-	}
-	if state == core.StateFailed {
+	case state == core.StateFailed:
 		res.Err, fin.Error = a.failure, errObject(a.failure)
 	}
+	res.Reason = fin.Reason
 	if e, err := a.rd.Append("", fin); err != nil {
 		if res.Err == nil {
 			res.State, res.Err = core.StateFailed, err

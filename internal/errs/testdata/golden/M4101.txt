@@ -1,0 +1,2 @@
+error[M4101]: token budget 500000 reached (512340 used)
+  help: raise it: mill run … --budget-tokens <n>, or budget.max_tokens in the pipeline  ·  mill explain M4101
