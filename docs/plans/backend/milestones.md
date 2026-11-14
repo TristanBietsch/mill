@@ -79,6 +79,7 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 - Runner `local` with process groups on macOS/Linux and Job Objects on Windows (`proc`).
 - Agents: Lua-free registry in Go (`builtin` entries), headless output parsing, usage, error normalization, structured output (MILL_OUTPUT + schema + retry-once; extraction later).
 - Config: Lua `init.lua` with `mill.setup` and `mill.agent`, settings registry, layered precedence, `config get --why` ([configuration.md](configuration.md)).
+- (Moved by [M1-engine-core.md](M1-engine-core.md) D1–D3, D9: store group commit, the item commit protocol and `run.lock` to M2; `store/cas`, `redact` and the secrets broker to M3; `max_wall`, `max_nodes` to 1.x. The `retry-rate-limit` example needs agent error classes from slice E.)
 - (1.0 trim, [M1-engine-core.md](M1-engine-core.md) B1, B3, B7: `take`, `split`, `jq`, `stdin`, `io: envelope` and `partproto/loopback` move to 1.x.)
 - Parts: `sh`, `exec`, `check`, `map`, `filter`, `take`, `split`, `jq`, `if`, `assert`, `fail`, `noop`, `agent`, `stdin`, `stdout`; full `partproto` (Open/Session/Emitter) with loopback and conformance.
 - Observability basics: `mlog` with fields, `metrics` registry with the L3/L4 instruments ([observability.md](observability.md) §5).

@@ -179,6 +179,8 @@ Overshoot is bounded by what's in flight: an agent call that's already running f
 
 ## 7. Retries and backoff
 
+**As built (M1 slice D, 2026-11-13):** `internal/core/retry` (L1, pure, so the compiler can use its types) and the run actor. Built: the grammar, the three matcher kinds, deterministic jitter, the default policy, `retry_after`. Not built: workspace reset on retry (M3), `defaults.retry`, manual `RetryNode`. Budgets (§6): `internal/core/budget`; only `max_tokens` is wired (`max_wall`, `max_nodes`, `max_cost_usd` are 1.x or slice E). See [M1-engine-core.md](M1-engine-core.md), slice D.
+
 ```yaml
 retry: { max: 3, backoff: "exp(2s, x2, max 5m)", on: [exit:1, class:transient, class:rate_limited, code:M6201] }
 ```

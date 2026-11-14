@@ -55,6 +55,19 @@ Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) tha
 
 Create the log folder once: `mkdir -p ~/.local/state/mill`. Each run also keeps its full record under `~/.local/share/mill/runs/<run-id>/` (events, items, logs).
 
+## retry-and-budget
+
+A step that fails twice and is tried again, a step with a deadline, and a token limit for the whole run.
+
+```sh
+mill run examples/retry-and-budget.mill.yaml
+mill run examples/nightly-vuln-sweep-lite.mill.yaml --budget-tokens 200k
+```
+
+- `retry:` says how often (`max`), how long to wait (`backoff`) and for which failures (`on`: `exit:7`, `class:rate_limited`, `code:M6201`). Each try is its own node-run with its own logs (`flaky@1`, `flaky@2`, …). Without `retry:`, mill retries twice, and only failures that are safe to repeat.
+- `timeout:` is a step's deadline (default 30 minutes, 2 hours for an agent). A step past it is stopped and fails with `M4201`.
+- `budget: {max_tokens: …}` or `--budget-tokens` ends a run that has used too many tokens: exit code 9, error `M4101`.
+
 ## each-fanout
 
 Runs one step once per item, two at a time, and keeps the results in input order.

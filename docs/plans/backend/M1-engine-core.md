@@ -1,6 +1,6 @@
 # M1: Engine core, local mode
 
-Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review; slice C built 2026-11-13 on `feat/M1c-engine`, awaiting PR review; slice D planned). Date: 2026-11-13.
+Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review; slice C built 2026-11-13 on `feat/M1c-engine`, awaiting PR review; slice D built 2026-11-13 on `feat/M1d-reliability`, awaiting PR review). Date: 2026-11-13.
 Spec: [milestones.md § M1](milestones.md#m1--engine-core-local-mode), scope trimmed by [../headless-1.0.md](../headless-1.0.md) §2. Slice A: spec [§29](../../spec/29-errors.md), [§17.2](../../spec/17-cli.md#172-exit-codes), [errors.md](errors.md), [layers.md](layers.md) §3, §8.
 
 > **For agentic workers:** work through this plan task by task (subagent-driven or inline). Steps use checkboxes (`- [ ]`).
@@ -501,10 +501,19 @@ A separate agent reviewed slice D while the two pure packages were being built. 
 | D11 | What a token budget stops | Everything live is cancelled (engine.md §6); spec §15.5's "no new agent node-runs" wording is a proposed patch |
 | D4 (kept) | `linear`, `fixed` and `code:` | Kept: they are already built and tested in `core/retry` |
 
+### As built (2026-11-13)
+
+- **Built by subagents, checked by the main session.** Five builders (retry package, budget package, events and reducer, clock and pipeline keys and usage plumbing, engine and CLI integration), each briefed with the files it may touch and told not to commit. The main session ran the gate on each, read the engine diff, and committed. A sixth agent reviewed the engine diff before it was committed.
+- **Code review findings, fixed before the commit:** (1) a caller's cancel arriving while a budget stop wound the run down turned it into a plain cancel (exit 1, log and result disagreeing); a recorded budget stop now stays one. (2) A part's own failure recorded just before the timeout timer fired was replaced by `M4201`; only a part the timer stopped times out now. (3) The timeout testscript is skipped without `pgrep`. Each has a test.
+- **Retry order in an `each` node is not fixed:** a waiting attempt holds no slot, so a sibling node-run may run before it. Output order is still input order.
+- **`Usage` is written once per node-run**, when it reports, with the sum of what the part reported. Parts that report as they go (a streaming agent) come with slice E.
+- **The Ctrl-C testscript no longer sleeps:** it waits for a marker file the node writes. The fixed wait had flaked twice under the race detector.
+- **Spec patches proposed, not applied:** §15.5 a token budget cancels everything live (not only "no new agent node-runs"); §7.3 `retry.on` also takes `code:`; §7.2 `budget` has only `max_tokens` in 1.0.
+
 ### Task D-1: `engine/retry`
 
 - [x] **Files:** `internal/core/retry/retry.go`, `retry_test.go` (built by a subagent, checked and committed by the main session).
-- [ ] **Interfaces produced:**
+- [x] **Interfaces produced:**
   ```go
   type Policy struct{ Max int; Backoff Backoff; On []Matcher; Default bool } // Default: the built-in policy, which also needs idempotent-or-retryable
   type Backoff struct{ Kind string; Initial, Step, Cap time.Duration; Factor float64 } // Kind: exp | linear | fixed
@@ -519,13 +528,13 @@ A separate agent reviewed slice D while the two pure packages were being built. 
   func (p Policy) Next(f Failure, idempotent bool, failedAttempt int, seed string) (delay time.Duration, ok bool) // false when no match or attempts are used up; max(jittered backoff, f.RetryAfter)
   ```
   Errors from the parsers are plain `error`s with the offending text; `pipeline` wraps them as `M3201`.
-- [ ] **Tests (first):** table tests for both parsers (valid forms, whitespace, bad units, negative and zero values, unknown kinds); `Delay` for each kind including the cap; `Match` for each matcher kind and the default policy's idempotent-or-retryable rule; `Next` attempts accounting (`Max: 2` allows attempts 2 and 3, not 4); jitter bounds over 1000 seeds and determinism; `FuzzParseBackoff`, `FuzzParseMatcher` (never panic).
-- [ ] **Commit** `feat(retry): retry policies, backoff grammar, matchers`.
+- [x] **Tests (first):** table tests for both parsers (valid forms, whitespace, bad units, negative and zero values, unknown kinds); `Delay` for each kind including the cap; `Match` for each matcher kind and the default policy's idempotent-or-retryable rule; `Next` attempts accounting (`Max: 2` allows attempts 2 and 3, not 4); jitter bounds over 1000 seeds and determinism; `FuzzParseBackoff`, `FuzzParseMatcher` (never panic).
+- [x] **Commit** `feat(retry): retry policies, backoff grammar, matchers`.
 
 ### Task D-2: `engine/budget`
 
 - [x] **Files:** `internal/core/budget/budget.go`, `budget_test.go` (built by a subagent, checked and committed by the main session).
-- [ ] **Interfaces produced:**
+- [x] **Interfaces produced:**
   ```go
   type Limits struct{ MaxTokens int64; MaxWall time.Duration; MaxNodes int } // zero = no limit
   type Ledger struct{ … }                                                   // value type; methods return a new Ledger (pure, like fold)
@@ -537,30 +546,31 @@ A separate agent reviewed slice D while the two pure packages were being built. 
   func (l Ledger) Remaining(wall time.Duration) (tokens int64, wallLeft time.Duration)  // -1 / 0 for no limit
   func ParseCount(s string) (int64, error)        // "500k", "2m", "1500", "1_000_000"
   ```
-- [ ] **Tests (first):** each limit alone and together, the at-limit boundary (used == max is not exceeded; used > max is, except `max_nodes` where creating the node-run that would be number max+1 is refused), purity, `ParseCount` table and fuzz.
-- [ ] **Commit** `feat(budget): run ledger and limits`.
+- [x] **Tests (first):** each limit alone and together, the at-limit boundary (used == max is not exceeded; used > max is, except `max_nodes` where creating the node-run that would be number max+1 is refused), purity, `ParseCount` table and fuzz.
+- [x] **Commit** `feat(budget): run ledger and limits`.
 
 ### Task D-3: pipeline keys
 
-- [ ] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
-- [ ] Node keys `retry: {max, backoff, on}` (`on` is a list of matcher strings) and `timeout` (a Go duration string, > 0). Top level `budget: {max_tokens, max_wall, max_nodes}` (`max_tokens` and `max_nodes` are whole numbers, also as `2_000_000` or `"500k"`; `max_wall` a duration). `Node` gains `Retry retry.Policy` (the default policy when the key is absent), `Timeout time.Duration` (the default by part kind); `Graph` gains `Budget budget.Limits`. Every bad value is `M3201` at the value's position.
-- [ ] `pipeline` (L2) cannot import `engine/*` (L4): the policy and limits types the compiler fills live where L2 may see them. Move `Policy`, `Backoff`, `Matcher` and `Limits` type definitions and their parsers into `internal/core/policy` (L1), with `engine/retry` and `engine/budget` holding the behaviour. (If the reviewer finds a simpler split, take it.)
-- [ ] **Tests (first):** `TestParse_Retry`, `TestParse_Timeout`, `TestParse_Budget` (good and bad values with lines), defaults.
-- [ ] **Commit** with D-4.
+- [x] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
+- [x] Node keys `retry: {max, backoff, on}` (`on` is a list of matcher strings) and `timeout` (a Go duration string, > 0). Top level `budget: {max_tokens, max_wall, max_nodes}` (`max_tokens` and `max_nodes` are whole numbers, also as `2_000_000` or `"500k"`; `max_wall` a duration). `Node` gains `Retry retry.Policy` (the default policy when the key is absent), `Timeout time.Duration` (the default by part kind); `Graph` gains `Budget budget.Limits`. Every bad value is `M3201` at the value's position.
+- [x] `pipeline` (L2) cannot import `engine/*` (L4): the policy and limits types the compiler fills live where L2 may see them. Move `Policy`, `Backoff`, `Matcher` and `Limits` type definitions and their parsers into `internal/core/policy` (L1), with `engine/retry` and `engine/budget` holding the behaviour. (If the reviewer finds a simpler split, take it.)
+- [x] **Tests (first):** `TestParse_Retry`, `TestParse_Timeout`, `TestParse_Budget` (good and bad values with lines), defaults.
+- [x] **Commit** with D-4.
 
 ### Task D-4: the actor retries, times out and enforces budgets
 
-- [ ] **Files:** `internal/engine/{actor,worker}.go`, `internal/core/event`, `internal/core/fold`, `internal/parts/builtin/agent`, `internal/surface/cli/{run.go,local/local.go}`, `internal/errs` (codes, pages, goldens), tests.
-- [ ] **Events:** `RetryScheduled{attempt, of, retry_at, delay_ms, reason}` on the new node-run's id (written right after its `NodeRunCreated`); `Usage{tokens_in, tokens_out, model}` on the node-run; `BudgetExceeded{limit, used, max}` run-level. `fold.NodeRun` gains `Attempt`-aware state and `fold.Run` gains `Tokens`.
-- [ ] **Retry.** When a node-run ends `failed` and `policy.Next` says retry: the node is not complete; the actor creates `<nr base>@<n+1>`, writes `RetryScheduled`, and starts a waiter goroutine that sleeps on the clock (or the work context) and then reports `retry due`; the actor then starts the attempt's worker like any node-run. A node's result uses each index's last attempt. Fail-fast applies only when no retry is scheduled.
-- [ ] **Timeout.** The worker runs the part on a context with the node's deadline, built on the injected clock (a clock timer that cancels, not `context.WithTimeout`, so the fake clock drives it). On expiry the outcome is `failed` with `M4201` class `timeout`, not `cancelled`.
-- [ ] **Budget.** The actor keeps a `budget.Ledger`: `AddNodeRun` before creating any node-run (a refusal ends the run with `M4107`), `AddUsage` on every `Usage` report, and a wall timer for `max_wall`. On a hit: `BudgetExceeded`, stop with reason `budget` (live node-runs `cancelled`, reason `budget`), run `cancelled` with reason `budget` and the error. `Options.BudgetTokens` (from `--budget-tokens`) overrides the pipeline's `max_tokens`.
-- [ ] **CLI.** `--budget-tokens <n>`; a run that ends `cancelled` with reason `budget` exits 9 (§17.2); the `--json` run record carries `reason`.
-- [ ] **Codes** (each with page and golden in this commit): `M4101` token budget exceeded (`budget`), `M4102` time budget exceeded (`budget`), `M4107` node budget exceeded (`budget`), `M4201` node timed out (`timeout`).
-- [ ] **Tests (first):** the review-focus tests; `run_budget.txtar` (echo agent with `ECHO_AGENT_TOKENS`, `--budget-tokens 10`, exit 9, `M4101` on stderr, `"reason":"budget"` in `--json`); `run_retry.txtar` (a script that fails twice with `ok_codes` and `retry: {max: 2, on: [exit:7], backoff: fixed(10ms)}` then passes).
-- [ ] **Commit** `feat(engine): retries, node timeouts, run budgets`.
+- [x] **Files:** `internal/engine/{actor,worker}.go`, `internal/core/event`, `internal/core/fold`, `internal/parts/builtin/agent`, `internal/surface/cli/{run.go,local/local.go}`, `internal/errs` (codes, pages, goldens), tests.
+- [x] **Events:** `RetryScheduled{attempt, of, retry_at, delay_ms, reason}` on the new node-run's id (written right after its `NodeRunCreated`); `Usage{tokens_in, tokens_out, model}` on the node-run; `BudgetExceeded{limit, used, max}` run-level. `fold.NodeRun` gains `Attempt`-aware state and `fold.Run` gains `Tokens`.
+- [x] **Retry.** When a node-run ends `failed` and `policy.Next` says retry: the node is not complete; the actor creates `<nr base>@<n+1>`, writes `RetryScheduled`, and starts a waiter goroutine that sleeps on the clock (or the work context) and then reports `retry due`; the actor then starts the attempt's worker like any node-run. A node's result uses each index's last attempt. Fail-fast applies only when no retry is scheduled.
+- [x] **Timeout.** The worker runs the part on a context with the node's deadline, built on the injected clock (a clock timer that cancels, not `context.WithTimeout`, so the fake clock drives it). On expiry the outcome is `failed` with `M4201` class `timeout`, not `cancelled`.
+- [x] **Budget.** The actor keeps a `budget.Ledger`: `AddNodeRun` before creating any node-run (a refusal ends the run with `M4107`), `AddUsage` on every `Usage` report, and a wall timer for `max_wall`. On a hit: `BudgetExceeded`, stop with reason `budget` (live node-runs `cancelled`, reason `budget`), run `cancelled` with reason `budget` and the error. `Options.BudgetTokens` (from `--budget-tokens`) overrides the pipeline's `max_tokens`.
+- [x] **CLI.** `--budget-tokens <n>`; a run that ends `cancelled` with reason `budget` exits 9 (§17.2); the `--json` run record carries `reason`.
+- [x] **Codes** (each with page and golden in this commit): `M4101` token budget exceeded (`budget`), `M4102` time budget exceeded (`budget`), `M4107` node budget exceeded (`budget`), `M4201` node timed out (`timeout`).
+- [x] **Tests (first):** the review-focus tests; `run_budget.txtar` (echo agent with `ECHO_AGENT_TOKENS`, `--budget-tokens 10`, exit 9, `M4101` on stderr, `"reason":"budget"` in `--json`); `run_retry.txtar` (a script that fails twice with `ok_codes` and `retry: {max: 2, on: [exit:7], backoff: fixed(10ms)}` then passes).
+- [x] **Commit** `feat(engine): retries, node timeouts, run budgets`.
 
 ### Task D-5: docs
 
-- [ ] An example `examples/retry-and-budget.mill.yaml` in `examples.txtar`; `CHANGELOG.md`, `docs/agents/HANDOFF.md`, `milestones.md` (D1–D3 moves), `engine.md` §6–7 as built, this file's checkboxes.
-- [ ] **Commit** `docs: M1 slice D state`.
+- [x] An example `examples/retry-and-budget.mill.yaml` in `examples.txtar`; `CHANGELOG.md`, `docs/agents/HANDOFF.md`, `milestones.md` (D1–D3 moves), `engine.md` §6–7 as built, this file's checkboxes.
+- [x] **Commit** `docs: M1 slice D state`.
+- [ ] Push, PR (needs the user's go-ahead to push).
