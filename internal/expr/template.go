@@ -34,6 +34,8 @@ type NodeVars struct {
 // Refs lists the nodes and inputs a template references (sorted, unique).
 type Refs struct {
 	Nodes, Inputs []string
+	// Item reports a use of the `item` variable.
+	Item bool
 }
 
 type tplSeg struct {
@@ -54,6 +56,7 @@ type Template struct {
 // position inside s (Line/Col relative to s, and the byte offset in the
 // message).
 func (e *Env) Compile(s string) (*Template, error) {
+	usesItem := false
 	segs, err := Scan(s)
 	if err != nil {
 		return nil, err
@@ -87,14 +90,14 @@ func (e *Env) Compile(s string) (*Template, error) {
 		if err != nil {
 			return nil, posError(s, base, "%v", err)
 		}
-		if bad, ok := collectRefs(checked.NativeRep().Expr(), nodes, inputs); !ok {
+		if bad, ok := collectRefs(checked.NativeRep().Expr(), nodes, inputs, &usesItem); !ok {
 			loc := checked.NativeRep().SourceInfo().GetStartLocation(bad)
 			off := base + exprOffset(sg.Expr, loc.Line(), loc.Column())
 			return nil, posError(s, off, `reference nodes by a literal id (nodes.<id> or nodes["<id>"]) so mill can order steps`)
 		}
 		t.segs = append(t.segs, tplSeg{expr: sg.Expr, prog: prog, isExpr: true})
 	}
-	t.refs = Refs{Nodes: sortedKeys(nodes), Inputs: sortedKeys(inputs)}
+	t.refs = Refs{Nodes: sortedKeys(nodes), Inputs: sortedKeys(inputs), Item: usesItem}
 	return t, nil
 }
 
@@ -121,7 +124,7 @@ func exprOffset(src string, line, col int) int {
 // inputs is allowed and adds nothing. A bare nodes, or nodes[<non-literal>],
 // cannot be turned into dependency edges: ok is false and bad is the id of the
 // offending identifier.
-func collectRefs(root ast.Expr, nodes, inputs map[string]bool) (bad int64, ok bool) {
+func collectRefs(root ast.Expr, nodes, inputs map[string]bool, usesItem *bool) (bad int64, ok bool) {
 	ok = true
 	handled := map[int64]bool{} // identifier ids already accounted for
 	record := func(base string, key string) {
@@ -155,6 +158,9 @@ func collectRefs(root ast.Expr, nodes, inputs map[string]bool) (bad int64, ok bo
 				record(target.AsIdent(), string(k))
 			}
 		case ast.IdentKind:
+			if e.AsIdent() == "item" {
+				*usesItem = true
+			}
 			if e.AsIdent() == "nodes" && !handled[e.ID()] && ok {
 				bad, ok = e.ID(), false
 			}

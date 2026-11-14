@@ -10,13 +10,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/fold"
 	"github.com/TristanBietsch/mill/internal/engine"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
@@ -25,6 +28,7 @@ import (
 	"github.com/TristanBietsch/mill/internal/parts/builtin/sh"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/stdout"
 	"github.com/TristanBietsch/mill/internal/pipeline"
+	"go.uber.org/goleak"
 )
 
 // reg is a test PartSource and pipeline.PartSet. Parts are guarded, as the
@@ -187,6 +191,61 @@ func opts(t *testing.T, parts reg, clk clock.Clock) engine.Options {
 	return engine.Options{Parts: parts, Clock: clk, StoreRoot: t.TempDir()}
 }
 
+func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }
+
+// runEngine runs the engine and then checks what must hold after every
+// run, whatever its outcome: every slot is back, and replaying the events
+// the run wrote gives the state the engine itself ended with.
+func runEngine(t *testing.T, ctx context.Context, g *pipeline.Graph, o engine.Options) engine.Result {
+	t.Helper()
+	if o.Sched == nil {
+		o.Sched = engine.NewScheduler()
+	}
+	res := engine.Run(ctx, g, o)
+	if err := o.Sched.AssertDrained(); err != nil {
+		t.Error(err)
+	}
+	if res.Dir == "" {
+		return res
+	}
+	b, err := os.ReadFile(filepath.Join(res.Dir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	replayed, err := fold.Replay(bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")))
+	if err != nil {
+		t.Errorf("replay: %v", err)
+	}
+	if live := res.Folded(); !reflect.DeepEqual(normalizeRun(replayed), normalizeRun(live)) {
+		t.Errorf("replay differs from the live state:\nreplay %+v\nlive   %+v", replayed, live)
+	}
+	if res.State != replayed.State {
+		t.Errorf("result state %q, log says %q", res.State, replayed.State)
+	}
+	// Seq is gapless and every node-run is created before it starts and
+	// started (or still queued) before it finishes: fold accepted the log.
+	return res
+}
+
+// normalizeRun drops what a JSON round trip changes in form but not in
+// meaning: error objects (their cause is `any`) and nil versus empty maps.
+func normalizeRun(r fold.Run) fold.Run {
+	r.Error = nil
+	nrs := make(map[string]fold.NodeRun, len(r.NodeRuns))
+	for id, nr := range r.NodeRuns {
+		nr.Error = nil
+		if len(nr.ItemsOut) == 0 {
+			nr.ItemsOut = nil
+		}
+		nrs[id] = nr
+	}
+	r.NodeRuns = nrs
+	if len(r.Expanded) == 0 {
+		r.Expanded = nil
+	}
+	return r
+}
+
 func TestRunLinear(t *testing.T) {
 	needJQ(t)
 	clk := clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
@@ -207,7 +266,7 @@ outputs:
 	o := opts(t, parts, clk)
 	var prog bytes.Buffer
 	o.Progress = &prog
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil || res.State != core.StateDone {
 		t.Fatalf("state=%s err=%v", res.State, res.Err)
 	}
@@ -215,7 +274,8 @@ outputs:
 		t.Fatalf("outputs = %#v", res.Outputs)
 	}
 	evs := readEvents(t, res.Dir)
-	want := "RunCreated,NodeRunStarted,NodeRunFinished,NodeRunStarted,NodeRunFinished,RunFinished"
+	const one = "NodeExpanded,NodeRunCreated,NodeRunStarted,NodeRunFinished"
+	want := "RunCreated," + one + "," + one + ",RunFinished"
 	if got := types(evs); got != want {
 		t.Fatalf("events = %s", got)
 	}
@@ -226,17 +286,20 @@ outputs:
 	if _, ok := rc["bundle_hash"]; !ok {
 		t.Fatalf("RunCreated lacks bundle_hash: %v", rc)
 	}
-	if evs[1].NR != "a@1" || dataOf(t, evs[1])["part"] != "sh" || dataOf(t, evs[1])["node"] != "a" {
-		t.Fatalf("NodeRunStarted = %+v", evs[1])
+	if evs[2].NR != "a@1" || dataOf(t, evs[2])["part"] != "sh" || dataOf(t, evs[2])["node"] != "a" || dataOf(t, evs[2])["mode"] != "batch" {
+		t.Fatalf("NodeRunCreated = %+v", evs[2])
 	}
-	nf := dataOf(t, evs[2])
+	if evs[3].NR != "a@1" || evs[3].Type != "NodeRunStarted" {
+		t.Fatalf("NodeRunStarted = %+v", evs[3])
+	}
+	nf := dataOf(t, evs[4])
 	if nf["state"] != "done" || itemsOut(nf, "out") != 1 || nf["exit_code"] != float64(0) {
 		t.Fatalf("NodeRunFinished = %v", nf)
 	}
 	if _, ok := nf["duration_ms"]; !ok {
 		t.Fatalf("NodeRunFinished lacks duration_ms: %v", nf)
 	}
-	if rf := dataOf(t, evs[5]); rf["state"] != "done" {
+	if rf := dataOf(t, evs[9]); rf["state"] != "done" {
 		t.Fatalf("RunFinished = %v", rf)
 	}
 
@@ -299,7 +362,7 @@ outputs:
 `)
 	o := opts(t, parts, clk)
 	o.Stdin = []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`2`)}
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -324,25 +387,24 @@ nodes:
 	o := opts(t, parts, clk)
 	var prog bytes.Buffer
 	o.Progress = &prog
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M5201" {
 		t.Fatalf("state=%s err=%v", res.State, res.Err)
 	}
 	evs := readEvents(t, res.Dir)
-	if got := types(evs); got != "RunCreated,NodeRunStarted,NodeRunFinished,RunFinished" {
+	if got := types(evs); got != "RunCreated,NodeExpanded,NodeRunCreated,NodeRunStarted,NodeRunFinished,NodeRunSkipped,RunFinished" {
 		t.Fatalf("events = %s", got)
 	}
-	for _, e := range evs {
-		if e.NR == "b@1" {
-			t.Fatalf("event for b: %+v", e)
-		}
+	// b never ran: it is recorded as skipped because its upstream failed.
+	if sk := lastEvent(t, evs, "NodeRunSkipped"); sk["node"] != "b" || sk["reason"] != "upstream_failed" {
+		t.Fatalf("NodeRunSkipped = %v", sk)
 	}
 	nf := lastEvent(t, evs, "NodeRunFinished")
 	if nf["state"] != "failed" || nf["exit_code"] != float64(1) || len(nf["items_out"].(map[string]any)) != 0 {
 		t.Fatalf("NodeRunFinished = %v", nf)
 	}
 	rf := lastEvent(t, evs, "RunFinished")
-	if rf["state"] != "failed" || rf["reason"] == nil {
+	if code, _ := rf["error"].(map[string]any)["code"].(string); rf["state"] != "failed" || code != "M5201" {
 		t.Fatalf("RunFinished = %v", rf)
 	}
 	if !strings.Contains(prog.String(), "  ✗ a M5201\n") {
@@ -367,7 +429,7 @@ nodes:
     with: {run: "echo '\"${{ inputs.who }}\"'"}
 `)
 	o := opts(t, parts, clk)
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if errCode(t, res.Err) != "M1309" || !strings.Contains(res.Err.Error(), `input "who" is required`) {
 		t.Fatalf("err = %v", res.Err)
 	}
@@ -393,7 +455,7 @@ nodes:
 outputs:
   o: ${{ nodes.a.item }}
 `)
-	res := engine.Run(context.Background(), g, opts(t, parts, clk))
+	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.Err != nil || res.Outputs["o"] != "world" {
 		t.Fatalf("res = %+v", res)
 	}
@@ -416,7 +478,7 @@ nodes:
 	t.Cleanup(cancel)
 	time.AfterFunc(100*time.Millisecond, cancel)
 	done := make(chan engine.Result, 1)
-	go func() { done <- engine.Run(ctx, g, opts(t, parts, clk)) }()
+	go func() { done <- runEngine(t, ctx, g, opts(t, parts, clk)) }()
 	var res engine.Result
 	select {
 	case res = <-done:
@@ -427,7 +489,7 @@ nodes:
 		t.Fatalf("state = %s err=%v", res.State, res.Err)
 	}
 	evs := readEvents(t, res.Dir)
-	if got := types(evs); got != "RunCreated,NodeRunStarted,NodeRunFinished,RunFinished" {
+	if got := types(evs); got != "RunCreated,NodeExpanded,NodeRunCreated,NodeRunStarted,NodeRunFinished,RunFinished" {
 		t.Fatalf("events = %s", got)
 	}
 	if nf := lastEvent(t, evs, "NodeRunFinished"); nf["state"] != "cancelled" {
@@ -452,7 +514,7 @@ func TestRunCancelIgnoresErrorText(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	time.AfterFunc(20*time.Millisecond, cancel)
-	res := engine.Run(ctx, g, opts(t, parts, clk))
+	res := runEngine(t, ctx, g, opts(t, parts, clk))
 	if res.State != core.StateCancelled {
 		t.Fatalf("state = %s", res.State)
 	}
@@ -475,7 +537,7 @@ outputs:
 `)
 	o := opts(t, parts, clk)
 	o.Inputs = map[string]any{"msg": "hi"}
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil || res.Outputs["o"] != "hi" {
 		t.Fatalf("res = %+v", res)
 	}
@@ -517,7 +579,7 @@ nodes:
 `)
 	o := opts(t, parts, clk)
 	o.Inputs = map[string]any{"k": 2.0} // whole float64 must behave as int
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -543,11 +605,11 @@ nodes:
     uses: sh
     with: {run: "echo ${{ 1 / 0 }}"}
 `)
-	res := engine.Run(context.Background(), g, opts(t, parts, clk))
+	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M3101" || !strings.Contains(res.Err.Error(), `"bad"`) {
 		t.Fatalf("state=%s err=%v", res.State, res.Err)
 	}
-	if got := types(readEvents(t, res.Dir)); got != "RunCreated,NodeRunStarted,NodeRunFinished,RunFinished" {
+	if got := types(readEvents(t, res.Dir)); got != "RunCreated,NodeExpanded,NodeRunCreated,NodeRunStarted,NodeRunFinished,RunFinished" {
 		t.Fatalf("events = %s", got)
 	}
 }
@@ -557,7 +619,7 @@ func TestRunUnknownPart(t *testing.T) {
 	full := reg{"sh": sh.New(clk)}
 	g := compile(t, full, "mill: 1\nname: u\nnodes:\n  a: {uses: sh, with: {run: x}}\n")
 	o := opts(t, reg{}, clk) // runtime registry lacks sh
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M5101" {
 		t.Fatalf("state=%s err=%v", res.State, res.Err)
 	}
@@ -582,13 +644,13 @@ nodes:
 	o := opts(t, parts, clk)
 	var out bytes.Buffer
 	o.Out = &out
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil || out.String() != "{\"x\":1}\n" {
 		t.Fatalf("err=%v out=%q", res.Err, out.String())
 	}
 
 	g2 := compile(t, parts, "mill: 1\nname: b\nnodes:\n  a: {uses: boom}\n")
-	res = engine.Run(context.Background(), g2, opts(t, parts, clk))
+	res = runEngine(t, context.Background(), g2, opts(t, parts, clk))
 	if errCode(t, res.Err) != "M5201" || !strings.Contains(errs.Human(res.Err), "caused by: plain go error") {
 		t.Fatalf("err = %v", res.Err)
 	}
@@ -605,7 +667,7 @@ func TestRunStepEnvAndLogs(t *testing.T) {
 		return fakeResult{}, nil
 	})}
 	g := compile(t, parts, "mill: 1\nname: e\nnodes:\n  a: {uses: p}\n")
-	res := engine.Run(context.Background(), g, opts(t, parts, clk))
+	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -674,6 +736,7 @@ outputs:
 func TestEngine_PortsAndPerItemFields(t *testing.T) {
 	clk := clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	calls := 0
+	var mu sync.Mutex // the three "see" nodes run at the same time
 	seen := map[string][]string{}
 	var counts []any
 	parts := reg{
@@ -684,6 +747,8 @@ func TestEngine_PortsAndPerItemFields(t *testing.T) {
 			for _, it := range c.Input {
 				key += string(it)
 			}
+			mu.Lock()
+			defer mu.Unlock()
 			seen[key] = nil
 			if n, ok := c.With["count"]; ok {
 				counts = append(counts, n)
@@ -695,7 +760,7 @@ func TestEngine_PortsAndPerItemFields(t *testing.T) {
 	var prog bytes.Buffer
 	o := opts(t, parts, clk)
 	o.Progress = &prog
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
 	}
@@ -747,7 +812,7 @@ func TestEngine_PerItemFieldSkippedAtOpen(t *testing.T) {
 	calls := 0
 	parts := reg{"emit": emitPart(), "even": evenPart(&calls), "see": emitPart()}
 	g := compile(t, parts, portsPipeline)
-	res := engine.Run(context.Background(), g, opts(t, parts, clock.Real{}))
+	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	// outputs.first reads nodes.split.item of zero items: that fails, the node does not.
 	nf := lastNodeFinished(t, res.Dir, "split@1")
 	if calls != 0 || nf["state"] != "done" {
@@ -764,7 +829,7 @@ func TestEngine_WorkspaceCarriedFromParents(t *testing.T) {
 		"plain": emitPart(`2`),
 	}
 	g := compile(t, parts, "mill: 1\nname: w\nnodes:\n  a: {uses: mk}\n  b: {uses: plain, in: a}\n")
-	res := engine.Run(context.Background(), g, opts(t, parts, clock.Real{}))
+	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	if res.Err != nil {
 		t.Fatal(res.Err)
 	}
@@ -774,7 +839,8 @@ func TestEngine_WorkspaceCarriedFromParents(t *testing.T) {
 	}
 }
 
-// lastNodeFinished returns the NodeRunFinished event data for nr.
+// lastNodeFinished returns the data of the event that ended nr:
+// NodeRunFinished, or NodeRunSkipped with state "skipped" added.
 func lastNodeFinished(t *testing.T, dir, nr string) map[string]any {
 	t.Helper()
 	b, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
@@ -794,6 +860,10 @@ func lastNodeFinished(t *testing.T, dir, nr string) map[string]any {
 		if ev.Type == "NodeRunFinished" && ev.NR == nr {
 			out = ev.Data
 		}
+		if ev.Type == "NodeRunSkipped" && ev.NR == nr {
+			out = ev.Data
+			out["state"] = "skipped"
+		}
 	}
 	if out == nil {
 		t.Fatalf("no NodeRunFinished for %s", nr)
@@ -805,9 +875,15 @@ func lastNodeFinished(t *testing.T, dir, nr string) map[string]any {
 // is what reads from it. A plain part that emits nothing skips no one.
 func TestEngine_SkipsBranchNotTaken(t *testing.T) {
 	calls := 0
+	var mu sync.Mutex
 	ran := map[string]bool{}
 	see := func(name string) partproto.Part {
-		return fakePart(func(context.Context, fakeCall) (fakeResult, error) { ran[name] = true; return fakeResult{}, nil })
+		return fakePart(func(context.Context, fakeCall) (fakeResult, error) {
+			mu.Lock()
+			defer mu.Unlock()
+			ran[name] = true
+			return fakeResult{}, nil
+		})
 	}
 	parts := reg{
 		"emit": emitPart(`{"n":2}`), "even": evenPart(&calls),
@@ -827,7 +903,7 @@ nodes:
 	var prog bytes.Buffer
 	o := opts(t, parts, clock.Real{})
 	o.Progress = &prog
-	res := engine.Run(context.Background(), g, o)
+	res := runEngine(t, context.Background(), g, o)
 	if res.Err != nil || res.State != core.StateDone {
 		t.Fatalf("state %s err %v", res.State, res.Err)
 	}
@@ -864,7 +940,7 @@ nodes:
 `)
 	o := opts(t, parts, clock.Real{})
 	o.Inputs = map[string]any{"a": true, "b": json.Number("1.50"), "c": map[string]any{"k": json.Number("1")}, "n": json.Number("2")}
-	if res := engine.Run(context.Background(), g, o); res.Err != nil {
+	if res := runEngine(t, context.Background(), g, o); res.Err != nil {
 		t.Fatal(res.Err)
 	}
 	if got["a"] != "true" || got["b"] != "1.50" || got["c"] != `{"k":1}` || got["n"] != int64(2) {

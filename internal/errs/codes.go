@@ -40,6 +40,8 @@ var codes = []Info{
 	{"M3021", ClassUser, "ambiguous input"},
 	{"M3101", ClassUser, "expression error"},
 
+	{"M3201", ClassUser, "invalid setting value"},
+
 	{"M5101", ClassNotFound, "plugin or part not found"},
 	{"M5201", ClassUser, "part failed"},
 	{"M5202", ClassInternal, "part broke the parts contract"},

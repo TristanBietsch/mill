@@ -700,3 +700,92 @@ func TestParse_NodeIDRule(t *testing.T) {
 		}
 	}
 }
+
+func TestParse_NodeKeys(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+name: t
+nodes:
+  a: {uses: sh}
+  b:
+    uses: sh
+    in: a
+    mode: each
+    concurrency: 2
+    when: ${{ size(items) > 0 }}
+    on_error: continue
+    needs: [c]
+  c: {uses: sh}
+  d: {uses: sh, in: a, mode: each}
+  e: {uses: map, with: {expr: 1}, when: "${{ nodes.a.state == 'done' }}"}
+`)
+	b := node(g, "b")
+	if b.Mode != pipeline.ModeEach || b.Concurrency != 2 || b.When == nil || b.OnError != pipeline.OnErrorContinue {
+		t.Errorf("b = %+v", b)
+	}
+	// needs orders the node and does not feed it.
+	if !reflect.DeepEqual(b.After, []string{"a", "c"}) || ins(b) != "a" {
+		t.Errorf("b.After = %v, In = %q", b.After, ins(b))
+	}
+	if a := node(g, "a"); a.Mode != pipeline.ModeBatch || a.Concurrency != 0 || a.When != nil || a.OnError != pipeline.OnErrorFail || a.Light {
+		t.Errorf("defaults: %+v", a)
+	}
+	if d := node(g, "d"); d.Concurrency != pipeline.DefaultConcurrency {
+		t.Errorf("each without concurrency = %d", d.Concurrency)
+	}
+	// A reference in `when` is a reference like any other: it can name the input.
+	if e := node(g, "e"); ins(e) != "a" || e.Source {
+		t.Errorf("e.In = %q source %v, want a from its when", ins(e), e.Source)
+	}
+}
+
+func TestParse_NodeKeyErrors(t *testing.T) {
+	const head = "mill: 1\nname: t\nnodes:\n  a: {uses: sh}\n  b:\n    uses: sh\n    in: a\n"
+	cases := []struct {
+		name, body, code, want string
+		line                   int
+	}{
+		{"mode", "    mode: stream\n", "M3201", "`mode` must be batch or each", 8},
+		{"concurrency zero", "    mode: each\n    concurrency: 0\n", "M3201", "whole number from 1 to 1024", 9},
+		{"concurrency text", "    mode: each\n    concurrency: many\n", "M3201", "whole number", 9},
+		{"concurrency without each", "    concurrency: 2\n", "M3201", "needs `mode: each`", 8},
+		{"on_error", "    on_error: route\n", "M3201", "fail or continue", 8},
+		{"needs unknown", "    needs: [zz]\n", "M3012", `unknown node "zz"`, 8},
+		{"when unknown node", "    when: ${{ nodes.zz.item }}\n", "M3012", `unknown node "zz"`, 8},
+		{"when syntax", "    when: ${{ 1 + }}\n", "M3101", "", 8},
+		{"when reads item", "    when: ${{ item.ok }}\n", "M3101", "cannot read `item`", 8},
+		{"no error port", "  c: {uses: sh, in: b.error}\n", "M3011", `no port "error"`, 8},
+		{"still unknown", "    retry: {max: 2}\n", "M3001", `unknown key "retry"`, 8},
+	}
+	for _, c := range cases {
+		spec, err := pipeline.Parse("t.mill.yaml", []byte(head+c.body))
+		if err == nil {
+			_, err = compile(spec)
+		}
+		e, ok := errs.As(err)
+		if !ok || e.Code != c.code || !strings.Contains(e.Message, c.want) || e.Where.Line != c.line {
+			t.Errorf("%s: err = %v (line %d), want %s %q at line %d", c.name, err, lineOf(err), c.code, c.want, c.line)
+		}
+	}
+	if _, err := pipeline.Parse("t.mill.yaml", []byte("mill: 1\nname: t\npolicy: {fail_fast: false}\nnodes:\n  a: {uses: sh}\n")); err == nil {
+		t.Error("policy accepted; it is not in this version")
+	}
+}
+
+func lineOf(err error) int {
+	if e, ok := errs.As(err); ok {
+		return e.Where.Line
+	}
+	return 0
+}
+
+// A cycle through `when` or `needs` is still a cycle.
+func TestCompile_WhenAndNeedsCycles(t *testing.T) {
+	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh, when: \"${{ nodes.b.state == 'done' }}\"}\n  b: {uses: sh, in: a}\n")
+	if e.Code != "M3020" {
+		t.Errorf("when cycle: %v", e)
+	}
+	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh, needs: b}\n  b: {uses: sh, needs: [a]}\n")
+	if e.Code != "M3020" {
+		t.Errorf("needs cycle: %v", e)
+	}
+}

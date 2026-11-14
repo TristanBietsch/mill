@@ -43,6 +43,9 @@ type Flags struct {
 	Idempotent  bool
 	Destructive bool
 	Agent       bool
+	// Light marks a part that only computes on items in memory. Its
+	// node-runs take no slot in the "nodes" pool.
+	Light bool
 }
 
 // Ports returns the output ports, applying the default.

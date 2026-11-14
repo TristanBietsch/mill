@@ -26,6 +26,7 @@ const (
 	codeExpr        = "M3101"
 	codeUnknownPart = "M3010"
 	codeUnknownPort = "M3011"
+	codeValue       = "M3201"
 )
 
 // Compile validates s and builds the Graph. Every string leaf of `with` and
@@ -52,6 +53,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 	deps := make([][]int, n)   // refs plus explicit in, file order
 	ins := make([][]InRef, n)  // explicit in, as written
 	manifests := make([]partproto.Manifest, n)
+	ports := make([][]string, n) // output ports per node: the part's, plus "error"
 	for i := range s.Nodes {
 		ns := &s.Nodes[i]
 		m, ok := parts.Manifest(ns.Uses)
@@ -64,6 +66,11 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 			return nil, e.WithHelp("parts: " + strings.Join(parts.IDs(), ", "))
 		}
 		manifests[i] = m
+		ports[i] = m.Ports()
+		if ns.Concurrency != 0 && ns.Mode != ModeEach {
+			p := posOr(ns.concurrencyPos, ns.Pos)
+			return nil, s.errAt(codeValue, "`concurrency` needs `mode: each`", p.Line, p.Col, "add mode: each, or remove concurrency")
+		}
 	}
 	for i := range s.Nodes {
 		ns := &s.Nodes[i]
@@ -83,6 +90,19 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 				return nil, err
 			}
 		}
+		// `when` orders the node and, like any reference, can name its
+		// input (spec §7.4). It is decided before the node has an item.
+		var when *expr.Template
+		if ns.When != "" {
+			wp := posOr(ns.whenPos, ns.Pos)
+			if when, err = c.compileString(ns.When, wp, refs); err != nil {
+				return nil, err
+			}
+			if when.Refs().Item {
+				return nil, s.errAt(codeExpr, "`when` is decided once for the node and cannot read `item`", wp.Line, wp.Col,
+					"use `items`, or a filter node to choose per item")
+			}
+		}
 		inSet := map[int]bool{}
 		for k, ref := range ns.In {
 			id, port, _ := strings.Cut(ref, ".")
@@ -92,13 +112,13 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 				return nil, c.unknownNode(id, p.Line, p.Col, "")
 			}
 			up := manifests[j]
-			if port == "" && !up.HasPort(partproto.PortOut) || port != "" && !up.HasPort(port) {
+			if port == "" && !hasPort(ports[j], partproto.PortOut) || port != "" && !hasPort(ports[j], port) {
 				msg := "node " + strconv.Quote(id) + " (" + up.ID + ") has no port " + strconv.Quote(port)
 				if port == "" {
 					msg = "node " + strconv.Quote(id) + " (" + up.ID + ") has no \"out\" port; name one"
 				}
 				var choices []string
-				for _, pt := range up.Ports() {
+				for _, pt := range ports[j] {
 					choices = append(choices, id+"."+pt)
 				}
 				return nil, s.errAt(codeUnknownPort, msg, p.Line, p.Col, "in: "+strings.Join(choices, "  ·  in: "))
@@ -114,11 +134,31 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		for j := range inSet {
 			set[s.Nodes[j].ID] = true
 		}
-		deps[i] = c.idxOf(set)
-		nodes[i] = &Node{
-			ID: ns.ID, Uses: ns.Uses, IO: ns.IO, With: with, Pos: ns.Pos,
-			PerItem: compiledPerItem, PerItemSrc: perItemSrc, Ports: manifests[i].Ports(),
+		// `needs` orders the node but never chooses its input.
+		for k, id := range ns.Needs {
+			if _, ok := c.nodeIdx[id]; !ok {
+				p := posOr(at(ns.needsPos, k), ns.Pos)
+				return nil, c.unknownNode(id, p.Line, p.Col, "")
+			}
+			set[id] = true
 		}
+		deps[i] = c.idxOf(set)
+		nd := &Node{
+			ID: ns.ID, Uses: ns.Uses, IO: ns.IO, With: with, Pos: ns.Pos,
+			PerItem: compiledPerItem, PerItemSrc: perItemSrc, Ports: ports[i],
+			Mode: ModeBatch, When: when, OnError: OnErrorFail,
+			Light: manifests[i].Flags.Light, Agent: manifests[i].Flags.Agent,
+		}
+		if ns.Mode == ModeEach {
+			nd.Mode, nd.Concurrency = ModeEach, DefaultConcurrency
+			if ns.Concurrency != 0 {
+				nd.Concurrency = ns.Concurrency
+			}
+		}
+		if ns.OnError != "" {
+			nd.OnError = ns.OnError
+		}
+		nodes[i] = nd
 	}
 
 	outs := make([]Output, 0, len(s.Outputs))
@@ -230,6 +270,15 @@ func splitPerItem(with map[string]any, perItem []string) (batch, item map[string
 		}
 	}
 	return batch, item, src
+}
+
+func hasPort(ports []string, port string) bool {
+	for _, p := range ports {
+		if p == port {
+			return true
+		}
+	}
+	return false
 }
 
 type compiler struct {

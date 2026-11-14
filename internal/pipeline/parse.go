@@ -28,7 +28,7 @@ var kebab = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 const (
 	topKeys   = "mill, name, description, inputs, nodes, outputs"
-	nodeKeys  = "uses, with, in, io"
+	nodeKeys  = "uses, with, in, needs, mode, concurrency, when, on_error, io"
 	inputKeys = "type, description, default"
 )
 
@@ -259,7 +259,31 @@ func (s *Spec) parseNode(p pair) (NodeSpec, error) {
 		case "with":
 			err = s.parseWith(&ns, fv)
 		case "in":
-			err = s.parseIn(&ns, fv)
+			ns.In, ns.inPos, err = s.idList(fv, "in")
+		case "needs":
+			ns.Needs, ns.needsPos, err = s.idList(fv, "needs")
+		case "mode":
+			if ns.Mode, err = s.text(fv, "mode"); err == nil && ns.Mode != ModeBatch && ns.Mode != ModeEach {
+				err = s.errAt(codeValue, "`mode` must be batch or each, not "+strconv.Quote(ns.Mode), fv.Line, fv.Column, "")
+			}
+		case "concurrency":
+			ns.concurrencyPos = leafPos(fv, s.lines)
+			var v any
+			if v, err = s.tree(fv, "", map[string]Pos{}); err == nil {
+				n, isInt := v.(int64)
+				if !isInt || n < 1 || n > 1024 {
+					err = s.errAt(codeValue, "`concurrency` must be a whole number from 1 to 1024", fv.Line, fv.Column, "")
+				}
+				ns.Concurrency = int(n)
+			}
+		case "when":
+			ns.whenPos = leafPos(fv, s.lines)
+			ns.When, err = s.text(fv, "when")
+		case "on_error":
+			if ns.OnError, err = s.text(fv, "on_error"); err == nil &&
+				ns.OnError != OnErrorFail && ns.OnError != OnErrorContinue {
+				err = s.errAt(codeValue, "`on_error` must be fail or continue, not "+strconv.Quote(ns.OnError), fv.Line, fv.Column, "")
+			}
 		default:
 			return ns, s.unknownKey(f.key, nodeKeys)
 		}
@@ -290,30 +314,30 @@ func (s *Spec) parseWith(ns *NodeSpec, n *yaml.Node) error {
 	return nil
 }
 
-func (s *Spec) parseIn(ns *NodeSpec, n *yaml.Node) error {
+// idList reads a node id or a list of node ids, with the position of each.
+// A null value gives nil; an empty list gives an empty, non-nil slice.
+func (s *Spec) idList(n *yaml.Node, key string) ([]string, []Pos, error) {
 	bad := func() error {
-		return s.errAt(codeYAML, "`in` must be a node id or a list of node ids", n.Line, n.Column, "")
+		return s.errAt(codeYAML, "`"+key+"` must be a node id or a list of node ids", n.Line, n.Column, "")
 	}
 	switch {
 	case isNull(n):
-		return nil
+		return nil, nil, nil
 	case n.Kind == yaml.ScalarNode:
-		ns.In = []string{n.Value}
-		ns.inPos = []Pos{leafPos(n, s.lines)}
+		return []string{n.Value}, []Pos{leafPos(n, s.lines)}, nil
 	case n.Kind == yaml.SequenceNode:
-		ns.In = []string{}
+		ids, pos := []string{}, []Pos{}
 		for _, c := range n.Content {
 			c = resolve(c)
 			if c.Kind != yaml.ScalarNode {
-				return bad()
+				return nil, nil, bad()
 			}
-			ns.In = append(ns.In, c.Value)
-			ns.inPos = append(ns.inPos, leafPos(c, s.lines))
+			ids = append(ids, c.Value)
+			pos = append(pos, leafPos(c, s.lines))
 		}
-	default:
-		return bad()
+		return ids, pos, nil
 	}
-	return nil
+	return nil, nil, bad()
 }
 
 func (s *Spec) parseOutputs(n *yaml.Node) error {

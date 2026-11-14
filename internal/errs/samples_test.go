@@ -51,6 +51,8 @@ func samples() []*errs.Error {
 		errs.New("M3101", "expression ${{ 1 + }} failed: syntax error").At(file, 10, 17).
 			Src("      run: echo ${{ 1 + }}"),
 
+		errs.New("M3201", "`mode` must be batch or each, not \"stream\"").At(file, 11, 11).Src("    mode: stream"),
+
 		errs.New("M3010", `unknown part "sj"`).At(file, 9, 11).Src("    uses: sj").Suggest("sh"),
 		errs.New("M5101", `node "scan" uses unknown part "sj"`).InNode("scan"),
 		errs.New("M5201", `node "scan" failed: exit status 2`).InNode("scan"),

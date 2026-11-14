@@ -12,10 +12,10 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/event"
 )
 
 const (
@@ -66,45 +66,31 @@ func Create(root string, id core.RunID, clk clock.Clock) (*RunDir, error) {
 	return &RunDir{Path: path, clk: clk, events: f}, nil
 }
 
-// envelope is one events.jsonl line (storage.md §3).
-type envelope struct {
-	Seq  uint64 `json:"seq"`
-	TS   string `json:"ts"`
-	Type string `json:"type"`
-	NR   string `json:"nr,omitempty"`
-	Data any    `json:"data"`
-}
-
-// Event appends one line with the next seq (from 1) and the clock's UTC time
-// as RFC3339Nano. nr is omitted from the line when empty. RunCreated and
-// RunFinished are fsynced; other events are not in M0.
-func (d *RunDir) Event(typ, nr string, data any) error {
+// Append stamps p with the next seq (from 1) and the clock's time, writes
+// it as one line of events.jsonl and returns the event as written, for the
+// caller to fold. RunCreated and RunFinished are fsynced; other events are
+// not yet (group commit is M1 slice D).
+func (d *RunDir) Append(nr string, p event.Payload) (event.Event, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.closed {
-		return errors.New("store: event on closed run dir")
+		return event.Event{}, errors.New("store: event on closed run dir")
 	}
-	line, err := json.Marshal(envelope{
-		Seq:  d.seq + 1,
-		TS:   d.clk.Now().UTC().Format(time.RFC3339Nano),
-		Type: typ,
-		NR:   nr,
-		Data: data,
-	})
+	e := event.Event{Seq: d.seq + 1, TS: d.clk.Now().UTC(), NR: nr, Payload: p}
+	line, err := event.Encode(e)
 	if err != nil {
-		return fmt.Errorf("store: marshal %s event: %w", typ, err)
+		return event.Event{}, fmt.Errorf("store: %w", err)
 	}
-	line = append(line, '\n')
-	if _, err := d.events.Write(line); err != nil {
-		return fmt.Errorf("store: append %s event: %w", typ, err)
+	if _, err := d.events.Write(append(line, '\n')); err != nil {
+		return event.Event{}, fmt.Errorf("store: append %s event: %w", e.Type(), err)
 	}
 	d.seq++
-	if typ == "RunCreated" || typ == "RunFinished" {
+	if t := e.Type(); t == event.TypeRunCreated || t == event.TypeRunFinished {
 		if err := d.events.Sync(); err != nil {
-			return fmt.Errorf("store: fsync %s event: %w", typ, err)
+			return event.Event{}, fmt.Errorf("store: fsync %s event: %w", t, err)
 		}
 	}
-	return nil
+	return e, nil
 }
 
 // WriteItems writes items to items/<nr>/<port>.jsonl, one per line, replacing
