@@ -221,6 +221,8 @@ A per-call `sh`-like node-run, end to end:
 
 ### 3.5 Built-ins in-process, same protocol
 
+**As built (M1 slice B, 2026-11-13):** the Go contract exists (`Part{Describe, Open}`, `Session`, `Emitter`, `Batch`/`Each`), and `partproto/conformance` checks the session rules of §3.3 in process. The stdio transport, `partproto/loopback` and `milld part serve` wait for plugins (1.x): nothing in headless 1.0 speaks JSONL to a part. `parthost.Guard` enforces §3.3 for the engine. See [M1-engine-core.md](M1-engine-core.md), slice B.
+
 Built-ins implement `partproto.Part` (Go interface in [architecture.md](architecture.md) §4.2) whose methods carry **the same Go structs** that the stdio transport marshals (`OpenData`, `ItemData`, `FailData` …). Three mechanisms keep built-ins honest:
 
 1. **Loopback transport.** `partproto/loopback` wraps any in-process `Part` in a pair of `io.Pipe`s and the real JSONL codec. The conformance suite (`partproto/conformance`) runs every built-in through both the direct path and loopback; results must be identical. CI also runs the full example suite with `MILL_PARTS_LOOPBACK=1`.

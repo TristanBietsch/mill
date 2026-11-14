@@ -9,7 +9,7 @@
 | `event` | The trigger payload |
 | `item` | The current item's `data` (in `each` mode, or inside `with` for per-item evaluation) |
 | `items` | All input items' `data` (in `batch` mode) |
-| `nodes.<id>.item` / `nodes.<id>.items` | Output of an upstream node: one item, or all items. In `each` mode, `nodes.<id>.item` follows lineage (`meta.parents`) to *this* item's ancestor from that node when there is one; otherwise it's the node's first item. |
+| `nodes.<id>.item` / `nodes.<id>.items` | Output of an upstream node: one item, or all items. For a part with named ports (`if`, `check`, `assert`) these are the items of every port in the order they were emitted; a skipped node has none. In `each` mode, `nodes.<id>.item` follows lineage (`meta.parents`) to *this* item's ancestor from that node when there is one; otherwise it's the node's first item. |
 | `nodes.<id>.state`, `.exit_code`, `.files`, `.ws`, `.diff` | Node-run metadata |
 | `run` | `id`, `number`, `started_at`, `pipeline`, `budget.remaining` |
 | `loop` | Inside a loop's body: `iter` (1-based), `max`, `prev` (the last try's output) |

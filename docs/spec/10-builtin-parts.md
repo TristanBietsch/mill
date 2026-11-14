@@ -6,15 +6,15 @@ All built-ins use the public parts protocol (§9.3) and can be replaced.
 | Part | What it does |
 |---|---|
 | `sh` | Run a shell command. stdin = input items (per `io`), stdout = output items. Non-zero exit fails the node unless `ok_codes` includes it. Unix runs `/bin/sh -c`; `shell: bash` (or any argv prefix) changes it. On Windows it uses `sh.exe` from Git for Windows, and fails with a clear error suggesting `exec` or `shell: pwsh` when that's missing. |
-| `exec` | Like `sh` but with an argv list and no shell. Safer for templated arguments. |
-| `check` | Run a command as a pass/fail test. Output: `passed`, `exit_code`, captured output as an artifact. Routes to `true`/`false` ports. |
+| `exec` | Like `sh` but with an argv list (`with.argv`) and no shell. Safer for templated arguments. Takes `dir` and `ok_codes` like `sh`. |
+| `check` | Run a command as a pass/fail test: `with.sh` (a shell command) or `with.argv`, plus `dir` and `ok_codes`. Output: one item `{passed, exit_code, output}` (the last 64 KiB of combined output) on the `true` or `false` port. A command that fails is a result, not a node failure; only a command that cannot start fails the node. |
 | `lua` | Sandboxed Lua transform over items. |
 
 ### 10.2 Data
 | Part | What it does |
 |---|---|
-| `map` | Apply an expression to each item. |
-| `filter` | Keep items where an expression is true. |
+| `map` | Apply an expression to each item: `with.expr` is a value or a mapping of values, evaluated with `item`. The item's files and workspace stay with the result. |
+| `filter` | Keep items where `with.where` is true. A value that is not true or false is an error. |
 | `reduce` | Fold items into one. |
 | `sort`, `uniq`, `take`, `skip`, `batch` | Stream utilities. `batch` groups N items or by time window. |
 | `merge` | Combine streams: `all` (wait for every input), `any` (first arrival), `zip`, `concat`. |
@@ -26,14 +26,14 @@ All built-ins use the public parts protocol (§9.3) and can be replaced.
 ### 10.3 Control flow
 | Part | What it does |
 |---|---|
-| `if` | Route each item to `true` or `false`. |
+| `if` | Route each item to the `true` or `false` port by `with.cond`. It has no `out` port. |
 | `switch` | Route by expression to `case.<name>` ports, with `default`. |
 | `loop` | Re-run its body until a condition holds or `max_iters` is reached. The body is a list of node ids in the same pipeline (`with.body`); `until` and `max_iters` (required) sit next to it. The last try's output leaves on `out` when `until` held, or on `exhausted` when it didn't. |
 | `assert` | Check an expression on each item. `else: fail` (default) fails the node and shows the expression and its values in the error; `else: route` sends the item to the `else` port; `else: drop` discards it. |
 | `handoff` | Pass work to a person or another tool through any part (`gh.comment`, `mcp:slack/send_message`, `linear.issue.create`, an external session manager…), record where it went as the node's output, and end that branch. mill never waits for the answer. |
 | `wait` | Sleep, or wait until a given time. |
 | `pipeline` | Run another pipeline as a sub-pipeline. Its `outputs` become items. |
-| `fail`, `noop` | Explicit failure; placeholder. |
+| `fail`, `noop` | Explicit failure (`with.message`); placeholder that passes items through. |
 
 A loop names its body; the body's first node reads from the loop's `body` port, and everything downstream reads from the loop:
 

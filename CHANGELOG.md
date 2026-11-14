@@ -13,7 +13,14 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `mill explain <code>`: a page for every error code, with `--list`, `--area` and `--json`.
 - Errors print in one shape with a stable code, a did-you-mean when a name is close, and a next command. With `--json`, a failing command prints one `{"error":…}` object on stdout; a failed run's record carries the same object under `error`.
 
+- Parts `exec`, `check`, `map`, `filter`, `if`, `assert`, `fail` and `noop`. `check` turns a command's exit code into a `true` or `false` branch without failing the run.
+- Named output ports: `in: node.port` reads one branch. A node whose branch got no items is skipped, with everything that only reads from it.
+- `examples/check-and-branch.mill.yaml`.
+
 ### Changed
+
+- A value passed to a `type: string` input stays the text that was typed (`--input test=true` is the text `true`).
+- Node ids may have letters, digits, `-` and `_`; a dot is refused.
 
 - Exit codes follow the error class (spec §17.2): a missing pipeline file exits 2, bad arguments and compile errors exit 5, a failed run exits 1.
 
