@@ -31,6 +31,7 @@ func TestStateTerminal(t *testing.T) {
 		core.StateCancelled: true,
 		core.StatePending:   false,
 		core.StateWorking:   false,
+		core.StateRetrying:  false,
 	}
 	for s, want := range cases {
 		if got := s.Terminal(); got != want {
