@@ -189,6 +189,34 @@ Also as built: `errors.md` §2 gains L7 for `M2xxx` (the CLI reads files the use
 | B5 | Unknown port code | `M3011` unknown port (free in the spec's lint table) | Reuse `M3012` | default |
 | B6 | Who evaluates per-item fields | The part's manifest lists them (`PerItem: ["expr"]`); the engine leaves those templates unevaluated at open and gives the part `Host.Expr.Eval(field, item)` | The engine evaluates every field per item (wrong for batch parts) | default |
 
+### Independent review (2026-11-13): changes to the tasks below
+
+A separate agent reviewed slice B before any code. Where a task below disagrees with this table, the table wins.
+
+| Finding | Change |
+|---|---|
+| `parthost.Run` and `Outcome` are L5; the engine (L4) cannot name them | The engine keeps the session loop (slice C needs it for `each`). `parthost.Guard(part)` wraps a part's session and emitter: it applies T4, the terminal rule (`M5202`) and the output-JSON check. `PartSource.Lookup` returns guarded parts. No `Outcome` |
+| Emitting bare data loses `ws`, `files` and lineage | `Emitter.Item(port, core.Item)`. The engine fills `meta`; parents are every input of the call (one for a per-item call); `ws` is carried when all parents share it. `NodeCtx.EmitItem` lets routing parts (`if`, `assert`, `filter`) pass the input item through unchanged |
+| Item after `Done`: the plan failed the node, protocols.md §3.3 says drop and log | The guard drops and logs. The conformance suite stays strict for built-ins |
+| Cancel accepted a late `Done` | After `Cancel` the part must `Fail{cancelled}`; `Done` counts only if sent before. The adapter's function runs on the `EndOfInput` context, cancelled by `Cancel`. `Cancel` is safe while `Item` or `EndOfInput` blocks. `EndOfInput`'s returned error is for the transport only |
+| `nodes.x.items` is empty for `if` and `check` if it reads only `out` | `nodes.x.items` is the items of every port in emit order (spec patch in B-6). A bare `in: x` on a part with no `out` port is `M3011`, with the ports as help |
+| There is no node id rule, so `a.b` is a legal id today | B-3 adds it: letters, digits, `-` and `_`; a dot is refused (`M1210`, retitled "bad name") |
+| Explain pages scheduled after the commit that registers the code; B-1 alone breaks the build | Each code lands with its page and golden. B-1 and B-2 are one commit |
+| The engine still creates `M5201` for bad item JSON | Both JSON checks move into the guard; the `engine M5201` exception line goes |
+| `Evaluator` too small | `Eval(field, item)` evaluates the field's whole subtree; `Source(field)` returns the expression text for messages. It reads a snapshot of node vars |
+| B6 simpler: resolve at compile time | `pipeline.PartSet` returns the part's `Manifest`. The compiler splits `PerItem` fields off into `Node.PerItem`; the engine never asks at run time |
+| `check` needs `dir` | Added |
+| `items_out` becomes a per-port map | `NodeRunFinished.items_out` is `{port: n}`; the two engine tests that assert a number change |
+| The conformance kit is non-test L1 code | It uses `clock.Real{}`, no third-party imports and no code literals |
+| `Failure` drops cause and help | `Failure` gains `Help []string` and `Cause error`; a round-trip test covers the agent's `M6300` |
+| Messages hardcode "sh, agent, stdout" | They list the registry |
+| Stale docs | B-6 also updates layers.md (loopback invariant), milestones.md § M1 and architecture.md §4.2 |
+
+| # | Decision | Answer |
+|---|---|---|
+| B7 | Cut `stdin`, `take`, `split` and `io: envelope` too: no dogfood pipeline uses them, and `stdin` needs engine special-casing | Cut to 1.x, agent's call (2026-11-13). `exec` stays: templating an issue title into `sh` is an injection risk. B-4 is `exec` and `check`; B-5 is `map`, `filter`, `if`, `assert`, `fail`, `noop` |
+| B8 | `nodes.x.items` means every port | Yes, agent's call (2026-11-13); spec §8 patch in B-6 |
+
 ### Task B-1: the contract
 
 - [ ] **Files:** rewrite `internal/partproto/part.go`; create `internal/partproto/adapt.go`, `internal/partproto/conformance/conformance.go`, tests.
