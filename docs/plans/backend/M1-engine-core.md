@@ -1,6 +1,6 @@
 # M1: Engine core, local mode
 
-Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review). Date: 2026-11-13.
+Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review; slice C planned). Date: 2026-11-13.
 Spec: [milestones.md § M1](milestones.md#m1--engine-core-local-mode), scope trimmed by [../headless-1.0.md](../headless-1.0.md) §2. Slice A: spec [§29](../../spec/29-errors.md), [§17.2](../../spec/17-cli.md#172-exit-codes), [errors.md](errors.md), [layers.md](layers.md) §3, §8.
 
 > **For agentic workers:** work through this plan task by task (subagent-driven or inline). Steps use checkboxes (`- [ ]`).
@@ -308,3 +308,96 @@ Differences from the tasks below, beyond the review table:
 - [x] `docs/spec/10-builtin-parts.md` (B4 keys, as a proposed spec patch in its own commit), `examples/` (one pipeline using `check` and `if`), `CHANGELOG.md`, `docs/agents/HANDOFF.md`, this file's checkboxes, `protocols.md` §3.5 (B1).
 - [x] **Commit** `docs: M1 slice B state`.
 - [ ] Push, PR, independent code review (needs the user's go-ahead to push).
+
+## Slice C: engine
+
+**Goal:** the real run loop. Independent nodes run at the same time, `each` fans a node out over its items, `when` and `on_error` decide what runs and what a failure means, and the run's state is a fold over its events, so M2 can recover a run by replaying its log.
+
+**Architecture:** `core/event` (L1) is the typed event catalog; `core/fold` (L1) is the pure reducer from events to run state. `engine/sched` (L4) owns slot pools. In `engine` (L4) one **run actor** goroutine owns the run: it decides readiness, writes every event and item file, and applies each event to its state through `fold`. **Workers** (one goroutine per node-run) take slots, drive the part session and report to the actor's inbox. `pipeline` (L2) learns the node keys `mode`, `concurrency`, `when`, `on_error`, `needs` and `policy.fail_fast`.
+
+**Spec:** [§6.2](../../spec/06-data-model.md), [§7.3](../../spec/07-pipeline-format.md), [§15.2, §15.6, §15.8](../../spec/15-execution.md); [engine.md](engine.md) §3–5, §9; [concurrency.md](concurrency.md) §1–3. **Start condition:** slice B (`feat/M1b-parts`); branch `feat/M1c-engine` stacks on it.
+
+**Not in slice C:** retries, timeouts, budgets, `cancel_grace` with a kill timer (slice D; C cancels through the session and the context as B does); cache, stream mode, sub-pipelines, loops (1.x or later milestones); `ItemsCommitted` and reading items back from files (slice D, with the item commit protocol; C keeps a finished node's items in memory as M0 does); run priority, starvation reservation and breaker holds in the scheduler (M2, M4); the `runner` indirection (C1).
+
+### Review focus
+
+1. **One writer.** Only the run actor appends events, writes item files and mutates run state; workers only report. Tests: `go test -race`; `TestActor_EventsAreTotalOrder` (seq strictly increasing, every `NodeRunStarted` before its `NodeRunFinished`).
+2. **Replay equals live.** Folding a finished run's `events.jsonl` gives the same state the actor ended with, for done, failed, cancelled and skipped runs. Test: `TestFold_ReplayEqualsLive` over every engine test's run directory (a helper called from each test's cleanup).
+3. **`each` output order is input order**, whatever order the node-runs finish in. Test: `TestEach_OutputInInputOrder` (item 0 finishes last).
+4. **No leaks, no stuck slots.** Every test ends with `sched.AssertDrained` and goleak clean, including cancel mid-run and fail-fast. Tests: `TestMain` with goleak in `engine` and `engine/sched`; `TestCancel_MidEach`, `TestFailFast_CancelsSiblings`.
+5. **Failure semantics** (§15.8): `on_error: fail` with `fail_fast` cancels in-flight siblings and the run fails with the first error; with `fail_fast: false` siblings finish; `continue` lets downstream run with no items from the failed node; `route` puts an error item on the `error` port. Downstream of a failure is `skipped(upstream_failed)`. Test: `TestOnError_Table`.
+6. **Concurrency caps hold.** With `concurrency: 2` over 6 items, never more than 2 node-runs are live; agent parts never exceed the `agents` pool. Tests: `TestEach_ConcurrencyCap`, `TestSched_AgentPool`.
+
+### Decisions
+
+| # | Decision | Default (recommended first) | Alternatives | Answer |
+|---|---|---|---|---|
+| C1 | `runner/local` in M1 | Cut to the milestone that adds a second runner (container, ssh: 1.x). Parts keep starting processes through `proc` | Build the runner port now with one implementation | default, agent's call (2026-11-13) |
+| C2 | Scheduler shape | `sched.Scheduler` guarded by a mutex with an ordered wait list: `Acquire(ctx, Request) (release, error)`. Same guarantees as the single goroutine in engine.md §5 (atomic multi-pool grants, no partial holds), less machinery | The goroutine-and-channels loop of engine.md §5 | default |
+| C3 | Pools in C | `nodes` (16), `agents` (4), `node:<id>` (the node's `concurrency`, default 4). Parts flagged `Light` (the `data` parts) take no `nodes` slot | All eight pools of engine.md §5 | default; sizes become settings in slice E |
+| C4 | `nodes.x.item` inside an `each` node-run | The first item of `x`, as in batch. Lineage lookup (spec §8) waits for the first pipeline that needs it | Implement lineage now | default |
+| C5 | Node-run id for `each` | `<node>[<i>]@1`, as engine.md §4 | `<node>.<i>@1` | default |
+| C6 | Nodes never started when a run fails | Downstream of the failed node: `skipped(upstream_failed)`. Others not yet started: no event; `fold` leaves them `pending` in a terminal run | Mark every unstarted node skipped | default |
+| C7 | `mode: stream`, `cache`, `retry`, `timeout`, `runner`, `workspace`, `output`, `env`, `destructive`, `discard` keys | Still `M3001` unknown key until their slice or milestone | Accept and ignore | default: accepting a key that does nothing is a lie |
+
+### Task C-1: node keys in the pipeline
+
+- [ ] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
+- [ ] Node keys: `mode` (`batch` default, `each`), `concurrency` (integer ≥ 1, only with `mode: each`), `when` (one expression), `on_error` (`fail` default, `continue`, `route`), `needs` (list of node ids: order edges only, checked like `in`). Top level: `policy: { fail_fast: bool }` (default true; any other policy key is `M3001`).
+- [ ] `Node` gains `Mode`, `Concurrency`, `When *expr.Template`, `OnError`; `Ports` gains `error` when `on_error: route`; `Graph` gains `FailFast`. References inside `when` are order edges and are checked like any expression. `when` does not take part in primary-upstream inference.
+- [ ] **Tests (first):** `TestParse_NodeKeys` (each key, each bad value with its line), `TestCompile_WhenRefsOrder`, `TestCompile_NeedsOrderOnly`, `TestCompile_ErrorPort` (`in: x.error` compiles only with `on_error: route`).
+- [ ] **Commit** `feat(pipeline): mode, concurrency, when, on_error, needs, fail_fast`.
+
+### Task C-2: event catalog and reducer
+
+- [ ] **Files:** create `internal/core/event/event.go`, `internal/core/fold/fold.go`, tests; modify `internal/store/rundir.go` (`Append(event.Event)` replaces `Event(typ, nr, data)`), `internal/archtest/layers.txt` if needed.
+- [ ] **Interfaces produced:**
+  ```go
+  // event
+  type Event struct{ Seq int64; TS time.Time; Type Type; NR string; Data any } // Data is one of the structs below
+  type RunCreated struct{ LogV int; Run core.RunID; Pipeline, BundleHash string; Local bool }
+  type NodeRunStarted struct{ Node, Part string; Index int }                   // Index: the each item, -1 for batch
+  type NodeRunFinished struct{ State core.State; Reason string; ExitCode int; DurationMS int64; ItemsOut map[string]int; Error *errs.Object }
+  type RunFinished struct{ State core.State; Reason string; DurationMS int64; Error *errs.Object }
+  func Encode(e Event) ([]byte, error); func Decode(line []byte) (Event, error) // unknown type: kept as raw, never an error
+  // fold
+  type Run struct{ ID core.RunID; Pipeline string; State core.State; Reason string; Nodes map[string]*NodeRun; Seq int64 }
+  type NodeRun struct{ Node string; Index int; State core.State; Reason string; ExitCode int; ItemsOut map[string]int }
+  func Apply(r Run, e event.Event) (Run, error) // pure; an illegal transition is an error
+  func Replay(lines iter.Seq[[]byte]) (Run, error)
+  ```
+  The wire shape of the four existing events does not change (same JSON keys as slice B), except `NodeRunStarted.index` and the `error` objects, which are new.
+- [ ] **Tests (first):** `TestEncodeDecode_RoundTrip`, `TestDecode_UnknownTypeKept`, golden event lines; `TestApply_Transitions` (table of legal and illegal), `TestApply_Pure` (same input twice, equal output; input not mutated), `FuzzReplay` (never panics).
+- [ ] **Commit** `feat(core): typed event catalog and the fold reducer`.
+
+### Task C-3: scheduler
+
+- [ ] **Files:** create `internal/engine/sched/sched.go`, tests.
+- [ ] **Interfaces produced:**
+  ```go
+  type Pool struct{ Name string; Size int }  // Size is set by the first request that names the pool
+  type Request struct{ Order int; Pools []Pool }  // Order: topological index, lower first
+  func New() *Scheduler
+  func (s *Scheduler) Acquire(ctx context.Context, r Request) (release func(), err error)
+  func (s *Scheduler) AssertDrained() error      // every grant released, nobody waiting
+  ```
+  A request is granted only when every pool it names has a free slot, all taken at once. Waiters are served in `(Order, arrival)` order; a waiter that cannot be served does not block a later one that can. `release` is idempotent. A cancelled `ctx` returns its error and holds nothing.
+- [ ] **Tests (first):** `TestAcquire_AllOrNothing`, `TestAcquire_OrderedWaiters`, `TestAcquire_CancelWhileWaiting`, `TestRelease_Idempotent`, `TestAssertDrained`, a race test with 200 goroutines over three pools asserting no pool ever exceeds its size.
+- [ ] **Commit** `feat(sched): slot pools with atomic multi-pool grants`.
+
+### Task C-4: run actor and workers
+
+- [ ] **Files:** rewrite `internal/engine/engine.go` into `engine.go` (API, options), `actor.go` (the loop, readiness, failure policy), `worker.go` (one node-run), `items.go` (meta, lineage, storing); tests.
+- [ ] **The loop.** State: per node `pending | running | done | failed | skipped`, the finished nodes' items, the live node-runs. On start and after every worker report: for each pending node whose `After` and `In` nodes are all terminal, in topological order, decide (engine.md §4): closed inputs → skipped (slice B's rule); upstream failed with `on_error: fail` → not started; `when` false → `skipped(when_false)`; else expand (batch: one node-run; each: one per input item, zero items → done with no node-runs) and start workers. The run ends when nothing is live and nothing can start.
+- [ ] **Workers.** Acquire slots (C3), evaluate `with` against the snapshot the actor gave them (`item` is the node-run's own item in `each`), drive the session, report `{nr, outcome}`. A panic in a worker is recovered and reported as `M0001`.
+- [ ] **Failure policy** (§15.8) as review focus 5. The run's error is the first failure with `on_error: fail`, in event order. Cancel (`ctx`) wins over everything: live node-runs end `cancelled`, the run ends `cancelled`.
+- [ ] **`each` results.** A node is done when all its node-runs are terminal. Items per port are concatenated in input order; item ids are `<node>[<i>]@1/<port>/<n>`; parents are that node-run's one input. With `on_error: continue` or `route` a failed node-run does not fail the node.
+- [ ] **Progress lines** stay one per node, written by the actor when the node finishes: `✓ triage ×3 3 items 4.2s` for `each`.
+- [ ] **Tests (first):** the review-focus tests; `TestParallel_IndependentNodesOverlap` (two nodes, each waits for the other to have started); `TestWhen_FalseSkips`, `TestWhen_NotBoolFails`; `TestEach_ZeroItems`; `TestEach_ItemVar`; every slice A and B engine test and testscript still passes unchanged (except node-run ids for `each`).
+- [ ] **Commit** `feat(engine): run actor, parallel node-runs, each, when, on_error`.
+
+### Task C-5: examples, docs
+
+- [ ] `examples/each-fanout.mill.yaml` (a list, `mode: each` over it with `concurrency`, a `when` gate) in `examples.txtar`; fix `nightly-vuln-sweep-lite` with `when: ${{ size(nodes.scan.items) > 0 }}` on the agent step and a fallback report line (the M0 finding: one paid call to write "No findings.").
+- [ ] `CHANGELOG.md`, `docs/agents/HANDOFF.md`, `engine.md` (C1, C2 as built), this file's checkboxes.
+- [ ] **Commit** `docs: M1 slice C state`.
