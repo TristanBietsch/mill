@@ -6,6 +6,7 @@ type State string
 // M0 states.
 const (
 	StatePending   State = "pending"
+	StateQueued    State = "queued"
 	StateWorking   State = "working"
 	StateDone      State = "done"
 	StateFailed    State = "failed"
