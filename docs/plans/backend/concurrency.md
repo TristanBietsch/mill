@@ -13,6 +13,8 @@ mill uses communicating sequential processes: state is owned by one goroutine an
 | **Run actor** (one per live run) | L4 `engine` | `RunState`, the run's `events.jsonl`, `run.json`, item appends | One writer makes the event log a total order without locks; it's the run aggregate's root [DDD ch. 6] [CIG ch. 4, Confinement] |
 | **Scheduler loop** (one) | L4 `engine/sched` | the ready queue, every slot counter, breaker holds | Grants are atomic across pools without partial holds or lock ordering |
 
+**As built (M1 slice C):** the run actor is as described. The scheduler is not a goroutine: it is a mutex-guarded structure that workers call (`sched.Acquire`), which gives the same atomic multi-pool grants with no channel protocol ([engine.md](engine.md) §5). M2's stall detection therefore watches run actors and the indexer, not a scheduler loop. One documented exception to rule 3 below: a node-run worker sends its single report to the run actor without selecting on a context, because the actor reads its inbox until every worker has reported.
+
 Everything else (node-run workers, part I/O pumps, connection readers and writers, trigger arms, the indexer, sinks) is a helper that reports to an owner through a channel.
 
 Read-mostly shared state (settings snapshot, part registry snapshot, bus subscriber list) is **copy-on-write**: an `atomic.Pointer` to an immutable value, swapped whole on change. Readers never lock; writers build a new value and swap [CIG ch. 3].

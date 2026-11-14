@@ -17,7 +17,16 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - Named output ports: `in: node.port` reads one branch. A node whose branch got no items is skipped, with everything that only reads from it.
 - `examples/check-and-branch.mill.yaml`.
 
+- Steps that do not depend on each other run at the same time. `mode: each` runs a step once per item, `concurrency` at a time, with the results in input order.
+- `when:` skips a step for the whole run; `on_error: continue` lets a run go on past a failed step; `needs:` orders steps without passing items.
+- `examples/each-fanout.mill.yaml`.
+
 ### Changed
+
+- `nightly-vuln-sweep-lite` no longer calls the agent when the scan finds nothing.
+- The first failed step cancels the steps still running. Steps that never ran because of it are recorded as skipped.
+- An output that reads a step that produced nothing is `null` instead of failing the run.
+- The run's event log has new event types (`NodeExpanded`, `NodeRunCreated`, `NodeRunSkipped`); a failed run's `RunFinished` carries the error object instead of a text reason.
 
 - A value passed to a `type: string` input stays the text that was typed (`--input test=true` is the text `true`).
 - Node ids may have letters, digits, `-` and `_`; a dot is refused.

@@ -55,6 +55,17 @@ Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) tha
 
 Create the log folder once: `mkdir -p ~/.local/state/mill`. Each run also keeps its full record under `~/.local/share/mill/runs/<run-id>/` (events, items, logs).
 
+## each-fanout
+
+Runs one step once per item, two at a time, and keeps the results in input order.
+
+```sh
+mill run examples/each-fanout.mill.yaml
+mill run examples/each-fanout.mill.yaml --input 'words=one two'
+```
+
+`mode: each` gives every item its own run of the step (its own logs under `logs/shout[0]@1…`), `concurrency` caps how many run at once, and `when` skips a step for the whole run. Steps that do not depend on each other always run at the same time.
+
 ## check-and-branch
 
 Runs a test command and takes one of two branches by its exit code. It shows the parts that need no shell and no agent: `check`, `map`, `exec`, and `in: node.port`.

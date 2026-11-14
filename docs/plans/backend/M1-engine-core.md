@@ -1,6 +1,6 @@
 # M1: Engine core, local mode
 
-Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review; slice C planned). Date: 2026-11-13.
+Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review; slice C built 2026-11-13 on `feat/M1c-engine`, awaiting PR review). Date: 2026-11-13.
 Spec: [milestones.md § M1](milestones.md#m1--engine-core-local-mode), scope trimmed by [../headless-1.0.md](../headless-1.0.md) §2. Slice A: spec [§29](../../spec/29-errors.md), [§17.2](../../spec/17-cli.md#172-exit-codes), [errors.md](errors.md), [layers.md](layers.md) §3, §8.
 
 > **For agentic workers:** work through this plan task by task (subagent-driven or inline). Steps use checkboxes (`- [ ]`).
@@ -368,18 +368,29 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
 | C4 (revised) | `nodes.x.item` inside an `each` node-run | Lineage is built now: it is the item of `x` this node-run's item descends from (a walk of `meta.parents`), else `x`'s first item. A silent "always item 0" was the alternative |
 | C10 | Event names | storage.md's, with two simplifications recorded there: no `NodeRunStateChanged` (created means queued, started means working) and no `RunStateChanged` |
 
+### As built (2026-11-13)
+
+- Commits: scheduler; event catalog and reducer; then pipeline keys, store and engine together (the keys do nothing without the engine).
+- **Every engine test checks the invariants.** A test helper runs the engine, then asserts the scheduler is drained and that replaying `events.jsonl` through `fold` gives the state the actor ended with. goleak runs in the package's `TestMain`.
+- **The actor's exit rule** is one line: it reads its inbox until no worker is out. A worker sends its one report without watching a context. User cancel and fail-fast both end one "work" context that workers acquire slots and run parts on; the actor tells them apart by whether the caller's context ended.
+- **Failed `when`** is recorded as a node-run that was created and finished `failed` without starting, so the log shows which node broke the run.
+- **Outputs** are evaluated for every run. In a done run an output that reads a node with no items is `null`; in a run that did not finish, any output that cannot be evaluated is `null`.
+- **Not built, as planned:** `on_error: route`, `policy.fail_fast: false` (C8). Keys for later slices are still `M3001`.
+- **Spec patches proposed, not applied** (they need the user): §7.3 `when`: "if false, the node is skipped" (per node, not per node-run; `item` is not readable); §15.8: outputs that read a node with no items are `null`; §7.3 `on_error`: `route` arrives after 1.0.
+- **M0 finding closed:** `nightly-vuln-sweep-lite` no longer calls the agent on zero findings (a `when` on the agent step, a `no-findings` step with the opposite `when`). Checked with a real run: scan, skip, report, no agent call.
+
 ### Task C-1: node keys in the pipeline
 
-- [ ] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
-- [ ] Node keys: `mode` (`batch` default, `each`), `concurrency` (integer ≥ 1, only with `mode: each`), `when` (one expression), `on_error` (`fail` default, `continue`, `route`), `needs` (list of node ids: order edges only, checked like `in`). Top level: `policy: { fail_fast: bool }` (default true; any other policy key is `M3001`).
-- [ ] `Node` gains `Mode`, `Concurrency`, `When *expr.Template`, `OnError`; `Ports` gains `error` when `on_error: route`; `Graph` gains `FailFast`. References inside `when` are order edges and are checked like any expression. `when` does not take part in primary-upstream inference.
-- [ ] **Tests (first):** `TestParse_NodeKeys` (each key, each bad value with its line), `TestCompile_WhenRefsOrder`, `TestCompile_NeedsOrderOnly`, `TestCompile_ErrorPort` (`in: x.error` compiles only with `on_error: route`).
-- [ ] **Commit** `feat(pipeline): mode, concurrency, when, on_error, needs, fail_fast`.
+- [x] **Files:** `internal/pipeline/{parse,compile,spec}.go`, tests.
+- [x] Node keys: `mode` (`batch` default, `each`), `concurrency` (integer ≥ 1, only with `mode: each`), `when` (one expression), `on_error` (`fail` default, `continue`, `route`), `needs` (list of node ids: order edges only, checked like `in`). Top level: `policy: { fail_fast: bool }` (default true; any other policy key is `M3001`).
+- [x] `Node` gains `Mode`, `Concurrency`, `When *expr.Template`, `OnError`; `Ports` gains `error` when `on_error: route`; `Graph` gains `FailFast`. References inside `when` are order edges and are checked like any expression. `when` does not take part in primary-upstream inference.
+- [x] **Tests (first):** `TestParse_NodeKeys` (each key, each bad value with its line), `TestCompile_WhenRefsOrder`, `TestCompile_NeedsOrderOnly`, `TestCompile_ErrorPort` (`in: x.error` compiles only with `on_error: route`).
+- [x] **Commit** `feat(pipeline): mode, concurrency, when, on_error, needs, fail_fast`.
 
 ### Task C-2: event catalog and reducer
 
-- [ ] **Files:** create `internal/core/event/event.go`, `internal/core/fold/fold.go`, tests; modify `internal/store/rundir.go` (`Append(event.Event)` replaces `Event(typ, nr, data)`), `internal/archtest/layers.txt` if needed.
-- [ ] **Interfaces produced:**
+- [x] **Files:** create `internal/core/event/event.go`, `internal/core/fold/fold.go`, tests; modify `internal/store/rundir.go` (`Append(event.Event)` replaces `Event(typ, nr, data)`), `internal/archtest/layers.txt` if needed.
+- [x] **Interfaces produced:**
   ```go
   // event
   type Event struct{ Seq int64; TS time.Time; Type Type; NR string; Data any } // Data is one of the structs below
@@ -395,13 +406,13 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
   func Replay(lines iter.Seq[[]byte]) (Run, error)
   ```
   The wire shape of the four existing events does not change (same JSON keys as slice B), except `NodeRunStarted.index` and the `error` objects, which are new.
-- [ ] **Tests (first):** `TestEncodeDecode_RoundTrip`, `TestDecode_UnknownTypeKept`, golden event lines; `TestApply_Transitions` (table of legal and illegal), `TestApply_Pure` (same input twice, equal output; input not mutated), `FuzzReplay` (never panics).
-- [ ] **Commit** `feat(core): typed event catalog and the fold reducer`.
+- [x] **Tests (first):** `TestEncodeDecode_RoundTrip`, `TestDecode_UnknownTypeKept`, golden event lines; `TestApply_Transitions` (table of legal and illegal), `TestApply_Pure` (same input twice, equal output; input not mutated), `FuzzReplay` (never panics).
+- [x] **Commit** `feat(core): typed event catalog and the fold reducer`.
 
 ### Task C-3: scheduler
 
-- [ ] **Files:** create `internal/engine/sched/sched.go`, tests.
-- [ ] **Interfaces produced:**
+- [x] **Files:** create `internal/engine/sched/sched.go`, tests.
+- [x] **Interfaces produced:**
   ```go
   type Pool struct{ Name string; Size int }  // Size is set by the first request that names the pool
   type Request struct{ Order int; Pools []Pool }  // Order: topological index, lower first
@@ -410,22 +421,23 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
   func (s *Scheduler) AssertDrained() error      // every grant released, nobody waiting
   ```
   A request is granted only when every pool it names has a free slot, all taken at once. Waiters are served in `(Order, arrival)` order; a waiter that cannot be served does not block a later one that can. `release` is idempotent. A cancelled `ctx` returns its error and holds nothing.
-- [ ] **Tests (first):** `TestAcquire_AllOrNothing`, `TestAcquire_OrderedWaiters`, `TestAcquire_CancelWhileWaiting`, `TestRelease_Idempotent`, `TestAssertDrained`, a race test with 200 goroutines over three pools asserting no pool ever exceeds its size.
-- [ ] **Commit** `feat(sched): slot pools with atomic multi-pool grants`.
+- [x] **Tests (first):** `TestAcquire_AllOrNothing`, `TestAcquire_OrderedWaiters`, `TestAcquire_CancelWhileWaiting`, `TestRelease_Idempotent`, `TestAssertDrained`, a race test with 200 goroutines over three pools asserting no pool ever exceeds its size.
+- [x] **Commit** `feat(sched): slot pools with atomic multi-pool grants`.
 
 ### Task C-4: run actor and workers
 
-- [ ] **Files:** rewrite `internal/engine/engine.go` into `engine.go` (API, options), `actor.go` (the loop, readiness, failure policy), `worker.go` (one node-run), `items.go` (meta, lineage, storing); tests.
-- [ ] **The loop.** State: per node `pending | running | done | failed | skipped`, the finished nodes' items, the live node-runs. On start and after every worker report: for each pending node whose `After` and `In` nodes are all terminal, in topological order, decide (engine.md §4): closed inputs → skipped (slice B's rule); upstream failed with `on_error: fail` → not started; `when` false → `skipped(when_false)`; else expand (batch: one node-run; each: one per input item, zero items → done with no node-runs) and start workers. The run ends when nothing is live and nothing can start.
-- [ ] **Workers.** Acquire slots (C3), evaluate `with` against the snapshot the actor gave them (`item` is the node-run's own item in `each`), drive the session, report `{nr, outcome}`. A panic in a worker is recovered and reported as `M0001`.
-- [ ] **Failure policy** (§15.8) as review focus 5. The run's error is the first failure with `on_error: fail`, in event order. Cancel (`ctx`) wins over everything: live node-runs end `cancelled`, the run ends `cancelled`.
-- [ ] **`each` results.** A node is done when all its node-runs are terminal. Items per port are concatenated in input order; item ids are `<node>[<i>]@1/<port>/<n>`; parents are that node-run's one input. With `on_error: continue` or `route` a failed node-run does not fail the node.
-- [ ] **Progress lines** stay one per node, written by the actor when the node finishes: `✓ triage ×3 3 items 4.2s` for `each`.
-- [ ] **Tests (first):** the review-focus tests; `TestParallel_IndependentNodesOverlap` (two nodes, each waits for the other to have started); `TestWhen_FalseSkips`, `TestWhen_NotBoolFails`; `TestEach_ZeroItems`; `TestEach_ItemVar`; every slice A and B engine test and testscript still passes unchanged (except node-run ids for `each`).
-- [ ] **Commit** `feat(engine): run actor, parallel node-runs, each, when, on_error`.
+- [x] **Files:** rewrite `internal/engine/engine.go` into `engine.go` (API, options), `actor.go` (the loop, readiness, failure policy), `worker.go` (one node-run), `items.go` (meta, lineage, storing); tests.
+- [x] **The loop.** State: per node `pending | running | done | failed | skipped`, the finished nodes' items, the live node-runs. On start and after every worker report: for each pending node whose `After` and `In` nodes are all terminal, in topological order, decide (engine.md §4): closed inputs → skipped (slice B's rule); upstream failed with `on_error: fail` → not started; `when` false → `skipped(when_false)`; else expand (batch: one node-run; each: one per input item, zero items → done with no node-runs) and start workers. The run ends when nothing is live and nothing can start.
+- [x] **Workers.** Acquire slots (C3), evaluate `with` against the snapshot the actor gave them (`item` is the node-run's own item in `each`), drive the session, report `{nr, outcome}`. A panic in a worker is recovered and reported as `M0001`.
+- [x] **Failure policy** (§15.8) as review focus 5. The run's error is the first failure with `on_error: fail`, in event order. Cancel (`ctx`) wins over everything: live node-runs end `cancelled`, the run ends `cancelled`.
+- [x] **`each` results.** A node is done when all its node-runs are terminal. Items per port are concatenated in input order; item ids are `<node>[<i>]@1/<port>/<n>`; parents are that node-run's one input. With `on_error: continue` or `route` a failed node-run does not fail the node.
+- [x] **Progress lines** stay one per node, written by the actor when the node finishes: `✓ triage ×3 3 items 4.2s` for `each`.
+- [x] **Tests (first):** the review-focus tests; `TestParallel_IndependentNodesOverlap` (two nodes, each waits for the other to have started); `TestWhen_FalseSkips`, `TestWhen_NotBoolFails`; `TestEach_ZeroItems`; `TestEach_ItemVar`; every slice A and B engine test and testscript still passes unchanged (except node-run ids for `each`).
+- [x] **Commit** `feat(engine): run actor, parallel node-runs, each, when, on_error`.
 
 ### Task C-5: examples, docs
 
-- [ ] `examples/each-fanout.mill.yaml` (a list, `mode: each` over it with `concurrency`, a `when` gate) in `examples.txtar`; fix `nightly-vuln-sweep-lite` with `when: ${{ size(nodes.scan.items) > 0 }}` on the agent step and a fallback report line (the M0 finding: one paid call to write "No findings.").
-- [ ] `CHANGELOG.md`, `docs/agents/HANDOFF.md`, `engine.md` (C1, C2 as built), this file's checkboxes.
-- [ ] **Commit** `docs: M1 slice C state`.
+- [x] `examples/each-fanout.mill.yaml` (a list, `mode: each` over it with `concurrency`, a `when` gate) in `examples.txtar`; fix `nightly-vuln-sweep-lite` with `when: ${{ size(nodes.scan.items) > 0 }}` on the agent step and a fallback report line (the M0 finding: one paid call to write "No findings.").
+- [x] `CHANGELOG.md`, `docs/agents/HANDOFF.md`, `engine.md` (C1, C2 as built), this file's checkboxes.
+- [x] **Commit** `docs: M1 slice C state`.
+- [ ] Push, PR, independent code review (needs the user's go-ahead to push).

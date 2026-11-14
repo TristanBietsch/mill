@@ -79,6 +79,8 @@ The first line is always `RunCreated` and carries `"log_v":1` (event-log format 
 
 ### 3.1 Catalog with examples
 
+**As built (M1 slice C):** `internal/core/event` has `RunCreated`, `NodeExpanded{node, count}` (new: how many node-runs a node became, 0 for an `each` over nothing), `NodeRunCreated`, `NodeRunStarted`, `NodeRunFinished`, `NodeRunSkipped{node, part, reason}` and `RunFinished`. Two simplifications against the examples below: there is no `NodeRunStateChanged` (created means queued, started means working) and no `RunStateChanged` (a run is working from `RunCreated` to `RunFinished`). `NodeRunStarted` carries no pid yet. The other types arrive with their features; a reader keeps a type it does not know as raw and the reducer skips it.
+
 All values synthetic.
 
 ```jsonl

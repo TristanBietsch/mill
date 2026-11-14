@@ -24,9 +24,11 @@ nodes:
       dir: ${{ inputs.repo }}
       run: go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 -format json ./... | jq -c 'select(.finding)'
 
+  # The agent is only called when there is something to triage.
   triage:
     uses: agent
     in: scan
+    when: ${{ size(items) > 0 }}
     with:
       agent: ${{ inputs.agent }}
       prompt: >-
@@ -35,10 +37,17 @@ nodes:
         If the list is empty, reply 'No findings.'
         Findings (JSON): ${{ json(items) }}
 
+  no-findings:
+    uses: sh
+    io: text
+    when: ${{ size(nodes.scan.items) == 0 }}
+    with:
+      run: echo 'No findings.'
+
   write:
     uses: sh
     io: text
-    in: triage
+    in: [triage, no-findings]
     with:
       run: n=${{ json(inputs.notes) }}; case "$n" in "~/"*) n="$HOME/${n#\~/}";; esac; mkdir -p "$n" && f="$n/vuln-$(date +%F).md" && cat > "$f" && echo "$f"
 
