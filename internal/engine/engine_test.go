@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -17,23 +19,73 @@ import (
 	"github.com/TristanBietsch/mill/internal/engine"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/parthost"
 	"github.com/TristanBietsch/mill/internal/partproto"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/sh"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/stdout"
 	"github.com/TristanBietsch/mill/internal/pipeline"
 )
 
-// reg is a test PartSource and pipeline.PartSet.
+// reg is a test PartSource and pipeline.PartSet. Parts are guarded, as the
+// real registry guards them.
 type reg map[string]partproto.Part
 
-func (r reg) Lookup(id string) (partproto.Part, bool) { p, ok := r[id]; return p, ok }
-func (r reg) Known(id string) bool                    { _, ok := r[id]; return ok }
+func (r reg) Lookup(id string) (partproto.Part, bool) {
+	p, ok := r[id]
+	if !ok {
+		return nil, false
+	}
+	return parthost.Guard(p), true
+}
+
+func (r reg) Manifest(id string) (partproto.Manifest, bool) {
+	p, ok := r[id]
+	if !ok {
+		return partproto.Manifest{}, false
+	}
+	return p.Describe(), true
+}
+
+func (r reg) IDs() []string {
+	ids := make([]string, 0, len(r))
+	for id := range r {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+// fakeCall and fakeResult are what a fakePart sees and returns.
+type fakeCall struct {
+	With           map[string]any
+	Input          []json.RawMessage
+	Env            []string
+	Stdout, Stderr io.Writer
+}
+
+type fakeResult struct {
+	Items []json.RawMessage
+}
 
 // fakePart is a Part defined by a function.
-type fakePart func(ctx context.Context, c partproto.Call) (partproto.Result, error)
+type fakePart func(ctx context.Context, c fakeCall) (fakeResult, error)
 
-func (f fakePart) Run(ctx context.Context, c partproto.Call) (partproto.Result, error) {
-	return f(ctx, c)
+func (f fakePart) Describe() partproto.Manifest { return partproto.Manifest{ID: "fake"} }
+
+func (f fakePart) Open(ctx context.Context, req partproto.OpenRequest, out partproto.Emitter) (partproto.Session, error) {
+	return partproto.Batch(f.Describe(), func(ctx context.Context, c *partproto.NodeCtx, in []core.Item) error {
+		fc := fakeCall{With: c.Req.With, Env: c.Req.Env, Stdout: c.Req.Stdout, Stderr: c.Req.Stderr}
+		for _, it := range in {
+			fc.Input = append(fc.Input, it.Data)
+		}
+		res, err := f(ctx, fc)
+		for _, it := range res.Items {
+			if eerr := c.Emit(it); eerr != nil {
+				return eerr
+			}
+		}
+		return err
+	}).Open(ctx, req, out)
 }
 
 func realParts(clk clock.Clock) reg {
@@ -177,7 +229,7 @@ outputs:
 		t.Fatalf("NodeRunStarted = %+v", evs[1])
 	}
 	nf := dataOf(t, evs[2])
-	if nf["state"] != "done" || nf["items_out"] != float64(1) || nf["exit_code"] != float64(0) {
+	if nf["state"] != "done" || itemsOut(nf, "out") != 1 || nf["exit_code"] != float64(0) {
 		t.Fatalf("NodeRunFinished = %v", nf)
 	}
 	if _, ok := nf["duration_ms"]; !ok {
@@ -285,7 +337,7 @@ nodes:
 		}
 	}
 	nf := lastEvent(t, evs, "NodeRunFinished")
-	if nf["state"] != "failed" || nf["exit_code"] != float64(1) || nf["items_out"] != float64(0) {
+	if nf["state"] != "failed" || nf["exit_code"] != float64(1) || len(nf["items_out"].(map[string]any)) != 0 {
 		t.Fatalf("NodeRunFinished = %v", nf)
 	}
 	rf := lastEvent(t, evs, "RunFinished")
@@ -391,9 +443,9 @@ nodes:
 
 func TestRunCancelIgnoresErrorText(t *testing.T) {
 	clk := clock.Real{}
-	parts := reg{"p": fakePart(func(ctx context.Context, _ partproto.Call) (partproto.Result, error) {
+	parts := reg{"p": fakePart(func(ctx context.Context, _ fakeCall) (fakeResult, error) {
 		<-ctx.Done()
-		return partproto.Result{}, errors.New("something unrelated")
+		return fakeResult{}, errors.New("something unrelated")
 	})}
 	g := compile(t, parts, "mill: 1\nname: c\nnodes:\n  a: {uses: p}\n")
 	ctx, cancel := context.WithCancel(context.Background())
@@ -440,12 +492,12 @@ func TestRunWithTreeAndNumbers(t *testing.T) {
 	clk := clock.Real{}
 	var got map[string]any
 	parts := reg{
-		"emit": fakePart(func(_ context.Context, _ partproto.Call) (partproto.Result, error) {
-			return partproto.Result{Items: []json.RawMessage{json.RawMessage(`{"i":3,"f":1.5}`)}}, nil
+		"emit": fakePart(func(_ context.Context, _ fakeCall) (fakeResult, error) {
+			return fakeResult{Items: []json.RawMessage{json.RawMessage(`{"i":3,"f":1.5}`)}}, nil
 		}),
-		"see": fakePart(func(_ context.Context, c partproto.Call) (partproto.Result, error) {
+		"see": fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) {
 			got = c.With
-			return partproto.Result{}, nil
+			return fakeResult{}, nil
 		}),
 	}
 	g := compile(t, parts, `mill: 1
@@ -513,8 +565,8 @@ func TestRunUnknownPart(t *testing.T) {
 func TestRunStdoutNodeAndPlainError(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	parts["boom"] = fakePart(func(_ context.Context, c partproto.Call) (partproto.Result, error) {
-		return partproto.Result{}, errors.New("plain go error")
+	parts["boom"] = fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) {
+		return fakeResult{}, errors.New("plain go error")
 	})
 	g := compile(t, parts, `mill: 1
 name: so
@@ -536,7 +588,7 @@ nodes:
 
 	g2 := compile(t, parts, "mill: 1\nname: b\nnodes:\n  a: {uses: boom}\n")
 	res = engine.Run(context.Background(), g2, opts(t, parts, clk))
-	if errCode(t, res.Err) != "M5201" || !strings.Contains(res.Err.Error(), "plain go error") {
+	if errCode(t, res.Err) != "M5201" || !strings.Contains(errs.Human(res.Err), "caused by: plain go error") {
 		t.Fatalf("err = %v", res.Err)
 	}
 }
@@ -545,11 +597,11 @@ func TestRunStepEnvAndLogs(t *testing.T) {
 	clk := clock.Real{}
 	t.Setenv("SECRET_X", "leak")
 	var env []string
-	parts := reg{"p": fakePart(func(_ context.Context, c partproto.Call) (partproto.Result, error) {
+	parts := reg{"p": fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) {
 		env = c.Env
 		_, _ = c.Stdout.Write([]byte("out-line\n"))
 		_, _ = c.Stderr.Write([]byte("err-line\n"))
-		return partproto.Result{}, nil
+		return fakeResult{}, nil
 	})}
 	g := compile(t, parts, "mill: 1\nname: e\nnodes:\n  a: {uses: p}\n")
 	res := engine.Run(context.Background(), g, opts(t, parts, clk))
@@ -567,4 +619,183 @@ func TestRunStepEnvAndLogs(t *testing.T) {
 			t.Fatalf("%s = %q err=%v", name, b, err)
 		}
 	}
+}
+
+// itemsOut reads one port's count from a NodeRunFinished event's items_out.
+func itemsOut(ev map[string]any, port string) float64 {
+	m, _ := ev["items_out"].(map[string]any)
+	n, _ := m[port].(float64)
+	return n
+}
+
+// evenPart routes each item to "even" or "odd" by with.n evaluated per item.
+func evenPart(calls *int) partproto.Part {
+	return partproto.Each(partproto.Manifest{ID: "even", Out: []string{"even", "odd"}, PerItem: []string{"n"}},
+		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
+			*calls++
+			v, err := c.Req.Host.Expr.Eval("n", it)
+			if err != nil {
+				return err
+			}
+			port := "odd"
+			if n, _ := v.(int64); n%2 == 0 {
+				port = "even"
+			}
+			return c.EmitItem(port, it)
+		})
+}
+
+func emitPart(data ...string) partproto.Part {
+	return fakePart(func(context.Context, fakeCall) (fakeResult, error) {
+		var res fakeResult
+		for _, d := range data {
+			res.Items = append(res.Items, json.RawMessage(d))
+		}
+		return res, nil
+	})
+}
+
+const portsPipeline = `mill: 1
+name: ports
+nodes:
+  src: {uses: emit}
+  split:
+    uses: even
+    in: src
+    with: {n: "${{ item.n }}"}
+  evens: {uses: see, in: split.even}
+  odds: {uses: see, in: split.odd}
+  all: {uses: see, with: {count: "${{ size(nodes.split.items) }}"}}
+outputs:
+  first: ${{ nodes.split.item.n }}
+`
+
+func TestEngine_PortsAndPerItemFields(t *testing.T) {
+	clk := clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
+	calls := 0
+	seen := map[string][]string{}
+	var counts []any
+	parts := reg{
+		"emit": emitPart(`{"n":1}`, `{"n":2}`, `{"n":3}`),
+		"even": evenPart(&calls),
+		"see": fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) {
+			key := ""
+			for _, it := range c.Input {
+				key += string(it)
+			}
+			seen[key] = nil
+			if n, ok := c.With["count"]; ok {
+				counts = append(counts, n)
+			}
+			return fakeResult{}, nil
+		}),
+	}
+	g := compile(t, parts, portsPipeline)
+	var prog bytes.Buffer
+	o := opts(t, parts, clk)
+	o.Progress = &prog
+	res := engine.Run(context.Background(), g, o)
+	if res.Err != nil {
+		t.Fatal(errs.Human(res.Err))
+	}
+	if calls != 3 {
+		t.Errorf("per-item function ran %d times, want 3", calls)
+	}
+	// in: split.even gets only that port; an inferred input from a part
+	// with no "out" gets every item, in emit order.
+	for _, want := range []string{`{"n":2}`, `{"n":1}{"n":3}`, `{"n":1}{"n":2}{"n":3}`} {
+		if _, ok := seen[want]; !ok {
+			t.Errorf("no node saw input %s; saw %v", want, seen)
+		}
+	}
+	// nodes.x.items is every port's items; nodes.x.item the first emitted.
+	if len(counts) != 1 || counts[0] != int64(3) {
+		t.Errorf("size(nodes.split.items) = %v, want 3", counts)
+	}
+	if res.Outputs["first"] != int64(1) {
+		t.Errorf("outputs.first = %v", res.Outputs["first"])
+	}
+	if !strings.Contains(prog.String(), "  ✓ split even 1 · odd 2 ") {
+		t.Errorf("progress:\n%s", prog.String())
+	}
+
+	// Items are stored per port, with lineage back to the inputs.
+	b, err := os.ReadFile(filepath.Join(res.Dir, "items", "split@1", "odd.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
+	if len(lines) != 2 {
+		t.Fatalf("odd.jsonl has %d lines:\n%s", len(lines), b)
+	}
+	var it core.Item
+	if err := json.Unmarshal([]byte(lines[1]), &it); err != nil {
+		t.Fatal(err)
+	}
+	if it.Meta.ID != "split@1/odd/1" || it.Meta.Port != "odd" || it.Meta.Index != 1 || len(it.Meta.Parents) != 3 || it.Meta.Parents[0] != "src@1/out/0" {
+		t.Errorf("meta = %+v", it.Meta)
+	}
+	if _, err := os.Stat(filepath.Join(res.Dir, "items", "split@1", "even.jsonl")); err != nil {
+		t.Errorf("even.jsonl: %v", err)
+	}
+}
+
+// A per-item field is not evaluated when the node opens: with no items, an
+// expression over `item` never runs and cannot fail.
+func TestEngine_PerItemFieldSkippedAtOpen(t *testing.T) {
+	calls := 0
+	parts := reg{"emit": emitPart(), "even": evenPart(&calls), "see": emitPart()}
+	g := compile(t, parts, portsPipeline)
+	res := engine.Run(context.Background(), g, opts(t, parts, clock.Real{}))
+	// outputs.first reads nodes.split.item of zero items: that fails, the node does not.
+	nf := lastNodeFinished(t, res.Dir, "split@1")
+	if calls != 0 || nf["state"] != "done" {
+		t.Fatalf("calls %d, split finished %v (run err: %v)", calls, nf, res.Err)
+	}
+}
+
+func TestEngine_WorkspaceCarriedFromParents(t *testing.T) {
+	ws := &core.WorkspaceRef{ID: "w1", Kind: "git", Path: "/tmp/w1"}
+	parts := reg{
+		"mk": partproto.Batch(partproto.Manifest{ID: "mk"}, func(_ context.Context, c *partproto.NodeCtx, _ []core.Item) error {
+			return c.Out.Item("out", core.Item{Data: json.RawMessage(`1`), WS: ws})
+		}),
+		"plain": emitPart(`2`),
+	}
+	g := compile(t, parts, "mill: 1\nname: w\nnodes:\n  a: {uses: mk}\n  b: {uses: plain, in: a}\n")
+	res := engine.Run(context.Background(), g, opts(t, parts, clock.Real{}))
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	b, err := os.ReadFile(filepath.Join(res.Dir, "items", "b@1", "out.jsonl"))
+	if err != nil || !strings.Contains(string(b), `"ws":{"id":"w1"`) {
+		t.Errorf("b's item did not inherit the workspace: %s (%v)", b, err)
+	}
+}
+
+// lastNodeFinished returns the NodeRunFinished event data for nr.
+func lastNodeFinished(t *testing.T, dir, nr string) map[string]any {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "events.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out map[string]any
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		var ev struct {
+			Type string         `json:"type"`
+			NR   string         `json:"nr"`
+			Data map[string]any `json:"data"`
+		}
+		if err := json.Unmarshal([]byte(line), &ev); err != nil {
+			t.Fatal(err)
+		}
+		if ev.Type == "NodeRunFinished" && ev.NR == nr {
+			out = ev.Data
+		}
+	}
+	if out == nil {
+		t.Fatalf("no NodeRunFinished for %s", nr)
+	}
+	return out
 }

@@ -229,8 +229,16 @@ func (s *Spec) parseNodes(n *yaml.Node) error {
 	return nil
 }
 
+// nodeID matches a node id. A dot is refused because `in: node.port` and
+// expressions split on it.
+var nodeID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+
 func (s *Spec) parseNode(p pair) (NodeSpec, error) {
 	ns := NodeSpec{ID: p.key.Value, Pos: nodePos(p.key), WithPos: map[string]Pos{}}
+	if !nodeID.MatchString(ns.ID) {
+		return ns, s.errAt(codeName, "node id "+strconv.Quote(ns.ID)+" may only have letters, digits, - and _",
+			ns.Pos.Line, ns.Pos.Col, "rename the node, for example "+strconv.Quote(suggestID(ns.ID)))
+	}
 	v := resolve(p.val)
 	var fields []pair
 	if !isNull(v) {
@@ -449,4 +457,21 @@ func (s *Spec) yamlErr(err error) error {
 		line, _ = strconv.Atoi(m[1])
 	}
 	return s.errAt(codeYAML, strings.TrimPrefix(err.Error(), "yaml: "), line, 0, "")
+}
+
+// suggestID turns s into a legal node id by replacing every other character
+// with a dash.
+func suggestID(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		ok := c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'
+		if !ok {
+			b[i] = '-'
+		}
+	}
+	id := strings.Trim(string(b), "-_")
+	if id == "" {
+		return "node"
+	}
+	return id
 }

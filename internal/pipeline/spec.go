@@ -8,6 +8,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/partproto"
 )
 
 // Pos is a 1-based line and column in the pipeline file.
@@ -70,16 +71,35 @@ type Graph struct {
 }
 
 // Node is a compiled node. With is a tree whose string leaves are
-// *expr.Template. In is the data input (upstream node ids), After every
-// upstream node this one waits for, both in file order. Source marks a node
-// with no references and no `in`.
+// *expr.Template. PerItem holds the `with` fields the part evaluates once
+// per item (its manifest's PerItem), compiled the same way and kept out of
+// With; PerItemSrc is their text as written. In is the data input, After
+// every upstream node this one waits for, both in file order. Ports are the
+// part's output ports. Source marks a node with no references and no `in`.
 type Node struct {
 	ID, Uses, IO string
 	With         any
-	In           []string
+	PerItem      map[string]any
+	PerItemSrc   map[string]string
+	In           []InRef
 	After        []string
+	Ports        []string
 	Source       bool
 	Pos          Pos
+}
+
+// InRef is one data input: an upstream node and one of its output ports.
+// An empty Port is the default: the node's "out" port, or every port of a
+// part that has no "out" when the input was inferred.
+type InRef struct {
+	Node, Port string
+}
+
+func (r InRef) String() string {
+	if r.Port == "" {
+		return r.Node
+	}
+	return r.Node + "." + r.Port
 }
 
 // Output is a compiled pipeline output.
@@ -88,8 +108,12 @@ type Output struct {
 	Expr *expr.Template
 }
 
-// PartSet reports which part ids exist. parthost.Registry implements it.
-type PartSet interface{ Known(id string) bool }
+// PartSet is what the compiler knows about parts. parthost.Registry
+// implements it.
+type PartSet interface {
+	Manifest(id string) (partproto.Manifest, bool)
+	IDs() []string
+}
 
 // errAt builds a positioned error in this spec's file, attaching the source
 // line when the spec was produced by Parse.

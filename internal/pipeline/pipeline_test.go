@@ -7,19 +7,43 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/partproto"
 	"github.com/TristanBietsch/mill/internal/pipeline"
 )
 
-type fakeParts map[string]bool
+type fakeParts map[string]partproto.Manifest
 
-func (f fakeParts) Known(id string) bool { return f[id] }
+func (f fakeParts) Manifest(id string) (partproto.Manifest, bool) { m, ok := f[id]; return m, ok }
 
-var parts = fakeParts{"sh": true, "agent": true, "stdout": true}
+func (f fakeParts) IDs() []string {
+	ids := make([]string, 0, len(f))
+	for id := range f {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	return ids
+}
+
+var parts = fakeParts{
+	"sh": {ID: "sh"}, "agent": {ID: "agent"}, "stdout": {ID: "stdout"},
+	"if":  {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
+	"map": {ID: "map", PerItem: []string{"expr"}},
+}
+
+// ins renders a node's inputs as "a b.true".
+func ins(n *pipeline.Node) string {
+	s := make([]string, len(n.In))
+	for i, r := range n.In {
+		s[i] = r.String()
+	}
+	return strings.Join(s, " ")
+}
 
 func parse(t *testing.T, src string) *pipeline.Spec {
 	t.Helper()
@@ -171,7 +195,7 @@ nodes:
       run: "echo ${{ nodes.review.item }} ${{ nodes.plan.item }}"
 `)
 	pr := node(g, "pr")
-	if !reflect.DeepEqual(pr.In, []string{"review"}) {
+	if ins(pr) != "review" {
 		t.Errorf("pr.In = %v", pr.In)
 	}
 	if !reflect.DeepEqual(pr.After, []string{"plan", "review"}) {
@@ -180,7 +204,7 @@ nodes:
 	if pr.Source || node(g, "review").Source || !node(g, "plan").Source {
 		t.Error("only plan is a source")
 	}
-	if !reflect.DeepEqual(node(g, "review").In, []string{"plan"}) {
+	if ins(node(g, "review")) != "plan" {
 		t.Errorf("review.In = %v", node(g, "review").In)
 	}
 }
@@ -199,13 +223,13 @@ nodes:
     uses: sh
     in: a
 `)
-	if got := node(g, "c").In; !reflect.DeepEqual(got, []string{"a", "b"}) {
+	if got := ins(node(g, "c")); got != "a b" {
 		t.Errorf("c.In = %v", got)
 	}
 	if got := node(g, "c").After; !reflect.DeepEqual(got, []string{"a", "b"}) {
 		t.Errorf("c.After = %v", got)
 	}
-	if got := node(g, "d").In; !reflect.DeepEqual(got, []string{"a"}) {
+	if got := ins(node(g, "d")); got != "a" {
 		t.Errorf("d.In (scalar form) = %v", got)
 	}
 	if node(g, "c").Source || node(g, "d").Source {
@@ -300,7 +324,7 @@ nodes:
 
 func TestUnknownPart(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n")
-	if e.Code != "M3010" || e.Message != `unknown part "http" (M0 has sh, agent, stdout)` {
+	if e.Code != "M3010" || e.Message != `unknown part "http"` || !strings.Contains(strings.Join(e.Help, " "), "parts: agent, if, map, sh, stdout") {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
 	if e.Where.Line != 5 || e.Where.Col != 11 {
@@ -580,5 +604,99 @@ func TestBareNodesRefMapped(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n      x: ${{ nodes }}\n")
 	if e.Code != "M3101" || e.Where.Line != 7 || e.Where.File != "t.mill.yaml" {
 		t.Errorf("got %s %s:%d", e.Code, e.Where.File, e.Where.Line)
+	}
+}
+
+func TestCompile_PortRefs(t *testing.T) {
+	const src = `mill: 1
+name: t
+nodes:
+  a: {uses: sh}
+  test:
+    uses: if
+    in: a
+    with: {cond: "${{ item.ok }}"}
+  yes: {uses: sh, in: test.true}
+  both: {uses: sh, in: [test.false, a]}
+`
+	g := mustCompile(t, src)
+	if ins(node(g, "yes")) != "test.true" || ins(node(g, "both")) != "test.false a" {
+		t.Errorf("yes.In = %q, both.In = %q", ins(node(g, "yes")), ins(node(g, "both")))
+	}
+	if got := node(g, "test").Ports; !reflect.DeepEqual(got, []string{"true", "false"}) {
+		t.Errorf("test.Ports = %v", got)
+	}
+	if got := node(g, "a").Ports; !reflect.DeepEqual(got, []string{"out"}) {
+		t.Errorf("a.Ports = %v, want the default", got)
+	}
+
+	// An unknown port, and a bare reference to a part with no "out".
+	e := compileErr(t, strings.Replace(src, "in: test.true", "in: test.maybe", 1))
+	if e.Code != "M3011" || e.Where.Line != 9 || !strings.Contains(e.Message, `no port "maybe"`) ||
+		strings.Join(e.Help, "") != "in: test.true  ·  in: test.false" {
+		t.Errorf("unknown port: %s line %d %q help %q", e.Code, e.Where.Line, e.Message, e.Help)
+	}
+	e = compileErr(t, strings.Replace(src, "in: test.true", "in: test", 1))
+	if e.Code != "M3011" || !strings.Contains(e.Message, `no "out" port`) {
+		t.Errorf("bare ref: %s %q", e.Code, e.Message)
+	}
+	// A port on a part that only has "out".
+	e = compileErr(t, strings.Replace(src, "in: test.true", "in: a.true", 1))
+	if e.Code != "M3011" || strings.Join(e.Help, "") != "in: a.out" {
+		t.Errorf("port on a plain part: %s help %q", e.Code, e.Help)
+	}
+	// "out" may be named.
+	if g := mustCompile(t, strings.Replace(src, "in: test.true", "in: a.out", 1)); ins(node(g, "yes")) != "a.out" {
+		t.Errorf("explicit out: %q", ins(node(g, "yes")))
+	}
+}
+
+func TestCompile_PerItemFieldsAreSplitOff(t *testing.T) {
+	g := mustCompile(t, `mill: 1
+name: t
+nodes:
+  a: {uses: sh}
+  b: {uses: sh}
+  m:
+    uses: map
+    in: a
+    with:
+      expr: {n: "${{ item.n * 2 }}", from: "${{ nodes.b.item }}"}
+      note: "${{ size(items) }}"
+`)
+	m := node(g, "m")
+	with, _ := m.With.(map[string]any)
+	if _, inWith := with["expr"]; inWith || with["note"] == nil {
+		t.Errorf("With = %v: expr must be split off, note kept", with)
+	}
+	if _, ok := m.PerItem["expr"].(map[string]any); !ok {
+		t.Errorf("PerItem = %v, want the compiled expr tree", m.PerItem)
+	}
+	if m.PerItemSrc["expr"] != `{"from":"${{ nodes.b.item }}","n":"${{ item.n * 2 }}"}` {
+		t.Errorf("PerItemSrc = %q", m.PerItemSrc["expr"])
+	}
+	// A reference inside a per-item field still orders the nodes.
+	if !reflect.DeepEqual(m.After, []string{"a", "b"}) {
+		t.Errorf("After = %v, want a and b", m.After)
+	}
+	// And is still checked.
+	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh}\n  m:\n    uses: map\n    in: a\n    with:\n      expr: ${{ nodes.nope.item }}\n")
+	if e.Code != "M3012" || e.Where.Line != 9 {
+		t.Errorf("unknown node in a per-item field: %s line %d", e.Code, e.Where.Line)
+	}
+}
+
+func TestParse_NodeIDRule(t *testing.T) {
+	for _, id := range []string{"a.b", "a b", "-a", "a/b", "é"} {
+		_, err := pipeline.Parse("t.mill.yaml", []byte("mill: 1\nname: t\nnodes:\n  \""+id+"\": {uses: sh}\n"))
+		e, ok := errs.As(err)
+		if !ok || e.Code != "M1210" || e.Where.Line != 4 {
+			t.Errorf("%q: err = %v, want M1210 at line 4", id, err)
+		}
+	}
+	for _, id := range []string{"a", "A1", "hand-back", "give_up", "9lives"} {
+		if _, err := pipeline.Parse("t.mill.yaml", []byte("mill: 1\nname: t\nnodes:\n  "+id+": {uses: sh}\n")); err != nil {
+			t.Errorf("%q: %v", id, err)
+		}
 	}
 }

@@ -15,6 +15,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/agents"
 	"github.com/TristanBietsch/mill/internal/clock"
+	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/partproto"
 	"github.com/TristanBietsch/mill/internal/proc"
@@ -34,26 +35,29 @@ type part struct{ clk clock.Clock }
 //
 // Output is one item: the agent's final text as a JSON string, or the JSON
 // value itself when the text is an object or array.
-func New(clk clock.Clock) partproto.Part { return &part{clk: clk} }
+func New(clk clock.Clock) partproto.Part {
+	p := &part{clk: clk}
+	return partproto.Batch(partproto.Manifest{ID: "agent", Flags: partproto.Flags{Agent: true}}, p.run)
+}
 
-func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, error) {
+func (p *part) run(ctx context.Context, c *partproto.NodeCtx, _ []core.Item) error {
 	fail := func(msg, help string) error {
-		return errs.New("M5201", "node %q: %s", c.Node, msg).InNode(c.Node).WithHelp(help)
+		return errs.New("M5201", "node %q: %s", c.Req.Context.Node, msg).InNode(c.Req.Context.Node).WithHelp(help)
 	}
 
-	spec, ok := c.With["agent"].(string)
+	spec, ok := c.Req.With["agent"].(string)
 	if !ok || strings.TrimSpace(spec) == "" {
-		return partproto.Result{}, fail(`"agent" is required and must be a non-empty string`, "")
+		return fail(`"agent" is required and must be a non-empty string`, "")
 	}
-	prompt, ok := c.With["prompt"].(string)
+	prompt, ok := c.Req.With["prompt"].(string)
 	if !ok || strings.TrimSpace(prompt) == "" {
-		return partproto.Result{}, fail(`"prompt" is required and must be a non-empty string`, "")
+		return fail(`"prompt" is required and must be a non-empty string`, "")
 	}
 	id, model, _ := strings.Cut(spec, "/")
-	if m, set := c.With["model"]; set && m != nil {
+	if m, set := c.Req.With["model"]; set && m != nil {
 		ms, isStr := m.(string)
 		if !isStr {
-			return partproto.Result{}, fail(`"model" must be a string`, "")
+			return fail(`"model" must be a string`, "")
 		}
 		if ms != "" {
 			model = ms
@@ -61,33 +65,33 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 	}
 	entry, ok := agents.Get(id)
 	if !ok {
-		return partproto.Result{}, fail(fmt.Sprintf("unknown agent %q", id), "known agents: "+strings.Join(agents.IDs(), ", "))
+		return fail(fmt.Sprintf("unknown agent %q", id), "known agents: "+strings.Join(agents.IDs(), ", "))
 	}
 	argv, stdin, err := agents.Build(entry, model, prompt)
 	if err != nil {
-		return partproto.Result{}, fail(err.Error(), "")
+		return fail(err.Error(), "")
 	}
 
 	dir := ""
-	if d, set := c.With["dir"]; set && d != nil {
+	if d, set := c.Req.With["dir"]; set && d != nil {
 		ds, isStr := d.(string)
 		if !isStr {
-			return partproto.Result{}, fail(`"dir" must be a string`, "")
+			return fail(`"dir" must be a string`, "")
 		}
 		var ok bool
-		if dir, ok = proc.ExpandTilde(ds, c.Env); !ok {
-			return partproto.Result{}, fail(`cannot expand "~": HOME is not set in the step environment`, "pass HOME through the step environment allowlist")
+		if dir, ok = proc.ExpandTilde(ds, c.Req.Env); !ok {
+			return fail(`cannot expand "~": HOME is not set in the step environment`, "pass HOME through the step environment allowlist")
 		}
 		if dir != "" {
 			if st, err := os.Stat(dir); err != nil || !st.IsDir() {
-				return partproto.Result{}, fail(fmt.Sprintf("dir %q does not exist", dir), "create the directory or fix `dir:` in the node")
+				return fail(fmt.Sprintf("dir %q does not exist", dir), "create the directory or fix `dir:` in the node")
 			}
 		}
 	}
 
-	exe, found := lookPath(argv[0], c.Env)
+	exe, found := lookPath(argv[0], c.Req.Env)
 	if !found {
-		return partproto.Result{}, errs.New("M6101", "%s not found on PATH", argv[0]).InNode(c.Node).
+		return errs.New("M6101", "%s not found on PATH", argv[0]).InNode(c.Req.Context.Node).
 			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment")
 	}
 
@@ -95,35 +99,36 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 	cmd := proc.Command(exe, argv[1:]...)
 	cmd.Dir = dir
 	// A nil Env would inherit the process environment; Call.Env is exact.
-	cmd.Env = append([]string{}, c.Env...)
+	cmd.Env = append([]string{}, c.Req.Env...)
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Stdout = tee(&stdout, c.Stdout)
-	cmd.Stderr = tee(&stderr, c.Stderr)
+	cmd.Stdout = tee(&stdout, c.Req.Stdout)
+	cmd.Stderr = tee(&stderr, c.Req.Stderr)
 
 	waitErr := proc.Start(ctx, cmd, p.clk)
 	if ctx.Err() != nil {
-		return partproto.Result{}, ctx.Err()
+		return ctx.Err()
 	}
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if !errors.As(waitErr, &ee) {
-			return partproto.Result{}, errs.Wrap(waitErr, "M6300", "agent %q cannot start", id).InNode(c.Node)
+			return errs.Wrap(waitErr, "M6300", "agent %q cannot start", id).InNode(c.Req.Context.Node)
 		}
 		code := ee.ExitCode()
 		what := fmt.Sprintf("exit %d", code)
 		if code < 0 {
 			what = "killed by signal (" + ee.Error() + ")"
 		}
-		return partproto.Result{ExitCode: code}, errs.Wrap(
+		c.SetExitCode(code)
+		return errs.Wrap(
 			errors.New(lastLines(stderr.String(), stderrTail)), "M6300", "agent %q failed: %s", id, what).
-			InNode(c.Node).WithHelp("run the agent by hand to check it is installed and signed in")
+			InNode(c.Req.Context.Node).WithHelp("run the agent by hand to check it is installed and signed in")
 	}
 
 	text, _, err := agents.ParseOutput(entry, stdout.Bytes())
 	if err != nil {
-		return partproto.Result{}, err
+		return err
 	}
-	return partproto.Result{Items: []json.RawMessage{toItem(text)}}, nil
+	return c.Emit(toItem(text))
 }
 
 // toItem is the text as a JSON string, or the value itself when the text is a
