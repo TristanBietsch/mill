@@ -54,6 +54,9 @@ func samples() []*errs.Error {
 		errs.New("M3010", `unknown part "sj"`).At(file, 9, 11).Src("    uses: sj").Suggest("sh"),
 		errs.New("M5101", `node "scan" uses unknown part "sj"`).InNode("scan"),
 		errs.New("M5201", `node "scan" failed: exit status 2`).InNode("scan"),
+		errs.Wrap(errors.New(`item: {"risk":"high","files":12}`), "M5203",
+			`node "scope": assertion failed: ${{ item.risk != "high" }}`).InNode("scope").
+			WithHelp("to keep going, add `else: route` (items go to the else port) or `else: drop`"),
 		errs.New("M5202", "part sh ended without Done or Fail").InNode("scan"),
 
 		errs.New("M6101", "claude not found on PATH").InNode("triage").

@@ -55,6 +55,19 @@ Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) tha
 
 Create the log folder once: `mkdir -p ~/.local/state/mill`. Each run also keeps its full record under `~/.local/share/mill/runs/<run-id>/` (events, items, logs).
 
+## check-and-branch
+
+Runs a test command and takes one of two branches by its exit code. It shows the parts that need no shell and no agent: `check`, `map`, `exec`, and `in: node.port`.
+
+```sh
+mill run examples/check-and-branch.mill.yaml --input repo=~/code/app
+mill run examples/check-and-branch.mill.yaml --input repo=. --input 'test=make check'
+```
+
+`check` never fails the run because the command failed: it puts one item, `{passed, exit_code, output}`, on its `true` or `false` port. The node that reads the other port is skipped, and so is everything that only reads from it.
+
 ### Writing your own
+
+Parts in this version: `sh`, `exec`, `check`, `agent`, `map`, `filter`, `if`, `assert`, `fail`, `noop`, `stdout`. `mill explain M3011` explains ports.
 
 Every step that should receive another step's items needs `in: <step>` unless it references that step in an expression (`${{ nodes.scan.items }}`). A step that references no other step and has no `in:` is a *source*: only the first source in the file gets `--stdin` items, and the others start empty.

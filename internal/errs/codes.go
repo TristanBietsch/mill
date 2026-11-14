@@ -43,6 +43,7 @@ var codes = []Info{
 	{"M5101", ClassNotFound, "plugin or part not found"},
 	{"M5201", ClassUser, "part failed"},
 	{"M5202", ClassInternal, "part broke the parts contract"},
+	{"M5203", ClassUser, "assertion failed"},
 
 	{"M6101", ClassNotFound, "agent CLI not installed"},
 	{"M6300", ClassAgent, "agent failed"},

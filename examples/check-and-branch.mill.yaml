@@ -1,0 +1,42 @@
+mill: 1
+name: check-and-branch
+description: Run a repo's tests and write one line about the result. Shows check (an exit code becomes a branch), port inputs, map and exec.
+
+inputs:
+  repo:
+    type: string
+    default: .
+    description: Directory to run the test command in
+  test:
+    type: string
+    default: go test ./...
+    description: The test command
+
+nodes:
+  test:
+    uses: check
+    with:
+      dir: ${{ inputs.repo }}
+      sh: ${{ inputs.test }}
+
+  passed:
+    uses: map
+    in: test.true
+    with:
+      expr: tests pass in ${{ inputs.repo }}
+
+  failed:
+    uses: map
+    in: test.false
+    with:
+      expr: tests FAIL in ${{ inputs.repo }} (exit ${{ item.exit_code }})
+
+  say:
+    uses: exec
+    io: text
+    in: [passed, failed]
+    with:
+      argv: [cat]
+
+outputs:
+  result: ${{ nodes.say.item }}

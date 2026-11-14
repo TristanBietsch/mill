@@ -21,6 +21,8 @@ import (
 	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/parthost"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/agent"
+	"github.com/TristanBietsch/mill/internal/parts/builtin/cmd"
+	"github.com/TristanBietsch/mill/internal/parts/builtin/data"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/sh"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/stdout"
 	"github.com/TristanBietsch/mill/internal/pipeline"
@@ -72,6 +74,14 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	reg.Register("sh", sh.New(clk))
 	reg.Register("agent", agent.New(clk))
 	reg.Register("stdout", stdout.New())
+	reg.Register("exec", cmd.NewExec(clk))
+	reg.Register("check", cmd.NewCheck(clk))
+	reg.Register("map", data.NewMap())
+	reg.Register("filter", data.NewFilter())
+	reg.Register("if", data.NewIf())
+	reg.Register("assert", data.NewAssert())
+	reg.Register("fail", data.NewFail())
+	reg.Register("noop", data.NewNoop())
 
 	g, err := pipeline.Compile(spec, env, reg)
 	if err != nil {
