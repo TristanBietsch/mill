@@ -474,9 +474,36 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
 | D7 | Budget keys in D | `budget: {max_tokens, max_wall, max_nodes}`; `--budget-tokens` on `mill run` overrides `max_tokens` (accepts `500k`, `2m`) | All five keys | default |
 | D8 | Where usage comes from | `Emitter.Usage` (the contract has it); the `agent` part starts reporting the usage it already parses. The actor writes a `Usage` event per report and folds it | Parse in the engine | default |
 
+### Independent review (2026-11-13): changes to the tasks below
+
+A separate agent reviewed slice D while the two pure packages were being built. **Where a task below disagrees with this section, this section wins.**
+
+| Finding | Change |
+|---|---|
+| Layering: `pipeline` (L2) cannot import `engine/*` | The packages are `internal/core/retry` and `internal/core/budget` (L1, pure), built and committed (`73bd56f`). There is no `core/policy`. `core/budget` never creates an M-code; the engine maps a `budget.Hit` to one |
+| `run_budget.txtar` cannot work: the step environment drops `ECHO_AGENT_TOKENS`, and the `echo` agent is `stdout-text`, so its usage is always zero | The `echo` registry entry becomes `stdout-json`: the test binary prints `{"result":"echo: <prompt>","usage":{"input_tokens":<bytes of stdin>,"output_tokens":<bytes of result>}}`, with `ResultPath`, `UsageIn`, `UsageOut` set. The result text is unchanged |
+| No usage reaches the engine: the agent part drops it and `outcome` has no usage | The agent part calls `c.Out.Usage(u)`. `outcome` carries the collector's summed usage. On a node-run's report the actor appends `Usage` (when non-zero), then `NodeRunFinished`, then checks the budget. A token hit is final even when no work is left: a one-agent pipeline over budget ends `cancelled`, reason `budget`, exit 9 |
+| Retry state in `fold` was not specified | New `core.StateRetrying`. `RetryScheduled{attempt, of, retry_at, delay_ms, reason}` moves a queued node-run with attempt ≥ 2 to `retrying`. `NodeRunStarted` accepts `queued` or `retrying`. `NodeRunFinished` accepts `queued`, `retrying` or `working` (a cancel during backoff). `of` is `Max + 1` |
+| A waiter goroutine plus a "retry due" report is extra machinery | The new attempt's worker waits first: `select` on the clock and on the work context, then acquires slots. No slots are held while waiting; live counting and the single report are unchanged; a cancel during the wait reports `not started` |
+| "Each index's last attempt" conflicts with code that loops over every run | A retry replaces `ns.runs[i]` in place with the new attempt's `runState`. The retry is scheduled in `finished()` before the `ns.live == 0` check, and only when the run is not stopping. `Attempt` is carried on `runState` (no more hard-coded 1) |
+| A timeout would be recorded as `M0001` | The node-run's context is `context.WithCancelCause(a.work)`; the timeout timer calls `cancel(errNodeTimeout)`. Classify in this order: a `Done` wins; then cause `errNodeTimeout` gives `failed`, `M4201`, class `timeout` (the part's own `Fail` is replaced, its exit code kept); then a cancelled work context gives `cancelled`. The deadline starts after the start ack, not while waiting for slots |
+| The fake clock has no sync point; a goroutine per timeout | `clock.Clock` gains `AfterFunc(d, f) (stop func() bool)` (Real: `time.AfterFunc`; Fake: fires on `Advance`), and `Fake` gains `BlockUntil(n)` (returns when n timers or waiters are pending). Timeouts use `AfterFunc` |
+| One stop reason | `fail(err)` becomes `stop(reason, err)`, first one wins. It decides a cancelled node-run's reason (`cancelled`, `fail_fast`, `budget`) and the run's: `RunFinished{state: cancelled, reason: budget, error: M4101}` |
+| CLI | `local.Result` gains `Reason`; `mill run` prints the error and returns 9 for `cancelled` with reason `budget`; the `--json` record gains `reason`. A bad `--budget-tokens` value is `M1305` (the spec's "an argument isn't one of its values"), registered with page and golden; the flag joins the usage line and the did-you-mean list |
+| Budget totals kept twice | Tokens live in `fold.Run` (`TokensIn`, `TokensOut`, from `Usage` events). The actor checks with `budget.New(limits).AddUsage(total).Exceeded(0)` |
+| An explicit `retry` with no `on` | It uses the default matchers (`class:transient`, `class:rate_limited`) and, being explicit, skips the idempotent-or-retryable rule |
+| Docs | D-5 also updates layers.md (the `engine/retry`, `engine/budget` rows) and milestones.md (the `retry-rate-limit` example and the redaction test move with slice E and M3) |
+
+| # | Decision | Answer |
+|---|---|---|
+| D9 | Cut `max_nodes` (`M4107`) and `max_wall` (`M4102`) | Cut to 1.x, agent's call (2026-11-13): loops are out of 1.0 and node timeouts already bound each step. `budget:` has one key, `max_tokens`. The ledger package keeps the code for all three |
+| D10 | A waiting attempt's state | `retrying`, as spec §15.3 and engine.md §4 |
+| D11 | What a token budget stops | Everything live is cancelled (engine.md §6); spec §15.5's "no new agent node-runs" wording is a proposed patch |
+| D4 (kept) | `linear`, `fixed` and `code:` | Kept: they are already built and tested in `core/retry` |
+
 ### Task D-1: `engine/retry`
 
-- [ ] **Files:** create `internal/engine/retry/retry.go`, `retry_test.go`. No other package is touched.
+- [x] **Files:** `internal/core/retry/retry.go`, `retry_test.go` (built by a subagent, checked and committed by the main session).
 - [ ] **Interfaces produced:**
   ```go
   type Policy struct{ Max int; Backoff Backoff; On []Matcher; Default bool } // Default: the built-in policy, which also needs idempotent-or-retryable
@@ -497,7 +524,7 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
 
 ### Task D-2: `engine/budget`
 
-- [ ] **Files:** create `internal/engine/budget/budget.go`, `budget_test.go`. No other package is touched.
+- [x] **Files:** `internal/core/budget/budget.go`, `budget_test.go` (built by a subagent, checked and committed by the main session).
 - [ ] **Interfaces produced:**
   ```go
   type Limits struct{ MaxTokens int64; MaxWall time.Duration; MaxNodes int } // zero = no limit
