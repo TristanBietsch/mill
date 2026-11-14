@@ -64,6 +64,12 @@ func call(with map[string]any, extra map[string]string) tcall {
 }
 
 func run(c tcall) (conformance.Result, error) {
+	res, _, err := runRec(c)
+	return res, err
+}
+
+// runRec is run, also returning the recorder so a test can read usage.
+func runRec(c tcall) (conformance.Result, *conformance.Recorder, error) {
 	ctx := context.Background()
 	rec := conformance.NewRecorder()
 	s, err := agent.New(clock.Real{}).Open(ctx, partproto.OpenRequest{
@@ -71,7 +77,7 @@ func run(c tcall) (conformance.Result, error) {
 		With:    c.With, Env: c.Env, Stdout: c.Stdout, Stderr: c.Stderr,
 	}, rec)
 	if err != nil {
-		return conformance.Result{}, err
+		return conformance.Result{}, rec, err
 	}
 	defer func() { _ = s.Close() }()
 	_ = s.EndOfInput(ctx)
@@ -82,12 +88,12 @@ func run(c tcall) (conformance.Result, error) {
 	d, f := rec.Outcome()
 	if f != nil {
 		res.ExitCode = f.ExitCode
-		return res, f.Err("n")
+		return res, rec, f.Err("n")
 	}
 	if d != nil {
 		res.ExitCode = d.ExitCode
 	}
-	return res, nil
+	return res, rec, nil
 }
 
 func wantCode(t *testing.T, err error, code string) *errs.Error {
@@ -107,6 +113,36 @@ func TestAgentEcho(t *testing.T) {
 	}
 	if len(res.Items) != 1 || string(res.Items[0]) != `"echo: hello"` {
 		t.Fatalf("items = %q", res.Items)
+	}
+}
+
+func TestAgentReportsUsage(t *testing.T) {
+	buildEcho(t)
+	const prompt = "héllo wörld"
+	_, rec, err := runRec(call(map[string]any{"agent": "echo", "prompt": prompt}, nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := rec.UsageTotal()
+	if want := int64(len(prompt)); u.TokensIn != want {
+		t.Errorf("TokensIn = %d, want %d (prompt bytes on stdin)", u.TokensIn, want)
+	}
+	if want := int64(len("echo: " + prompt)); u.TokensOut != want {
+		t.Errorf("TokensOut = %d, want %d (result bytes)", u.TokensOut, want)
+	}
+	if u.Model != "" {
+		t.Errorf("Model = %q, want empty (echo has no model)", u.Model)
+	}
+}
+
+func TestAgentUsageModelFallback(t *testing.T) {
+	rec := fakeClaude(t, `{"result":"ok","usage":{"input_tokens":3,"output_tokens":4}}`)
+	_, r, err := runRec(call(map[string]any{"agent": "claude/haiku", "prompt": "hi"}, map[string]string{"FAKE_REC": rec}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if u := r.UsageTotal(); u.TokensIn != 3 || u.TokensOut != 4 || u.Model != "haiku" {
+		t.Errorf("usage = %+v, want 3 in, 4 out, model haiku", u)
 	}
 }
 
