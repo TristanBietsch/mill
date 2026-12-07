@@ -504,6 +504,43 @@ nodes:
 	}
 }
 
+// cancelOn is a progress writer that cancels the run when it sees marker:
+// the actor writes progress in its own goroutine, so the cancel lands after
+// that node's result is recorded and before the run finishes.
+type cancelOn struct {
+	marker string
+	cancel context.CancelFunc
+}
+
+func (w cancelOn) Write(p []byte) (int, error) {
+	if strings.Contains(string(p), w.marker) {
+		w.cancel()
+	}
+	return len(p), nil
+}
+
+// A cancel that arrives once every node has finished does not turn a
+// finished run into a cancelled one.
+func TestRunCancelAfterLastNodeIsDone(t *testing.T) {
+	clk := clock.Real{}
+	parts := realParts(clk)
+	g := compile(t, parts, `mill: 1
+name: quick
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo 1"}
+`)
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	o := opts(t, parts, clk)
+	o.Progress = cancelOn{marker: "✓ a", cancel: cancel}
+	res := runEngine(t, ctx, g, o)
+	if res.State != core.StateDone || res.Err != nil {
+		t.Fatalf("state = %s err = %v, want done", res.State, res.Err)
+	}
+}
+
 func TestRunCancelIgnoresErrorText(t *testing.T) {
 	clk := clock.Real{}
 	parts := reg{"p": fakePart(func(ctx context.Context, _ fakeCall) (fakeResult, error) {

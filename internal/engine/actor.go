@@ -786,7 +786,7 @@ func (a *actor) finish(started time.Time) Result {
 	// and the exit code must say so too.
 	budgetStop := a.stopReason == reasonBudget
 	switch {
-	case budgetStop, a.ctx.Err() != nil:
+	case budgetStop, a.ctx.Err() != nil && !a.settled():
 		state = core.StateCancelled
 	case a.failure != nil:
 		state = core.StateFailed
@@ -829,6 +829,19 @@ func (a *actor) finish(started time.Time) Result {
 	}
 	res.state = a.state
 	return res
+}
+
+// settled reports whether every node ended (finished, failed or skipped)
+// and none was cancelled: a cancel that came after that changes nothing.
+func (a *actor) settled() bool {
+	for _, ns := range a.nodes {
+		switch ns.status {
+		case nodeFinished, nodeFailed, nodeSkipped:
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 // skipDownstreamOfFailures records, for a failed run, the nodes that never

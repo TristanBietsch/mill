@@ -4,6 +4,7 @@ package proc
 
 import (
 	"context"
+	"errors"
 	"os/exec"
 	"syscall"
 	"time"
@@ -19,7 +20,8 @@ const killGrace = 5 * time.Second
 // Start forever.
 const waitDelay = 2 * time.Second
 
-// Start runs cmd in its own process group and waits for it to exit. When ctx
+// Start runs cmd in its own process group and waits for it to exit, then
+// kills whatever is left in the group (a background child). When ctx
 // is done it sends SIGTERM to the whole group, waits killGrace on clk (or for
 // the process to exit), then sends SIGKILL to the group. It returns after the
 // process is reaped: the command's Wait error normally, ctx.Err() if ctx
@@ -40,6 +42,13 @@ func Start(ctx context.Context, cmd *exec.Cmd, clk clock.Clock) error {
 
 	select {
 	case err := <-done:
+		// The step is over: kill what it left behind in its group.
+		_ = syscall.Kill(-pgid, syscall.SIGKILL)
+		// A leftover child that held stdout made Wait give up on the pipes
+		// (WaitDelay); the step itself exited 0, so that is a success.
+		if errors.Is(err, exec.ErrWaitDelay) {
+			return nil
+		}
 		return err
 	case <-ctx.Done():
 	}

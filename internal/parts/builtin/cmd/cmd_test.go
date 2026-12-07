@@ -3,6 +3,7 @@
 package cmd_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"os/exec"
@@ -167,6 +168,23 @@ func TestCheck_OutputTail(t *testing.T) {
 	it := checkOut(t, res, "true")
 	if len(it.Output) > 64<<10 || !strings.HasSuffix(it.Output, "LAST\n") || !strings.HasPrefix(it.Output, "line\n") {
 		t.Errorf("output is %d bytes, starts %q", len(it.Output), it.Output[:10])
+	}
+}
+
+// stdout and stderr both feed the check's one output buffer from two copy
+// goroutines; with log sinks set, that must not race (run with -race).
+func TestCheck_StdoutStderrNoRace(t *testing.T) {
+	var logOut, logErr bytes.Buffer
+	c := conformance.Case{
+		With: with("sh", "i=0; while [ $i -lt 300 ]; do echo out; echo err >&2; i=$((i+1)); done"),
+		Env:  env, LogOut: &logOut, LogErr: &logErr,
+	}
+	res, err := conformance.Call(context.Background(), cmd.NewCheck(clock.Real{}), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it := checkOut(t, res, "true"); strings.Count(it.Output, "out\n")+strings.Count(it.Output, "err\n") != 600 {
+		t.Errorf("output has %d bytes, want 300 out and 300 err lines", len(it.Output))
 	}
 }
 

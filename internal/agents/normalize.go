@@ -12,9 +12,6 @@ import (
 	"github.com/TristanBietsch/mill/internal/errs"
 )
 
-// causeLines is how many trailing lines of unmatched error text the cause keeps.
-const causeLines = 20
-
 // classCode is the code a rule with no Code gets.
 var classCode = map[errs.Class]string{
 	errs.ClassRateLimited: "M6201",
@@ -34,7 +31,9 @@ var headlines = map[string]string{
 // what says how it ended ("exit 3", "killed by signal (…)", or "" when the
 // agent reported an error with exit 0). errText is the agent's own error
 // text: the is_error result, then at most 32 KiB of stderr; never the
-// transcript, which can quote item data. It never returns nil.
+// transcript, which can quote item data. Only a matched rule's line, cut to
+// 200 bytes, goes in the cause; unmatched text is never kept. It never
+// returns nil.
 func Normalize(e Entry, what, errText string) *errs.Error {
 	for _, r := range e.Errors {
 		loc := r.Match.FindStringIndex(errText)
@@ -43,8 +42,10 @@ func Normalize(e Entry, what, errText string) *errs.Error {
 		}
 		return ruleError(e, r, what, matchedLine(errText, loc[0]), errText)
 	}
-	out := errs.Wrap(errors.New(tail(errText)), "M6300", "%s", failed(e.ID, what))
-	return out.WithHelp("run the agent by hand to check it is installed and signed in")
+	// Unmatched text can be anything the agent printed, secrets included:
+	// it stays in the node-run's log, out of the error (spec §29.1).
+	return errs.New("M6300", "%s", failed(e.ID, what)).
+		WithHelp("run the agent by hand to check it is installed and signed in")
 }
 
 func ruleError(e Entry, r Rule, what, line, errText string) *errs.Error {
@@ -107,17 +108,4 @@ func matchedLine(s string, i int) string {
 		end = i + j
 	}
 	return strings.TrimSpace(s[start:end])
-}
-
-// tail is the last causeLines lines of s, or a placeholder when s is blank.
-func tail(s string) string {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return "(no error output)"
-	}
-	lines := strings.Split(s, "\n")
-	if len(lines) > causeLines {
-		lines = lines[len(lines)-causeLines:]
-	}
-	return strings.Join(lines, "\n")
 }

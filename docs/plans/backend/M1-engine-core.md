@@ -799,3 +799,20 @@ Built in two worker sessions, E-0 to E-2 first (commit `1699116`), then E-3 to E
 1. Do `--tools Read,Grep,Glob --strict-mcp-config` remove every way claude can change something? The user's hooks still run on every call, so a retry runs them again. Plugins are not covered by `--strict-mcp-config` as far as `claude --help` says. E-0's init line shows the tools and MCP servers but not hooks.
 2. `Read` lets claude read any file the user can, and its answer goes into the report. That is true today as well; slice E does not change it.
 3. Both CLIs may retry 429 and 529 themselves before they exit (the reviewer's belief, not checked). If so, mill's retry after 2–4 s will rarely succeed, so the default retry is worth less than the goal suggests, but it is no riskier.
+
+## Review fixes (2026-12-06)
+
+An independent review of the M0 and slice A to C code found eight bugs. Fixed on `feat/M1f-review-fixes`, each with a test that failed first:
+
+| # | Bug | Fix | Test |
+|---|-----|-----|------|
+| 1 | A background child kept stdout open; `Wait` returned `ErrWaitDelay` and the step failed "cannot start" | `proc.Start` SIGKILLs the process group after the main process exits; `ErrWaitDelay` (exit 0) is success | `TestStartSweepsGroupOnNormalExit` |
+| 2 | Errors quoted step output (80 bytes of a non-JSON line), agent stderr (20 lines) and agent stdout (200 bytes); they reach `events.jsonl` and the terminal | No output in the message or cause; the help names `logs/<nr>.out.log` or `.err.log`. Kept: `Normalize`'s matched line (one line, at most 200 bytes) as the cause of a classified failure (slice E rule 4). Redaction is still M3 | `TestShNonJSONKeepsOutputOutOfError`, `TestAgent_OutputNotInError`, `TestNormalize_NoMatchIsM6300` |
+| 3 | Node id `a/b` passed parse | Already fixed in slice B: `internal/pipeline/parse.go:244` (`M1210`) | `pipeline_test.go:693` |
+| 4 | Unbounded stdout capture (`run: yes`) | `cmdio.Capture`, 64 MiB; a full capture stops the command and fails `M5201` (sh, exec, check, agent) | `TestShOutputCapped`, `TestAgent_OutputCapped` |
+| 5 | Store OS errors rendered as `M0001` | `store.osErr`: `M2003` with the path in `where.file` | `TestOSErrorsAreM2003` |
+| 6 | `stdout` part built `&errs.Error{}` | Already fixed in slice B (`15d6526`): `errs.New("M5201", …)` at `stdout.go:22,27,31` | — |
+| 7 | `check` wrote one `bytes.Buffer` from two goroutines | `cmdio.Capture` is mutex-guarded | `TestCheck_StdoutStderrNoRace` (`-race`) |
+| 8 | A cancel after the last node finished made the run `cancelled` | `finish` reports done (or failed) when every node ended and none was cancelled | `TestRunCancelAfterLastNodeIsDone` |
+
+The `sh` shell-injection risk is listed in HANDOFF §0 "Known risks"; `exec` is the answer.

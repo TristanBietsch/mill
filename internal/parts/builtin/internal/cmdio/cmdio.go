@@ -13,7 +13,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"unicode/utf8"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
@@ -22,13 +21,22 @@ import (
 	"github.com/TristanBietsch/mill/internal/proc"
 )
 
-// previewBytes is how much of an offending output line an error quotes.
-const previewBytes = 80
-
 // Fail builds the M5201 error for the node c runs for.
-func Fail(c *partproto.NodeCtx, help, format string, args ...any) error {
+func Fail(c *partproto.NodeCtx, help, format string, args ...any) *errs.Error {
 	node := c.Req.Context.Node
 	return errs.New("M5201", "node %q: %s", node, fmt.Sprintf(format, args...)).InNode(node).WithHelp(help)
+}
+
+// TooMuch is the M5201 error for a command whose output passed MaxCapture.
+func TooMuch(c *partproto.NodeCtx) error {
+	return Fail(c, "write large output to a file and emit its path instead", "%s", ErrCaptureFull)
+}
+
+// SeeLog is the help line that points at the node-run's log file for
+// stream ("out" or "err"). Errors name the log instead of quoting output,
+// which can hold secrets (spec §29.1).
+func SeeLog(c *partproto.NodeCtx, stream string) string {
+	return "see logs/" + c.Req.Context.NodeRun + "." + stream + ".log in the run directory"
 }
 
 // Options are the `with` fields every exec-style part shares.
@@ -128,12 +136,17 @@ func Filter(ctx context.Context, clk clock.Clock, c *partproto.NodeCtx, o Option
 		stdin.WriteByte('\n')
 	}
 
-	var stdout bytes.Buffer
-	var out io.Writer = &stdout
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stdout := &Capture{OnFull: cancel}
+	var out io.Writer = stdout
 	if c.Req.Stdout != nil {
-		out = io.MultiWriter(&stdout, c.Req.Stdout)
+		out = io.MultiWriter(stdout, c.Req.Stdout)
 	}
 	code, err := Exec(ctx, clk, c, o, argv, &stdin, out, c.Req.Stderr)
+	if stdout.Full() {
+		return TooMuch(c)
+	}
 	if err != nil {
 		return err
 	}
@@ -142,10 +155,10 @@ func Filter(ctx context.Context, clk clock.Clock, c *partproto.NodeCtx, o Option
 		return Fail(c, "allow it with `ok_codes:` in the node, or fix the command", "exit %d", code)
 	}
 
-	items, bad, badLine := parseItems(stdout.Bytes(), text)
-	if badLine != nil {
+	items, bad := parseItems(stdout.Bytes(), text)
+	if bad > 0 {
 		return Fail(c, `add "io: text" to the node to treat each output line as a string`,
-			"line %d of output is not JSON: %q", bad, preview(badLine))
+			"line %d of output is not JSON", bad).WithHelp(SeeLog(c, "out"))
 	}
 	for _, it := range items {
 		if err := c.Emit(it); err != nil {
@@ -157,8 +170,8 @@ func Filter(ctx context.Context, clk clock.Clock, c *partproto.NodeCtx, o Option
 
 // parseItems turns output lines into items. Blank lines are skipped; a final
 // line without "\n" still counts. On a non-JSON line it returns that line's
-// 1-based number and the line itself as the error payload.
-func parseItems(out []byte, text bool) (items []json.RawMessage, lineNo int, badLine []byte) {
+// 1-based number.
+func parseItems(out []byte, text bool) (items []json.RawMessage, lineNo int) {
 	r := bufio.NewReader(bytes.NewReader(out))
 	for n := 1; ; n++ {
 		line, err := r.ReadBytes('\n') // no length cap
@@ -167,13 +180,13 @@ func parseItems(out []byte, text bool) (items []json.RawMessage, lineNo int, bad
 			if len(bytes.TrimSpace(line)) > 0 {
 				item, perr := parseLine(line, text)
 				if perr != nil {
-					return nil, n, line
+					return nil, n
 				}
 				items = append(items, item)
 			}
 		}
 		if err != nil { // io.EOF: bytes.Reader has no other error
-			return items, 0, nil
+			return items, 0
 		}
 	}
 }
@@ -187,22 +200,6 @@ func parseLine(line []byte, text bool) (json.RawMessage, error) {
 		return nil, err
 	}
 	return buf.Bytes(), nil
-}
-
-// preview is the first previewBytes bytes of line, cut on a rune boundary.
-func preview(line []byte) string {
-	if len(line) <= previewBytes {
-		return string(line)
-	}
-	cut := line[:previewBytes]
-	// Drop a rune the cut split in half (at most UTFMax-1 trailing bytes).
-	for i := 0; i < utf8.UTFMax && len(cut) > 0; i++ {
-		if r, size := utf8.DecodeLastRune(cut); r != utf8.RuneError || size > 1 {
-			break
-		}
-		cut = cut[:len(cut)-1]
-	}
-	return string(cut)
 }
 
 func parseOKCodes(v any) (map[int]bool, error) {

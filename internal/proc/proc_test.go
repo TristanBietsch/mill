@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -136,5 +137,35 @@ func TestStartEscapedChildHoldingPipe(t *testing.T) {
 		}
 	case <-time.After(8 * time.Second):
 		t.Fatal("Start still blocked on the escaped child's pipe")
+	}
+}
+
+// A background child the step leaves behind is killed when the step exits,
+// and its open stdout does not turn a clean exit into an error.
+func TestStartSweepsGroupOnNormalExit(t *testing.T) {
+	pidFile := filepath.Join(t.TempDir(), "pid")
+	t.Cleanup(func() { _ = proc.Command("pkill", "-KILL", "-f", "sleep 321").Run() })
+	cmd := proc.Command("/bin/sh", "-c", `(sleep 321 & echo $! > "$0"); echo '{"ok":1}'`, pidFile)
+	var out bytes.Buffer
+	cmd.Stdout = &out // a non-file writer makes exec create a pipe the child keeps open
+	if err := proc.Start(context.Background(), cmd, clock.Real{}); err != nil {
+		t.Fatalf("err = %v, want nil", err)
+	}
+	if out.String() != "{\"ok\":1}\n" {
+		t.Fatalf("stdout = %q", out.String())
+	}
+	b, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pid int
+	if _, err := fmt.Sscan(string(b), &pid); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; syscall.Kill(pid, 0) == nil; i++ { // reaped by init once killed
+		if i > 200 {
+			t.Fatalf("background child %d still alive after Start returned", pid)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }

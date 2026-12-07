@@ -114,8 +114,9 @@ func TestNormalize_NoMatchIsM6300(t *testing.T) {
 	if got.Message != `agent "claude" failed: exit 3` {
 		t.Errorf("message = %q", got.Message)
 	}
-	if got.Cause == nil || !strings.Contains(got.Cause.Error(), "boom") {
-		t.Errorf("cause = %v, want the error text", got.Cause)
+	// Unmatched text can hold anything a step printed: it stays in the log.
+	if got.Cause != nil {
+		t.Errorf("cause = %v, want none", got.Cause)
 	}
 	got = agents.Normalize(e, "", "boom")
 	if got.Code != "M6300" || got.Message != `agent "claude" reported an error` {

@@ -19,10 +19,11 @@ import (
 	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/partproto"
+	"github.com/TristanBietsch/mill/internal/parts/builtin/internal/cmdio"
 	"github.com/TristanBietsch/mill/internal/proc"
 )
 
-// stderrTail is how much trailing stderr a failed call's error text keeps.
+// stderrTail is how much trailing stderr Normalize reads.
 const stderrTail = 32 << 10
 
 type part struct{ clk clock.Clock }
@@ -96,16 +97,21 @@ func (p *part) run(ctx context.Context, c *partproto.NodeCtx, _ []core.Item) err
 			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment")
 	}
 
-	var stdout, stderr bytes.Buffer
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	stdout, stderr := &cmdio.Capture{OnFull: cancel}, &cmdio.Capture{OnFull: cancel}
 	cmd := proc.Command(exe, argv[1:]...)
 	cmd.Dir = dir
 	// A nil Env would inherit the process environment; Call.Env is exact.
 	cmd.Env = append([]string{}, c.Req.Env...)
 	cmd.Stdin = strings.NewReader(stdin)
-	cmd.Stdout = tee(&stdout, c.Req.Stdout)
-	cmd.Stderr = tee(&stderr, c.Req.Stderr)
+	cmd.Stdout = tee(stdout, c.Req.Stdout)
+	cmd.Stderr = tee(stderr, c.Req.Stderr)
 
 	waitErr := proc.Start(ctx, cmd, p.clk)
+	if stdout.Full() || stderr.Full() {
+		return cmdio.TooMuch(c)
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -124,12 +130,15 @@ func (p *part) run(ctx context.Context, c *partproto.NodeCtx, _ []core.Item) err
 		// text is classified, never the transcript (it can quote item data).
 		usage, errText := agents.FailureInfo(entry, stdout.Bytes())
 		report(c, usage, model)
-		return agents.Normalize(entry, what, errText+"\n"+lastBytes(stderr.String(), stderrTail)).
-			InNode(c.Req.Context.Node)
+		return agents.Normalize(entry, what, errText+"\n"+lastBytes(string(stderr.Bytes()), stderrTail)).
+			InNode(c.Req.Context.Node).WithHelp(cmdio.SeeLog(c, "err"))
 	}
 
 	text, usage, err := agents.ParseOutput(entry, stdout.Bytes())
 	report(c, usage, model)
+	if e, ok := errs.As(err); ok {
+		return e.WithHelp(cmdio.SeeLog(c, "out"))
+	}
 	if err != nil {
 		return err
 	}
@@ -158,7 +167,7 @@ func toItem(text string) json.RawMessage {
 	return b
 }
 
-func tee(buf *bytes.Buffer, sink io.Writer) io.Writer {
+func tee(buf *cmdio.Capture, sink io.Writer) io.Writer {
 	if sink == nil {
 		return buf
 	}
