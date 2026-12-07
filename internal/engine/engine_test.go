@@ -104,7 +104,7 @@ func needJQ(t *testing.T) {
 	}
 }
 
-func compile(t *testing.T, parts reg, src string) *pipeline.Graph {
+func compile(t testing.TB, parts reg, src string) *pipeline.Graph {
 	t.Helper()
 	spec, err := pipeline.Parse("t.mill.yaml", []byte(src))
 	if err != nil {

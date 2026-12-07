@@ -142,6 +142,7 @@ type actor struct {
 	nodes      map[string]*nodeState
 	vars       map[string]expr.NodeVars
 	byID       map[string]core.Item // every stored item by id, for lineage
+	anc        map[string]*ancestry // item id -> what the items of its node-run share
 	inbox      chan report
 	live       int
 	stopReason string // why the run is stopping, "" while it is not (stop)
@@ -161,7 +162,7 @@ func Run(ctx context.Context, g *pipeline.Graph, opt Options) Result {
 	a := &actor{
 		g: g, opt: opt, clk: opt.Clock, prog: opt.Progress, sched: opt.Sched, ctx: ctx,
 		nodes: make(map[string]*nodeState, len(g.Nodes)), vars: map[string]expr.NodeVars{},
-		byID: map[string]core.Item{}, inbox: make(chan report, 64),
+		byID: map[string]core.Item{}, anc: map[string]*ancestry{}, inbox: make(chan report, 64),
 	}
 	if a.prog == nil {
 		a.prog = io.Discard
@@ -260,12 +261,9 @@ func (a *actor) append(nr string, p event.Payload) {
 		a.stop(reasonInternal, err)
 		return
 	}
-	next, err := fold.Apply(a.state, e)
-	if err != nil {
+	if err := fold.ApplyInPlace(&a.state, e); err != nil {
 		a.stop(reasonInternal, errs.Internal(err))
-		return
 	}
-	a.state = next
 }
 
 // schedule decides every pending node whose upstream is settled, in
@@ -479,32 +477,74 @@ func (a *actor) launch(ns *nodeState, run *runState, delay time.Duration) {
 // lineage returns nodes with, for every node the item descends from, that
 // node's `item` set to the ancestor (spec §8): inside an each node-run,
 // nodes.x.item is the item of x this one came from, not x's first.
+//
+// The items of one node-run share their parents, so the breadth-first walk
+// above the parents runs once per node-run (ancestry.walk), not once per
+// item: a batch node's N items used to cost N walks of N parents.
 func (a *actor) lineage(nodes map[string]expr.NodeVars, it core.Item) map[string]expr.NodeVars {
 	if it.Meta.ID == "" {
 		return nodes
 	}
-	const maxWalk = 10_000
 	out := maps.Clone(nodes)
+	self, ok := a.byID[it.Meta.ID]
+	if !ok {
+		return out
+	}
+	own := self.Meta.Node // the item itself is first in the walk, so it wins its node
+	if an := a.anc[it.Meta.ID]; an != nil {
+		for node, v := range an.walk(a.byID) {
+			if node != own {
+				nv := out[node]
+				nv.Item = v
+				out[node] = nv
+			}
+		}
+	}
+	if decoded, err := decodeAll([]core.Item{self}); err == nil {
+		nv := out[own]
+		nv.Item = decoded[0]
+		out[own] = nv
+	}
+	return out
+}
+
+// lineageWalkMax bounds the ids visited per lineage walk, the item itself
+// included.
+const lineageWalkMax = 10_000
+
+// ancestry is what the items of one node-run share: their parents and, once
+// asked for, the first ancestor found for each node above them.
+type ancestry struct {
+	parents []string
+	found   map[string]any // node -> decoded ancestor item
+	walked  bool
+}
+
+// walk returns the first ancestor of each node above a.parents in breadth
+// first order, decoded. It walks once and keeps the answer.
+func (an *ancestry) walk(byID map[string]core.Item) map[string]any {
+	if an.walked {
+		return an.found
+	}
+	an.walked, an.found = true, map[string]any{}
 	seen := map[string]bool{}
-	queue := []string{it.Meta.ID}
-	for walked := 0; len(queue) > 0 && walked < maxWalk; walked++ {
+	queue := slices.Clone(an.parents)
+	for n := 1; len(queue) > 0 && n < lineageWalkMax; n++ { // n starts at 1: the item was visit 0
 		id := queue[0]
 		queue = queue[1:]
-		anc, ok := a.byID[id]
+		anc, ok := byID[id]
 		if !ok {
 			continue
 		}
 		if node := anc.Meta.Node; !seen[node] {
 			seen[node] = true
 			if decoded, err := decodeAll([]core.Item{anc}); err == nil {
-				nv := out[node]
-				nv.Item = decoded[0]
-				out[node] = nv
+				an.found[node] = decoded[0]
 			}
 		}
 		queue = append(queue, anc.Meta.Parents...)
 	}
-	return out
+	return an.found
 }
 
 // start answers a worker that has its slots: true and a NodeRunStarted
@@ -771,8 +811,10 @@ func (a *actor) storeItems(n *pipeline.Node, run *runState, out []emitted) ([]co
 			return nil, err
 		}
 	}
+	shared := &ancestry{parents: parents}
 	for _, it := range items {
 		a.byID[it.Meta.ID] = it
+		a.anc[it.Meta.ID] = shared
 	}
 	return items, nil
 }
@@ -814,9 +856,7 @@ func (a *actor) finish(started time.Time) Result {
 		if res.Err == nil {
 			res.State, res.Err = core.StateFailed, err
 		}
-	} else if next, ferr := fold.Apply(a.state, e); ferr == nil {
-		a.state = next
-	} else if res.Err == nil {
+	} else if ferr := fold.ApplyInPlace(&a.state, e); ferr != nil && res.Err == nil {
 		res.State, res.Err = core.StateFailed, errs.Internal(ferr)
 	}
 	rec := map[string]any{
@@ -867,9 +907,10 @@ func (a *actor) skipDownstreamOfFailures() {
 	}
 }
 
-// evalOutputs evaluates the pipeline's outputs. An output that reads a node
-// with no items (skipped, failed, never started) is null rather than an
-// error. With strict unset, any other error also gives null: outputs of a
+// evalOutputs evaluates the pipeline's outputs. An output whose failure can
+// only come from the nodes it reads, all of which have no items (skipped,
+// failed, never started), is null rather than an error; one that also reads a
+// node with items keeps its error. With strict unset, any other error also gives null: outputs of a
 // run that did not finish are best effort.
 func (a *actor) evalOutputs(strict bool) (map[string]any, error) {
 	outs := make(map[string]any, len(a.g.Outputs))
@@ -877,10 +918,11 @@ func (a *actor) evalOutputs(strict bool) (map[string]any, error) {
 	for _, o := range a.g.Outputs {
 		val, err := o.Expr.Eval(v)
 		if err != nil {
-			empty := false
-			for _, id := range o.Expr.Refs().Nodes {
-				if len(a.vars[id].Items) == 0 {
-					empty = true
+			ids := o.Expr.Refs().Nodes
+			empty := len(ids) > 0
+			for _, id := range ids {
+				if len(a.vars[id].Items) != 0 {
+					empty = false
 				}
 			}
 			if strict && !empty {
