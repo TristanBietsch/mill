@@ -38,6 +38,8 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `examples/budget-stop.mill.yaml` and `examples/cancel.mill.yaml`. Ctrl-C stops an agent's own child processes too, and never marks a step `failed`.
 - The module builds for Windows; CI runs the unit tests that need no process there. Running steps on Windows is not supported yet (`proc: running commands is not supported on windows`).
 
+- Node spec files (`<name>.lua`, spec §7.1–§7.3) load in a data-only Lua sandbox: only `string`, `table` and `math`, at most 1,000,000 instructions, 32 MiB and 2 seconds. The file returns `{ pipeline = {…}, nodes = {…} }` of plain data; a Lua error, a forbidden name (`os`, `io`, `require`, `load`, `dofile`, `debug`, …), a function in the result or a runaway loop fails with `M2120` and its line and column. Unknown keys, a node without `uses` and bad values keep `M3001`, `M3002` and `M3201`. Pattern matching (`string.find`, `match`, `gmatch`, `gsub`), `math.random` and `tostring` of a table are refused: the first has no time bound, the others would make the file give a different result each time. Not wired to `mill run` yet.
+
 ### Changed
 
 - claude runs with `--tools Read,Grep,Glob --strict-mcp-config --restricted`: only tools that read, no MCP servers, and no user, project or local settings files (so no hooks or plugins). A pipeline that needs claude to write files cannot do it in 1.0.

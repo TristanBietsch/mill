@@ -1,0 +1,6 @@
+error[M2120]: `string.format`: width or precision too long
+   ┌─ testdata/bad/format_width.lua:3:1
+   │
+ 3 │ local s = string.format("%100d", 1)
+   │ ^
+  help: mill explain M2120

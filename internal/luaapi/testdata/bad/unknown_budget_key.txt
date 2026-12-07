@@ -1,0 +1,6 @@
+error[M3001]: unknown key "max_cost_usd"
+   ┌─ testdata/bad/unknown_budget_key.lua:4:27
+   │
+ 4 │   pipeline = { budget = { max_cost_usd = 5 } },
+   │                           ^^^^^^^^^^^^
+  help: allowed here: max_tokens  ·  mill explain M3001

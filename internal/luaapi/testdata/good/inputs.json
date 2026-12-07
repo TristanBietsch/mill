@@ -1,0 +1,110 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "Inputs of every shape.",
+  "inputs": [
+    {
+      "Name": "repo",
+      "Type": "string",
+      "Description": "Where the code lives",
+      "Default": "~/code/app",
+      "HasDefault": true,
+      "Pos": {
+        "Line": 6,
+        "Col": 7
+      }
+    },
+    {
+      "Name": "issue",
+      "Type": "object",
+      "Description": "",
+      "Default": null,
+      "HasDefault": false,
+      "Pos": {
+        "Line": 7,
+        "Col": 7
+      }
+    },
+    {
+      "Name": "limits",
+      "Type": "object",
+      "Description": "",
+      "Default": {
+        "labels": [
+          "bug",
+          "agent"
+        ],
+        "max": 5,
+        "nested": {
+          "deep": true
+        }
+      },
+      "HasDefault": true,
+      "Pos": {
+        "Line": 8,
+        "Col": 7
+      }
+    },
+    {
+      "Name": "empty",
+      "Type": "",
+      "Description": "",
+      "Default": null,
+      "HasDefault": false,
+      "Pos": {
+        "Line": 9,
+        "Col": 7
+      }
+    }
+  ],
+  "nodes": [
+    {
+      "ID": "show",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "echo ${{ inputs.repo }}"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 14,
+          "Col": 43
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 14,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 14,
+        "Col": 22
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "Name": "repo",
+      "Expr": "${{ inputs.repo }}",
+      "Pos": {
+        "Line": 11,
+        "Col": 25
+      }
+    }
+  ]
+}

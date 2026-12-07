@@ -1,0 +1,6 @@
+error[M3001]: unknown key "from"
+   ┌─ testdata/bad/unknown_input_key.lua:5:43
+   │
+ 5 │     inputs = { issue = { type = "object", from = "${{ event.issue }}" } },
+   │                                           ^^^^
+  help: allowed here: type, description, default  ·  mill explain M3001

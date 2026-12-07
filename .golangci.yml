@@ -132,6 +132,15 @@ linters:
             - {pkg: github.com/TristanBietsch/mill/internal/parthost, desc: "config is data (rule 5)"}
             - {pkg: github.com/TristanBietsch/mill/internal/trigger, desc: "config is data (rule 5)"}
             - {pkg: github.com/TristanBietsch/mill/internal/plugins, desc: "config is data (rule 5)"}
+        L5-luaapi-data-only:
+          list-mode: lax
+          files: ["**/internal/luaapi/**", "!$test"]
+          deny:
+            - {pkg: os, desc: "the spec sandbox gets bytes, never files or the environment (spec §19.5)"}
+            - {pkg: os/exec, desc: "the spec sandbox never starts processes (spec §19.5)"}
+            - {pkg: net, desc: "the spec sandbox has no network (spec §19.5)"}
+            - {pkg: net/http, desc: "the spec sandbox has no network (spec §19.5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/proc, desc: "the spec sandbox never starts processes (spec §19.5)"}
         L7-cli-local-root:
           list-mode: lax
           files: ["**/internal/surface/cli/local/**", "!$test"]

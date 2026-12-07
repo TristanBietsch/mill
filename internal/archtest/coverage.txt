@@ -13,6 +13,7 @@ internal/engine 90
 internal/engine/sched 97
 internal/errs 95
 internal/expr 90
+internal/luaapi 93
 internal/parthost 94
 internal/partproto 96
 internal/partproto/conformance 98

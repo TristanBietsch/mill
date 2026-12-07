@@ -1,0 +1,6 @@
+error[M3002]: node "keep-big" is missing required key "uses"
+   ┌─ testdata/bad/missing_uses.lua:6:5
+   │
+ 6 │     ["keep-big"] = { with = { run = "echo" } },
+   │     ^
+  help: add uses = "sh", "agent" or "stdout"  ·  mill explain M3002

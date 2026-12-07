@@ -1,0 +1,1 @@
+{"error":{"code":"M2120","class":"user","message":"`os` is not available in a spec file: it holds data, with only string, table and math","where":{"file":"nightly.lua","line":4,"col":3},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M2120"}}

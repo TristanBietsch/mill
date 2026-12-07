@@ -39,6 +39,9 @@ func samples() []*errs.Error {
 		errs.New("M2101", "YAML parse error: mapping values are not allowed in this context").At(file, 12, 9).
 			Src("    run: echo: hi"),
 
+		errs.New("M2120", "`os` is not available in a spec file: it holds data, with only string, table and math").
+			At("nightly.lua", 4, 3).Src(`  local host = os.getenv("HOST")`),
+
 		errs.New("M3001", `unknown key "retries" in node "scan"`).At(file, 9, 5).
 			Src("    retries: 3").WithHelp("allowed keys: uses, with, in, io"),
 		errs.New("M3002", `node "scan" is missing "uses"`).At(file, 8, 3).Src("  scan:"),

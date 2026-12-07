@@ -1,0 +1,6 @@
+error[M3201]: `with` must be a table of named keys, not a string
+   ┌─ testdata/bad/with_not_table.lua:5:32
+   │
+ 5 │     a = { uses = "sh", with = "echo hi" },
+   │                                ^
+  help: mill explain M3201

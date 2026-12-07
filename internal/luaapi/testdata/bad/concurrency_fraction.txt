@@ -1,0 +1,6 @@
+error[M3201]: `concurrency` must be a whole number from 1 to 1024
+   ┌─ testdata/bad/concurrency_fraction.lua:5:53
+   │
+ 5 │     a = { uses = "sh", mode = "each", concurrency = 1.5 },
+   │                                                     ^
+  help: mill explain M3201

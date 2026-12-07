@@ -30,6 +30,7 @@ var codes = []Info{
 
 	{"M2003", ClassRefused, "cannot read or write a file"},
 	{"M2101", ClassUser, "YAML parse error"},
+	{"M2120", ClassUser, "spec file failed in the sandbox"},
 
 	{"M3001", ClassUser, "unknown key"},
 	{"M3002", ClassUser, "required key missing"},

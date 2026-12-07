@@ -1,0 +1,6 @@
+error[M3001]: unknown key "runner"
+   ┌─ testdata/bad/unknown_node_key.lua:5:24
+   │
+ 5 │     a = { uses = "sh", runner = "local" },
+   │                        ^^^^^^
+  help: allowed here: uses, with, model, mode, concurrency, when, on_error, io, retry, timeout  ·  mill explain M3001

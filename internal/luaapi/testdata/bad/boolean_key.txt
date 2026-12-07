@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with` has a key that is not text
+   ┌─ testdata/bad/boolean_key.lua:5:31
+   │
+ 5 │     a = { uses = "sh", with = { [true] = "yes" } },
+   │                               ^
+  help: mill explain M2120

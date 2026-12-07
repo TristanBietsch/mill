@@ -1,0 +1,6 @@
+error[M2120]: attempt to index a non-table object(nil) with key 'field'
+   ┌─ testdata/bad/runtime_error.lua:4:1
+   │
+ 4 │ local x = t.missing.field
+   │ ^
+  help: mill explain M2120

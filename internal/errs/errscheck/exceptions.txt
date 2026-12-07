@@ -7,3 +7,6 @@ internal/pipeline  M1210  -    the pipeline name rule is checked where the file 
 internal/engine    M1309  -    the engine checks required inputs at run start for every caller (local and, from M2, the daemon); no slice moves it (re-dated 2026-12-06, was M1c)
 internal/engine    M3101  -    a run-time expression failure keeps the expression code; spec §29.4 has no M4xxx code for it (re-dated 2026-12-06, was M1c)
 internal/engine    M5101  -    the engine's run-time guard for a part that vanished after compile, which uses M3010 (re-dated 2026-12-06, was M1c)
+internal/luaapi    M3001  -    spec-file key checks moved from pipeline.Parse (mermaid P3): the spec file is loaded in L5, and §7.8 names M3001
+internal/luaapi    M3002  -    as M3001: a node spec without `uses`
+internal/luaapi    M3201  -    as M3001: the value checks of pipeline.Parse (mode, concurrency, on_error, retry, timeout, budget)

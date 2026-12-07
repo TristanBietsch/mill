@@ -1,0 +1,56 @@
+{
+  "budget": {
+    "MaxTokens": 2000000,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "call",
+      "Uses": "agent",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "prompt": "Hi"
+      },
+      "WithPos": {
+        "prompt": {
+          "Line": 7,
+          "Col": 26
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 5,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 6,
+        "Col": 15
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "linear(2s, +2s, max 1m0s)",
+        "max": 20,
+        "on": [
+          "exit:7",
+          "class:rate_limited",
+          "code:M4201"
+        ]
+      }
+    }
+  ],
+  "outputs": null
+}

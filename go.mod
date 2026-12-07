@@ -7,6 +7,7 @@ toolchain go1.27.4
 require (
 	github.com/google/cel-go v0.30.0
 	github.com/rogpeppe/go-internal v1.16.0
+	github.com/yuin/gopher-lua v1.1.2
 	go.uber.org/goleak v1.3.0
 	go.yaml.in/yaml/v4 v4.0.0
 )

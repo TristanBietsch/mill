@@ -1,0 +1,6 @@
+error[M3201]: `description` must be text, not a number
+   ┌─ testdata/bad/description_not_text.lua:4:30
+   │
+ 4 │   pipeline = { description = 42 },
+   │                              ^
+  help: mill explain M3201

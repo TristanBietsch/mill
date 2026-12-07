@@ -1,0 +1,6 @@
+error[M2120]: `print` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_print.lua:5:3
+   │
+ 5 │   print(x)
+   │   ^
+  help: mill explain M2120

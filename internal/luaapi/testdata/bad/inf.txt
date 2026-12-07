@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with.n` is not a finite number
+   ┌─ testdata/bad/inf.lua:5:37
+   │
+ 5 │     a = { uses = "sh", with = { n = 1 / 0 } },
+   │                                     ^
+  help: mill explain M2120

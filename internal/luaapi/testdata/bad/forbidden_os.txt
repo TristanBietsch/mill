@@ -1,0 +1,6 @@
+error[M2120]: `os` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_os.lua:3:1
+   │
+ 3 │ local now = os.time()
+   │ ^
+  help: mill explain M2120

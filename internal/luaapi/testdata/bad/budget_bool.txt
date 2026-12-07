@@ -1,0 +1,6 @@
+error[M3201]: `budget.max_tokens` must be a whole number above 0, or text such as 500k or 2m
+   ┌─ testdata/bad/budget_bool.lua:4:40
+   │
+ 4 │   pipeline = { budget = { max_tokens = true } },
+   │                                        ^
+  help: mill explain M3201

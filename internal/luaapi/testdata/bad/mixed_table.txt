@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with` mixes list items and named keys
+   ┌─ testdata/bad/mixed_table.lua:5:31
+   │
+ 5 │     a = { uses = "sh", with = { "x", run = "echo" } },
+   │                               ^
+  help: mill explain M2120

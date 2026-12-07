@@ -1,0 +1,6 @@
+error[M2120]: `dofile` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_dofile.lua:3:1
+   │
+ 3 │ dofile("other.lua")
+   │ ^
+  help: mill explain M2120

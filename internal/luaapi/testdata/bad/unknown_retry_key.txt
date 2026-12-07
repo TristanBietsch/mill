@@ -1,0 +1,6 @@
+error[M3001]: unknown key "keep_workspace"
+   ┌─ testdata/bad/unknown_retry_key.lua:5:43
+   │
+ 5 │     a = { uses = "sh", retry = { max = 1, keep_workspace = true } },
+   │                                           ^^^^^^^^^^^^^^
+  help: allowed here: max, backoff, on  ·  mill explain M3001

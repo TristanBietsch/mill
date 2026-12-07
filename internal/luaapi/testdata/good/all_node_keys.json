@@ -1,0 +1,86 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "review",
+      "Uses": "agent",
+      "Model": "sonnet",
+      "IO": "envelope",
+      "With": {
+        "n": 3,
+        "ok": true,
+        "prompt": "Review ${{ item.diff }}",
+        "ratio": 0.5,
+        "tags": [
+          "a",
+          "b"
+        ]
+      },
+      "WithPos": {
+        "n": {
+          "Line": 6,
+          "Col": 77
+        },
+        "ok": {
+          "Line": 6,
+          "Col": 85
+        },
+        "prompt": {
+          "Line": 6,
+          "Col": 26
+        },
+        "ratio": {
+          "Line": 6,
+          "Col": 99
+        },
+        "tags": {
+          "Line": 6,
+          "Col": 59
+        },
+        "tags[0]": {
+          "Line": 6,
+          "Col": 62
+        },
+        "tags[1]": {
+          "Line": 6,
+          "Col": 67
+        }
+      },
+      "Mode": "each",
+      "Concurrency": 4,
+      "When": "${{ inputs.enabled }}",
+      "OnError": "continue",
+      "Pos": {
+        "Line": 4,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 5,
+        "Col": 15
+      },
+      "WhenPos": {
+        "Line": 10,
+        "Col": 15
+      },
+      "ConcurrencyPos": {
+        "Line": 9,
+        "Col": 21
+      },
+      "Timeout": "30m0s",
+      "Retry": {
+        "backoff": "exp(2s, x2, max 5m0s)",
+        "max": 3,
+        "on": [
+          "class:transient"
+        ]
+      }
+    }
+  ],
+  "outputs": null
+}

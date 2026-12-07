@@ -1,0 +1,6 @@
+error[M3201]: `mode` must be batch or each, not "stream"
+   ┌─ testdata/bad/bad_mode.lua:5:32
+   │
+ 5 │     a = { uses = "sh", mode = "stream" },
+   │                                ^
+  help: mill explain M3201

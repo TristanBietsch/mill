@@ -1,0 +1,6 @@
+error[M2120]: stack overflow
+   ┌─ testdata/bad/deep_recursion.lua:4:3
+   │
+ 4 │   return 1 + f(n + 1)
+   │   ^
+  help: mill explain M2120

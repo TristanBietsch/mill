@@ -1,0 +1,6 @@
+error[M3001]: unknown key "on"
+   ┌─ testdata/bad/unknown_pipeline_key.lua:4:35
+   │
+ 4 │   pipeline = { description = "x", on = { manual = true } },
+   │                                   ^^
+  help: allowed here: description, inputs, outputs, budget  ·  mill explain M3001

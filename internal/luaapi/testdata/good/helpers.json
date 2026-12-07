@@ -1,0 +1,155 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "Steps: lint, test, build",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "build",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "make build # step 3"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 18,
+          "Col": 11
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 18,
+        "Col": 3
+      },
+      "UsesPos": {
+        "Line": 18,
+        "Col": 11
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Timeout": "30s"
+    },
+    {
+      "ID": "lint",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "make lint # step 1"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 18,
+          "Col": 11
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 18,
+        "Col": 3
+      },
+      "UsesPos": {
+        "Line": 18,
+        "Col": 11
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Timeout": "15s"
+    },
+    {
+      "ID": "report",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "echo done: 3 steps"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 18,
+          "Col": 11
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 18,
+        "Col": 3
+      },
+      "UsesPos": {
+        "Line": 18,
+        "Col": 11
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      }
+    },
+    {
+      "ID": "test",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "make test # step 2"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 18,
+          "Col": 11
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 18,
+        "Col": 3
+      },
+      "UsesPos": {
+        "Line": 18,
+        "Col": 11
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Timeout": "20s"
+    }
+  ],
+  "outputs": null
+}

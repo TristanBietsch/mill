@@ -1,0 +1,6 @@
+error[M3201]: `timeout` must be a duration above 0 and up to 24h, such as 30s or 2h, not "0s"
+   ┌─ testdata/bad/timeout_zero.lua:5:35
+   │
+ 5 │     a = { uses = "sh", timeout = "0s" },
+   │                                   ^
+  help: mill explain M3201
