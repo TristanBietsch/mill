@@ -53,8 +53,8 @@ func TestMainRunNoFile(t *testing.T) {
 	if stdout != "" {
 		t.Errorf("stdout = %q, want empty", stdout)
 	}
-	if !strings.HasPrefix(stderr, "error[M1302]") {
-		t.Errorf("stderr = %q, want M1302", stderr)
+	if !strings.HasPrefix(stderr, "error[M1308]") {
+		t.Errorf("stderr = %q, want M1308", stderr)
 	}
 }
 
@@ -86,6 +86,7 @@ func TestMainRunExitCodes(t *testing.T) {
 		{"compile error", typo, nil, 5, "error[M3012]"},
 		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
 		{"unknown flag", ok, []string{"--nope"}, 5, "error[M1301]"},
+		{"flag typo", ok, []string{"--jsno"}, 5, "did you mean  --json"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -143,8 +144,8 @@ func TestMainNoArgs(t *testing.T) {
 	if code != 5 {
 		t.Fatalf("exit code = %d, want 5", code)
 	}
-	if !strings.HasPrefix(stderr, "error[M1306]") {
-		t.Errorf("stderr = %q, want an M1306 error", stderr)
+	if !strings.HasPrefix(stderr, "error[M1308]") {
+		t.Errorf("stderr = %q, want an M1308 error", stderr)
 	}
 }
 
@@ -186,5 +187,50 @@ func TestMainRunSIGTERM(t *testing.T) {
 		}
 	case <-time.After(15 * time.Second): //nolint:forbidigo // test timeout
 		t.Fatal("run did not stop after SIGTERM")
+	}
+}
+
+// Exit codes follow the error class (spec §29.6): not_found is 2, user is 5.
+func TestMainExitCodeFollowsClass(t *testing.T) {
+	cases := []struct {
+		args []string
+		want int
+		code string
+	}{
+		{[]string{"run", filepath.Join(t.TempDir(), "nope.mill.yaml")}, 2, "M1201"},
+		{[]string{"explain", "M9999"}, 2, "M1310"},
+		{[]string{"rnu"}, 5, "M1306"},
+		{[]string{"run"}, 5, "M1308"},
+		{[]string{"run", "a.yaml", "b.yaml"}, 5, "M1312"},
+	}
+	for _, c := range cases {
+		code, _, stderr := runMain(t, c.args...)
+		if code != c.want || !strings.HasPrefix(stderr, "error["+c.code+"]") {
+			t.Errorf("%v: exit %d, want %d; stderr %q, want %s", c.args, code, c.want, stderr, c.code)
+		}
+	}
+}
+
+// TestNoDirectWrites keeps output in cli/core: no file of this package
+// formats into a stream itself (layers.md §3 rule 7). forbidigo covers
+// fmt.Print and os.Stdout; this covers writes through injected writers.
+func TestNoDirectWrites(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if strings.Contains(line, "fmt.Fprint") || strings.Contains(line, "io.WriteString") {
+				t.Errorf("%s:%d writes to a stream directly; use core.IO", f, i+1)
+			}
+		}
 	}
 }

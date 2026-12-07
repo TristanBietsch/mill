@@ -38,7 +38,7 @@ func New(clk clock.Clock) partproto.Part { return &part{clk: clk} }
 
 func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, error) {
 	fail := func(msg, help string) error {
-		return &errs.Error{Code: "M5201", Message: fmt.Sprintf("node %q: %s", c.Node, msg), Help: help}
+		return errs.New("M5201", "node %q: %s", c.Node, msg).InNode(c.Node).WithHelp(help)
 	}
 
 	spec, ok := c.With["agent"].(string)
@@ -87,11 +87,8 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 
 	exe, found := lookPath(argv[0], c.Env)
 	if !found {
-		return partproto.Result{}, &errs.Error{
-			Code:    "M6101",
-			Message: argv[0] + " not found on PATH",
-			Help:    "set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment",
-		}
+		return partproto.Result{}, errs.New("M6101", "%s not found on PATH", argv[0]).InNode(c.Node).
+			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment")
 	}
 
 	var stdout, stderr bytes.Buffer
@@ -110,21 +107,16 @@ func (p *part) Run(ctx context.Context, c partproto.Call) (partproto.Result, err
 	if waitErr != nil {
 		var ee *exec.ExitError
 		if !errors.As(waitErr, &ee) {
-			return partproto.Result{}, &errs.Error{
-				Code:    "M6300",
-				Message: fmt.Sprintf("agent %q cannot start: %v", id, waitErr),
-			}
+			return partproto.Result{}, errs.Wrap(waitErr, "M6300", "agent %q cannot start", id).InNode(c.Node)
 		}
 		code := ee.ExitCode()
 		what := fmt.Sprintf("exit %d", code)
 		if code < 0 {
 			what = "killed by signal (" + ee.Error() + ")"
 		}
-		return partproto.Result{ExitCode: code}, &errs.Error{
-			Code:    "M6300",
-			Message: fmt.Sprintf("agent %q failed: %s\n%s", id, what, lastLines(stderr.String(), stderrTail)),
-			Help:    "run the agent by hand to check it is installed and signed in",
-		}
+		return partproto.Result{ExitCode: code}, errs.Wrap(
+			errors.New(lastLines(stderr.String(), stderrTail)), "M6300", "agent %q failed: %s", id, what).
+			InNode(c.Node).WithHelp("run the agent by hand to check it is installed and signed in")
 	}
 
 	text, _, err := agents.ParseOutput(entry, stdout.Bytes())

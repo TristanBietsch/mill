@@ -1,0 +1,61 @@
+package errs_test
+
+import (
+	"errors"
+
+	"github.com/TristanBietsch/mill/internal/errs"
+)
+
+// samples returns one representative error per registered code, written the
+// way the code that raises it writes it. TestGolden pins their output.
+func samples() []*errs.Error {
+	const file = "nightly.mill.yaml"
+	return []*errs.Error{
+		errs.Internal(errors.New("store: unexpected end of events.jsonl")),
+
+		errs.New("M1201", "pipeline file not found").At("nightly.mil.yaml", 0, 0).
+			Note("looked in  the current directory").
+			WithHelp("mill run <pipeline.mill.yaml>"),
+		errs.New("M1210", `pipeline name "Nightly Sweep" must be kebab-case`).At(file, 2, 7).
+			Src("name: Nightly Sweep").WithHelp("use lowercase letters, digits and dashes: nightly-sweep"),
+		errs.New("M1301", `unknown flag "--jsno"`).Suggest("--json").
+			WithHelp("mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--json] [--store <dir>]"),
+		errs.New("M1302", `--input "repo" is not key=value`).WithHelp("--input name=value"),
+		errs.New("M1303", `unknown input "rpo"`).Suggest("repo").WithHelp("known inputs: agent, notes, repo"),
+		errs.New("M1306", `unknown command "rnu"`).Suggest("run").WithHelp("mill run <pipeline.mill.yaml>"),
+		errs.New("M1308", "no pipeline file given").
+			WithHelp("mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--json] [--store <dir>]"),
+		errs.New("M1309", `input "repo" is required`).WithHelp("pass it with --input repo=<value>"),
+		errs.New("M1310", `no error code "M9999"`).Suggest("M0001").WithHelp("mill explain --list"),
+		errs.New("M1311", "--stdin line 3 is not valid JSON").
+			WithHelp("one JSON value per line, or pass --text for plain lines"),
+		errs.New("M1312", `unexpected argument "extra.yaml"`).WithHelp("mill run takes one pipeline file"),
+
+		errs.Wrap(errors.New("open nightly.mill.yaml: permission denied"), "M2003", "cannot read pipeline file").
+			At(file, 0, 0),
+		errs.New("M2101", "YAML parse error: mapping values are not allowed in this context").At(file, 12, 9).
+			Src("    run: echo: hi"),
+
+		errs.New("M3001", `unknown key "retries" in node "scan"`).At(file, 9, 5).
+			Src("    retries: 3").WithHelp("allowed keys: uses, with, in, io"),
+		errs.New("M3002", `node "scan" is missing "uses"`).At(file, 8, 3).Src("  scan:"),
+		errs.New("M3012", `unknown node "scann" in expression`).At(file, 14, 21).
+			Src("      prompt: ${{ nodes.scann.items }}").Suggest("nodes.scan"),
+		errs.New("M3013", `unknown input "rpo" in expression`).At(file, 10, 17).
+			Src("      dir: ${{ inputs.rpo }}").Suggest("inputs.repo"),
+		errs.New("M3020", "cycle: scan → triage → scan").At(file, 8, 3).Src("  scan:"),
+		errs.New("M3021", `node "report" has two upstream nodes and no "in"`).At(file, 20, 3).
+			Src("  report:").WithHelp("in: [scan, triage]"),
+		errs.New("M3101", "expression ${{ 1 + }} failed: syntax error").At(file, 10, 17).
+			Src("      run: echo ${{ 1 + }}"),
+
+		errs.New("M3010", `unknown part "sj"`).At(file, 9, 11).Src("    uses: sj").Suggest("sh"),
+		errs.New("M5101", `node "scan" uses unknown part "sj"`).InNode("scan"),
+		errs.New("M5201", `node "scan" failed: exit status 2`).InNode("scan"),
+
+		errs.New("M6101", "claude not found on PATH").InNode("triage").
+			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment"),
+		errs.Wrap(errors.New("exit 1: not signed in"), "M6300", `agent "claude" failed`).InNode("triage").
+			WithHelp("run the agent by hand to check it is installed and signed in"),
+	}
+}

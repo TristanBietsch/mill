@@ -79,7 +79,7 @@ func (e *Env) Compile(s string) (*Template, error) {
 			off := base + exprOffset(sg.Expr, first.Location.Line(), first.Location.Column())
 			pe := posError(s, off, "%s", first.Message)
 			if strings.Contains(first.Message, errDefaultArg) {
-				pe.Help = "use: x != null ? x : fallback"
+				pe = pe.WithHelp("use: x != null ? x : fallback")
 			}
 			return nil, pe
 		}
@@ -237,10 +237,7 @@ func evalSeg(s tplSeg, act map[string]any) (any, error) {
 }
 
 func evalError(expr string, err error) *errs.Error {
-	return &errs.Error{
-		Code:    codeExpr,
-		Message: "expression ${{ " + expr + " }} failed: " + err.Error(),
-	}
+	return errs.New(codeExpr, "expression ${{ %s }} failed: %v", expr, err)
 }
 
 func activation(v Vars) map[string]any {

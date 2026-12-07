@@ -1,0 +1,1 @@
+{"error":{"code":"M3002","class":"user","message":"node \"scan\" is missing \"uses\"","where":{"file":"nightly.mill.yaml","line":8,"col":3},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3002"}}

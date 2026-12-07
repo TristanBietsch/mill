@@ -42,7 +42,7 @@ func mustCompile(t *testing.T, src string) *pipeline.Graph {
 	t.Helper()
 	g, err := compile(parse(t, src))
 	if err != nil {
-		t.Fatalf("compile: %v", errs.Format(err))
+		t.Fatalf("compile: %v", errs.Human(err))
 	}
 	return g
 }
@@ -144,13 +144,13 @@ func TestParseErrors(t *testing.T) {
 			if c.msg != "" && e.Message != c.msg {
 				t.Errorf("message %q, want %q", e.Message, c.msg)
 			}
-			if c.line != 0 && e.Line != c.line {
-				t.Errorf("line %d, want %d", e.Line, c.line)
+			if c.line != 0 && e.Where.Line != c.line {
+				t.Errorf("line %d, want %d", e.Where.Line, c.line)
 			}
-			if e.File != "p.mill.yaml" {
-				t.Errorf("file %q", e.File)
+			if e.Where.File != "p.mill.yaml" {
+				t.Errorf("file %q", e.Where.File)
 			}
-			if c.line != 0 && e.Source == "" {
+			if c.line != 0 && e.Where.Source == "" {
 				t.Error("want Source line")
 			}
 		})
@@ -223,11 +223,11 @@ nodes:
     uses: sh
     with: {run: "echo ${{ nodes.a.item }} ${{ nodes.b.item }}"}
 `)
-	if e.Code != "M3021" || e.Help != "in: [a, b]" {
-		t.Errorf("got %s help %q", e.Code, e.Help)
+	if e.Code != "M3021" || strings.Join(e.Help, "; ") != "in: [a, b]" {
+		t.Errorf("got %s help %q", e.Code, strings.Join(e.Help, "; "))
 	}
-	if e.Line != 6 || e.File != "t.mill.yaml" {
-		t.Errorf("pos %s:%d", e.File, e.Line)
+	if e.Where.Line != 6 || e.Where.File != "t.mill.yaml" {
+		t.Errorf("pos %s:%d", e.Where.File, e.Where.Line)
 	}
 }
 
@@ -267,44 +267,44 @@ nodes:
 	if e.Code != "M3012" {
 		t.Fatalf("code %s", e.Code)
 	}
-	if e.Line != 10 || e.Col != 17 {
-		t.Errorf("pos %d:%d, want 10:17", e.Line, e.Col)
+	if e.Where.Line != 10 || e.Where.Col != 17 {
+		t.Errorf("pos %d:%d, want 10:17", e.Where.Line, e.Where.Col)
 	}
-	if e.Help != "did you mean nodes.plan" {
-		t.Errorf("help %q", e.Help)
+	if strings.Join(e.Suggestions, "; ") != "nodes.plan" {
+		t.Errorf("suggestions %q", strings.Join(e.Suggestions, "; "))
 	}
-	if !strings.Contains(e.Source, "plann") || e.File != "t.mill.yaml" {
-		t.Errorf("source %q file %q", e.Source, e.File)
+	if !strings.Contains(e.Where.Source, "plann") || e.Where.File != "t.mill.yaml" {
+		t.Errorf("source %q file %q", e.Where.Source, e.Where.File)
 	}
 
 	e = compileErr(t, strings.Replace(src, "nodes.plann.item", "inputs.rep", 1))
-	if e.Code != "M3013" || e.Help != "did you mean inputs.repo" || e.Line != 10 {
-		t.Errorf("inputs: %s %q line %d", e.Code, e.Help, e.Line)
+	if e.Code != "M3013" || strings.Join(e.Suggestions, "; ") != "inputs.repo" || e.Where.Line != 10 {
+		t.Errorf("inputs: %s %q line %d", e.Code, strings.Join(e.Suggestions, "; "), e.Where.Line)
 	}
 
 	e = compileErr(t, strings.Replace(src, "nodes.plann.item", `nodes["zzzzzz"].item`, 1))
-	if e.Code != "M3012" || e.Help == "" || strings.Contains(e.Help, "did you mean") {
-		t.Errorf("far name: %s help %q", e.Code, e.Help)
+	if e.Code != "M3012" || strings.Join(e.Help, "; ") == "" || len(e.Suggestions) != 0 {
+		t.Errorf("far name: %s help %q", e.Code, strings.Join(e.Help, "; "))
 	}
 
 	// Unknown ids in outputs and in `in:` too.
 	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  a: {uses: sh}\noutputs:\n  x: ${{ nodes.b.item }}\n")
-	if e.Code != "M3012" || e.Line != 6 {
-		t.Errorf("outputs: %s line %d", e.Code, e.Line)
+	if e.Code != "M3012" || e.Where.Line != 6 {
+		t.Errorf("outputs: %s line %d", e.Code, e.Where.Line)
 	}
 	e = compileErr(t, "mill: 1\nname: t\nnodes:\n  aa: {uses: sh}\n  b:\n    uses: sh\n    in: [ab]\n")
-	if e.Code != "M3012" || e.Line != 7 || e.Help != "did you mean aa" {
-		t.Errorf("in: %s line %d help %q", e.Code, e.Line, e.Help)
+	if e.Code != "M3012" || e.Where.Line != 7 || strings.Join(e.Suggestions, "; ") != "aa" {
+		t.Errorf("in: %s line %d suggestions %q", e.Code, e.Where.Line, strings.Join(e.Suggestions, "; "))
 	}
 }
 
 func TestUnknownPart(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n")
-	if e.Code != "M5101" || e.Message != `unknown part "http" (M0 has sh, agent, stdout)` {
+	if e.Code != "M3010" || e.Message != `unknown part "http" (M0 has sh, agent, stdout)` {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	if e.Line != 5 || e.Col != 11 {
-		t.Errorf("pos %d:%d, want 5:11", e.Line, e.Col)
+	if e.Where.Line != 5 || e.Where.Col != 11 {
+		t.Errorf("pos %d:%d, want 5:11", e.Where.Line, e.Where.Col)
 	}
 }
 
@@ -368,7 +368,7 @@ func TestInputsAndLiterals(t *testing.T) {
 	}
 	g, err := compile(s)
 	if err != nil {
-		t.Fatal(errs.Format(err))
+		t.Fatal(errs.Human(err))
 	}
 	if g.Name != "hello" || len(g.Outputs) != 1 || g.Outputs[0].Name != "greeting" {
 		t.Errorf("graph %+v", g)
@@ -435,20 +435,20 @@ func TestExprErrorPositions(t *testing.T) {
 			if e.Code != "M3101" {
 				t.Fatalf("code %s: %s", e.Code, e.Message)
 			}
-			if e.File != "t.mill.yaml" || e.Line != c.line {
-				t.Errorf("pos %s:%d:%d, want line %d", e.File, e.Line, e.Col, c.line)
+			if e.Where.File != "t.mill.yaml" || e.Where.Line != c.line {
+				t.Errorf("pos %s:%d:%d, want line %d", e.Where.File, e.Where.Line, e.Where.Col, c.line)
 			}
 			if strings.Contains(e.Message, "(offset") {
 				t.Errorf("message keeps relative offset: %q", e.Message)
 			}
-			if !strings.Contains(e.Source, "${{ 1 + }}") {
-				t.Fatalf("source %q", e.Source)
+			if !strings.Contains(e.Where.Source, "${{ 1 + }}") {
+				t.Fatalf("source %q", e.Where.Source)
 			}
 			// the error lands inside the expression: after `${{`, no later than `}}`.
-			lo := strings.Index(e.Source, "${{") + 1
-			hi := strings.Index(e.Source, "}}") + 1
-			if e.Col < lo || e.Col > hi {
-				t.Errorf("col %d outside [%d,%d] in %q", e.Col, lo, hi, e.Source)
+			lo := strings.Index(e.Where.Source, "${{") + 1
+			hi := strings.Index(e.Where.Source, "}}") + 1
+			if e.Where.Col < lo || e.Where.Col > hi {
+				t.Errorf("col %d outside [%d,%d] in %q", e.Where.Col, lo, hi, e.Where.Source)
 			}
 		})
 	}
@@ -464,22 +464,22 @@ func TestBlockScalarPosition(t *testing.T) {
 		t.Fatalf("code %s", e.Code)
 	}
 	// `        echo ${{ nodes.nope.item }}` is file line 9; `${{` is at col 14.
-	if e.Line != 9 || e.Col != 14 {
-		t.Errorf("pos %d:%d, want 9:14", e.Line, e.Col)
+	if e.Where.Line != 9 || e.Where.Col != 14 {
+		t.Errorf("pos %d:%d, want 9:14", e.Where.Line, e.Where.Col)
 	}
-	if e.Source != "        echo ${{ nodes.nope.item }}" {
-		t.Errorf("source %q", e.Source)
+	if e.Where.Source != "        echo ${{ nodes.nope.item }}" {
+		t.Errorf("source %q", e.Where.Source)
 	}
 }
 
 func TestBlockScalarExprError(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n      run: |\n        echo one\n        echo ${{ 1 + }}\n")
-	if e.Code != "M3101" || e.Line != 9 {
-		t.Fatalf("got %s line %d: %s", e.Code, e.Line, e.Message)
+	if e.Code != "M3101" || e.Where.Line != 9 {
+		t.Fatalf("got %s line %d: %s", e.Code, e.Where.Line, e.Message)
 	}
 	// The error points inside the expression on the file line.
-	if e.Col < 14 || e.Col > len(e.Source) {
-		t.Errorf("col %d in %q", e.Col, e.Source)
+	if e.Where.Col < 14 || e.Where.Col > len(e.Where.Source) {
+		t.Errorf("col %d in %q", e.Where.Col, e.Where.Source)
 	}
 }
 
@@ -510,11 +510,11 @@ func TestNameRequired(t *testing.T) {
 	if e.Code != "M3002" || e.Message != `missing required key "name"` {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	if e.Line != 1 || e.Col != 1 || e.File != "/x/demo.mill.yaml" {
-		t.Errorf("pos %s:%d:%d, want 1:1", e.File, e.Line, e.Col)
+	if e.Where.Line != 1 || e.Where.Col != 1 || e.Where.File != "/x/demo.mill.yaml" {
+		t.Errorf("pos %s:%d:%d, want 1:1", e.Where.File, e.Where.Line, e.Where.Col)
 	}
-	if e.Help != "add: name: <kebab-case-id>" {
-		t.Errorf("help %q", e.Help)
+	if strings.Join(e.Help, "; ") != "add: name: <kebab-case-id>" {
+		t.Errorf("help %q", strings.Join(e.Help, "; "))
 	}
 }
 
@@ -531,14 +531,14 @@ func TestNameNotKebab(t *testing.T) {
 			if e.Code != "M1210" || e.Message != `pipeline name "`+val+`" must be lowercase kebab-case` {
 				t.Errorf("got %s: %s", e.Code, e.Message)
 			}
-			if e.Line != 2 || e.Col != 7 || e.File != "p.mill.yaml" {
-				t.Errorf("pos %s:%d:%d, want 2:7", e.File, e.Line, e.Col)
+			if e.Where.Line != 2 || e.Where.Col != 7 || e.Where.File != "p.mill.yaml" {
+				t.Errorf("pos %s:%d:%d, want 2:7", e.Where.File, e.Where.Line, e.Where.Col)
 			}
-			if e.Help != "use lowercase letters, digits and dashes, e.g. issue-to-pr" {
-				t.Errorf("help %q", e.Help)
+			if strings.Join(e.Help, "; ") != "use lowercase letters, digits and dashes, e.g. issue-to-pr" {
+				t.Errorf("help %q", strings.Join(e.Help, "; "))
 			}
-			if e.Source != "name: "+bad {
-				t.Errorf("source %q", e.Source)
+			if e.Where.Source != "name: "+bad {
+				t.Errorf("source %q", e.Where.Source)
 			}
 		})
 	}
@@ -566,11 +566,11 @@ func TestExprErrorPositionsShifted(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n"+c.with+"\n")
-			if e.Code != "M3101" || e.Line != c.line || e.Col != c.col {
-				t.Errorf("got %s %d:%d, want %d:%d", e.Code, e.Line, e.Col, c.line, c.col)
+			if e.Code != "M3101" || e.Where.Line != c.line || e.Where.Col != c.col {
+				t.Errorf("got %s %d:%d, want %d:%d", e.Code, e.Where.Line, e.Where.Col, c.line, c.col)
 			}
-			if !strings.Contains(e.Source, "${{ 1 + }}") {
-				t.Errorf("source %q", e.Source)
+			if !strings.Contains(e.Where.Source, "${{ 1 + }}") {
+				t.Errorf("source %q", e.Where.Source)
 			}
 		})
 	}
@@ -578,7 +578,7 @@ func TestExprErrorPositionsShifted(t *testing.T) {
 
 func TestBareNodesRefMapped(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    with:\n      x: ${{ nodes }}\n")
-	if e.Code != "M3101" || e.Line != 7 || e.File != "t.mill.yaml" {
-		t.Errorf("got %s %s:%d", e.Code, e.File, e.Line)
+	if e.Code != "M3101" || e.Where.Line != 7 || e.Where.File != "t.mill.yaml" {
+		t.Errorf("got %s %s:%d", e.Code, e.Where.File, e.Where.Line)
 	}
 }

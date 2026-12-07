@@ -130,7 +130,9 @@ func TestParseClaudeBad(t *testing.T) {
 	}
 	long := strings.Repeat("x", 500)
 	_, _, err := agents.ParseOutput(e, []byte(long))
-	if err == nil || !strings.Contains(err.Error(), strings.Repeat("x", 200)) || strings.Contains(err.Error(), strings.Repeat("x", 201)) {
+	// The preview is the cause, not the headline (spec §29.1 rule 5).
+	text := errs.Human(err)
+	if err == nil || !strings.Contains(text, strings.Repeat("x", 200)) || strings.Contains(text, strings.Repeat("x", 201)) {
 		t.Fatalf("want exactly first 200 bytes quoted, got %v", err)
 	}
 }

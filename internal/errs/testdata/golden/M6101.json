@@ -1,0 +1,1 @@
+{"error":{"code":"M6101","class":"not_found","message":"claude not found on PATH","where":{"node":"triage"},"suggestions":[],"help":["set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment"],"retryable":false,"cause":null,"docs":"mill explain M6101"}}

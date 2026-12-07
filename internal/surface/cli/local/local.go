@@ -9,7 +9,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -54,12 +53,10 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	src, err := os.ReadFile(o.File)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
-			return Result{}, &errs.Error{
-				Code: "M1201", Message: "pipeline file not found", File: o.File,
-				Help: "mill run <pipeline.mill.yaml>",
-			}
+			return Result{}, errs.New("M1201", "pipeline file not found").At(o.File, 0, 0).
+				WithHelp("mill run <pipeline.mill.yaml>")
 		}
-		return Result{}, &errs.Error{Code: "M1201", Message: "cannot read pipeline file: " + err.Error(), File: o.File}
+		return Result{}, errs.Wrap(err, "M2003", "cannot read pipeline file").At(o.File, 0, 0)
 	}
 	spec, err := pipeline.Parse(o.File, src)
 	if err != nil {
@@ -106,29 +103,17 @@ func checkInputs(declared []pipeline.InputDecl, given map[string]any) error {
 		if known[name] {
 			continue
 		}
-		return &errs.Error{
-			Code: "M1303", Message: fmt.Sprintf("unknown input %q", name),
-			Help: inputHelp(name, names),
+		e := errs.New("M1303", "unknown input %q", name)
+		switch near := errs.Nearest(name, names); {
+		case len(near) > 0:
+			return e.Suggest(near...)
+		case len(names) == 0:
+			return e.WithHelp("this pipeline declares no inputs")
+		default:
+			return e.WithHelp("declared inputs: " + strings.Join(names, ", "))
 		}
 	}
 	return nil
-}
-
-func inputHelp(name string, declared []string) string {
-	best, bestD := "", 3
-	for _, d := range declared {
-		if dist := levenshtein(name, d); dist < bestD {
-			best, bestD = d, dist
-		}
-	}
-	switch {
-	case best != "":
-		return "did you mean " + best
-	case len(declared) == 0:
-		return "this pipeline declares no inputs"
-	default:
-		return "declared inputs: " + strings.Join(declared, ", ")
-	}
 }
 
 func sortedKeys(m map[string]any) []string {
@@ -138,26 +123,4 @@ func sortedKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-// levenshtein is the edit distance between a and b (by rune).
-func levenshtein(a, b string) int {
-	ra, rb := []rune(a), []rune(b)
-	prev := make([]int, len(rb)+1)
-	for j := range prev {
-		prev[j] = j
-	}
-	for i := 1; i <= len(ra); i++ {
-		cur := make([]int, len(rb)+1)
-		cur[0] = i
-		for j := 1; j <= len(rb); j++ {
-			cost := 1
-			if ra[i-1] == rb[j-1] {
-				cost = 0
-			}
-			cur[j] = min(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
-		}
-		prev = cur
-	}
-	return prev[len(rb)]
 }

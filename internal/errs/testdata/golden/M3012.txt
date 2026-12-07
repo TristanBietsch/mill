@@ -1,0 +1,7 @@
+error[M3012]: unknown node "scann" in expression
+   ┌─ nightly.mill.yaml:14:21
+   │
+14 │       prompt: ${{ nodes.scann.items }}
+   │
+  did you mean  nodes.scan
+  help: mill explain M3012

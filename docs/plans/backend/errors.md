@@ -30,6 +30,8 @@ func As(err error) (*Error, bool)            // errors.As through any %w chain
 func ExitCode(err error, state core.State)    // in surface/cli/core: class + run state + reason → §17.2
 ```
 
+**As built (M1 slice A, 2026-11-13):** `New(code, format, args...)` and `Wrap(cause, code, format, args...)` take the class from the registry in `codes.go` (`WithClass` overrides it for codes whose class depends on the failure). Rendering is `errs.Human`, `errs.JSON` and `errs.ToObject` in L0; `cli/core.IO.Fail` writes them (T8). `errs.ExitCode(err)` maps the class only; a run's state and reason are mapped in `surface/cli`. `make errors-check` scans `MXXXX` string literals, not call sites. Reasons: [M1-engine-core.md](M1-engine-core.md).
+
 Rules [LG ch. 9]:
 
 1. **Create where the code is known.** The layer that understands what went wrong creates the `*errs.Error` with its code. Lower layers return plain Go errors (wrapped with `%w`) only when they can't know the user-level meaning.
@@ -48,7 +50,7 @@ A code range belongs to the layers that may create it. `make errors-check` enfor
 |---|---|---|---|
 | `M0xxx` | internal | any layer | boundary translators (rule 4); reducer on illegal transition |
 | `M1xxx` | CLI, selectors, arguments | L7, L3 (`store/index` selector resolution), L6 (selector in the daemon) | `surface/cli`, `index.Resolve` |
-| `M2xxx` | files and pipelines | L2 (parse), L3 (disk: M2002), L5 (`drafter`: M2212), L6 (`SavePipeline` conflict) | `pipeline.Parse`, `store` |
+| `M2xxx` | files and pipelines | L2 (parse), L3 (disk: M2002), L5 (`drafter`: M2212), L6 (`SavePipeline` conflict), L7 (`surface/cli` reading a file the user named: M2003) | `pipeline.Parse`, `store` |
 | `M3xxx` | lint and expressions | L2 | `pipeline.Lint`, `expr` |
 | `M4xxx` | runs and scheduling | L4 (budgets, timeouts, recovery), L5 (`trigger` arm: M4401) | `engine`, `engine/budget` |
 | `M5xxx` | parts and plugins | L5 | `parthost`, `plugins` |

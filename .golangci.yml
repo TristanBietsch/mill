@@ -124,9 +124,9 @@ linters:
         - pattern: ^time\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTimer|NewTicker)$
           msg: "use the injected clock.Clock (layers.md §3 rule 7); tests use the fake clock"
         - pattern: ^fmt\.Print(f|ln)?$
-          msg: "only surface/cli writes stdout in M0 (principle 6)"
+          msg: "only surface/cli/core writes stdout (principle 6)"
         - pattern: ^os\.(Stdout|Stderr)$
-          msg: "only surface/cli and cmd/* touch the process streams"
+          msg: "only surface/cli/core and cmd/* touch the process streams"
         - pattern: ^os\.(Getenv|LookupEnv|Environ)$
           msg: "env is read only in paths, config, secrets (env backend) and the step-env allowlist in proc/runner"
         - pattern: ^exec\.Command(Context)?$
@@ -157,11 +157,10 @@ linters:
           - noctx
         path: internal/proc/
         text: os/exec\.Command must not be called
-      # forbidigo exclusions, layers.md §8.3. M0 differs in one place: stdout
-      # is open to all of internal/surface/cli/ (M0 has no cli/core kit yet);
-      # M1 narrows it back to internal/surface/cli/core/.
+      # forbidigo exclusions, layers.md §8.3. Writes through injected writers
+      # (fmt.Fprint*) in surface/cli are caught by TestNoDirectWrites there.
       - {path: internal/clock/, linters: [forbidigo], text: "time\\."}
-      - {path: "internal/surface/cli/|cmd/", linters: [forbidigo], text: "fmt\\.Print|os\\.(Stdout|Stderr)"}
+      - {path: "internal/surface/cli/core/|cmd/", linters: [forbidigo], text: "fmt\\.Print|os\\.(Stdout|Stderr)"}
       - {path: "internal/paths/|internal/config/|internal/secrets/|internal/proc/|internal/runner/", linters: [forbidigo], text: "os\\.(Getenv|LookupEnv|Environ)"}
       - {path: "internal/proc/|internal/runner/|internal/workspace/|internal/daemonctl/", linters: [forbidigo], text: "exec\\.Command"}
       - {path: internal/mlog/, linters: [forbidigo], text: "slog\\."}

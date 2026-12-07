@@ -1,0 +1,2 @@
+error[M1308]: no pipeline file given
+  help: mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--json] [--store <dir>]  ·  mill explain M1308

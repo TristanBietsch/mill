@@ -128,8 +128,8 @@ func TestShNonJSON(t *testing.T) {
 			t.Errorf("message %q missing %q", e.Message, want)
 		}
 	}
-	if !strings.Contains(e.Help, "io: text") {
-		t.Errorf("help %q missing %q", e.Help, "io: text")
+	if !strings.Contains(strings.Join(e.Help, "; "), "io: text") {
+		t.Errorf("help %q missing %q", strings.Join(e.Help, "; "), "io: text")
 	}
 }
 
@@ -236,8 +236,8 @@ func TestShDirTildeNoStepHome(t *testing.T) {
 		if !strings.Contains(e.Message, `cannot expand "~": HOME is not set in the step environment`) {
 			t.Errorf("dir %q: message = %q", dir, e.Message)
 		}
-		if e.Help != "pass HOME through the step environment allowlist" {
-			t.Errorf("dir %q: help = %q", dir, e.Help)
+		if strings.Join(e.Help, "; ") != "pass HOME through the step environment allowlist" {
+			t.Errorf("dir %q: help = %q", dir, strings.Join(e.Help, "; "))
 		}
 	}
 }

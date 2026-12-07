@@ -1,5 +1,5 @@
 # copied from rex f792f1b, trimmed for mill M0
-.PHONY: test test-race vet lint vuln layering check
+.PHONY: test test-race vet lint vuln layering errors-check check
 
 # Lint tools run via `go run` at pinned versions so they're built with the
 # repo's Go toolchain (a golangci-lint built with an older Go can't read this
@@ -28,5 +28,12 @@ vuln:
 layering:
 	go test ./internal/archtest/
 
-# check is the gate: vet, race-enabled tests, lint, known vulns, layering.
-check: vet test-race lint vuln layering
+# errors-check keeps error codes honest (spec §29.11, errors.md §2): every
+# code is registered, used, documented, has goldens and is created in an
+# allowed layer. It also runs inside test and test-race.
+errors-check:
+	go test ./internal/errs/errscheck/
+
+# check is the gate: vet, race-enabled tests, lint, known vulns, layering,
+# error codes.
+check: vet test-race lint vuln layering errors-check

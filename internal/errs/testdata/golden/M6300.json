@@ -1,0 +1,1 @@
+{"error":{"code":"M6300","class":"agent","message":"agent \"claude\" failed","where":{"node":"triage"},"suggestions":[],"help":["run the agent by hand to check it is installed and signed in"],"retryable":false,"cause":{"message":"exit 1: not signed in"},"docs":"mill explain M6300"}}

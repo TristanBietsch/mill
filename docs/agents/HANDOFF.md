@@ -1,6 +1,6 @@
 # Handoff: start here
 
-For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress.
+For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slice A (errors, `mill explain`) is built on `feat/M1a-errors` (worktree `../mill-M1`), stacked on the M0 branch.
 
 ## 1. Onboarding order
 
@@ -63,7 +63,8 @@ If several worktrees lint at once, golangci-lint can fail on its lock. rex's fix
 | Backend plan `docs/plans/backend/` | accepted | decisions decided | Follow it for backend work (M0–M11) |
 | Backend layered refinement (`layers.md`, `references.md`, topic files) | accepted | 2026-11-12; D31–D41 decided (ADR-054) | Read `layers.md` before writing any package |
 | Mockups `mockups/` | done | v2 matches v2.2 (2026-11-12) | Read only; v1 is frozen |
-| M0 weekend prototype ([../plans/backend/M0-weekend-prototype.md](../plans/backend/M0-weekend-prototype.md)) | branch `feat/M0-weekend-prototype` | Tasks 1–10 done; first real run of `nightly-vuln-sweep-lite` passed 2026-11-13. Task 11 (3 nightly cron runs, `m0-findings.md`, PR) open | Don't start M1 until the M0 PR merges. Collect findings for `m0-findings.md` as you go |
+| M0 weekend prototype ([../plans/backend/M0-weekend-prototype.md](../plans/backend/M0-weekend-prototype.md)) | branch `feat/M0-weekend-prototype` | Tasks 1–10 done; first real run of `nightly-vuln-sweep-lite` passed 2026-11-13. Task 11 (3 nightly cron runs, `m0-findings.md`, PR) open | M1 branches stack on this one until it merges. Collect findings for `m0-findings.md` as you go |
+| M1 engine core ([../plans/backend/M1-engine-core.md](../plans/backend/M1-engine-core.md)) | branch `feat/M1a-errors` | Slice A (errors) built, `make check` green, PR not opened. Next: slice B (parts protocol), tasks to be written into the plan first | Errors are built with `errs.New`/`errs.Wrap` only; a new code needs a registry line, an explain page and a golden sample or `make errors-check` fails |
 
 ## 6. Next milestone: M0, the weekend prototype
 

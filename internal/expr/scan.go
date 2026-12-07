@@ -153,11 +153,5 @@ func lineCol(s string, off int) (line, col int) {
 // file position); the offset is also stated in the message.
 func posError(s string, off int, format string, args ...any) *errs.Error {
 	line, col := lineCol(s, off)
-	return &errs.Error{
-		Code:    codeExpr,
-		Message: fmt.Sprintf(format, args...) + fmt.Sprintf(" (offset %d)", off),
-		Line:    line,
-		Col:     col,
-		Source:  s,
-	}
+	return errs.New(codeExpr, "%s (offset %d)", fmt.Sprintf(format, args...), off).At("", line, col).Src(s)
 }

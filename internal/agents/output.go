@@ -32,11 +32,8 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 		if len(p) > previewBytes {
 			p = p[:previewBytes]
 		}
-		return &errs.Error{
-			Code:    "M6300",
-			Message: fmt.Sprintf("agent %q: %s; stdout starts with %q", e.ID, why, string(p)),
-			Help:    "run the agent by hand with the same arguments to see what it prints",
-		}
+		return errs.Wrap(fmt.Errorf("stdout starts with %q", string(p)), "M6300", "agent %q: %s", e.ID, why).
+			WithHelp("run the agent by hand with the same arguments to see what it prints")
 	}
 
 	dec := json.NewDecoder(bytes.NewReader(stdout))
@@ -47,11 +44,8 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 	}
 	if m, isMap := doc.(map[string]any); isMap && m["is_error"] == true {
 		reason, _ := m[resultKey(e.ResultPath)].(string)
-		return "", core.Usage{}, &errs.Error{
-			Code:    "M6300",
-			Message: fmt.Sprintf("%s reported an error: %s", e.ID, truncate(reason, previewBytes)),
-			Help:    "run the agent by hand to check it is installed, signed in and has credit",
-		}
+		return "", core.Usage{}, errs.New("M6300", "%s reported an error: %s", e.ID, truncate(reason, previewBytes)).
+			WithHelp("run the agent by hand to check it is installed, signed in and has credit")
 	}
 	v, ok := lookup(doc, e.ResultPath)
 	if !ok {

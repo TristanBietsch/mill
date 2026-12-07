@@ -22,7 +22,7 @@ const (
 	codeUnknownNode = "M3012"
 	codeUnknownIn   = "M3013"
 	codeExpr        = "M3101"
-	codeUnknownPart = "M5101"
+	codeUnknownPart = "M3010"
 )
 
 // Compile validates s and builds the Graph. Every string leaf of `with` and
@@ -274,11 +274,10 @@ func (c *compiler) unknownNode(id string, line, col int, where string) *errs.Err
 	} else {
 		msg += " in `in`"
 	}
-	help := "known nodes: " + strings.Join(ids, ", ")
 	if m := closest(id, ids); m != "" {
-		help = "did you mean " + prefix + m
+		return c.s.errAt(codeUnknownNode, msg, line, col, "").Suggest(prefix + m)
 	}
-	return c.s.errAt(codeUnknownNode, msg, line, col, help)
+	return c.s.errAt(codeUnknownNode, msg, line, col, "known nodes: "+strings.Join(ids, ", "))
 }
 
 func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
@@ -290,10 +289,11 @@ func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
 	if len(names) > 0 {
 		help = "known inputs: " + strings.Join(names, ", ")
 	}
+	msg := "unknown input " + strconv.Quote(name) + " in expression"
 	if m := closest(name, names); m != "" {
-		help = "did you mean inputs." + m
+		return c.s.errAt(codeUnknownIn, msg, line, col, "").Suggest("inputs." + m)
 	}
-	return c.s.errAt(codeUnknownIn, "unknown input "+strconv.Quote(name)+" in expression", line, col, help)
+	return c.s.errAt(codeUnknownIn, msg, line, col, help)
 }
 
 var offsetRe = regexp.MustCompile(` \(offset (\d+)\)$`)
@@ -311,7 +311,7 @@ func (c *compiler) mapExprErr(err error, str string, base Pos) error {
 		msg = msg[:m[0]]
 	}
 	line, col := c.s.strPos(base, str, off)
-	return c.s.errAt(ee.Code, msg, line, col, ee.Help)
+	return c.s.errAt(ee.Code, msg, line, col, "").WithHelp(ee.Help...)
 }
 
 // refOffset returns the byte offset of the "${{" of the first expression in

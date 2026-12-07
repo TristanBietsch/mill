@@ -1,0 +1,49 @@
+# a page, by code in any spelling
+exec mill explain M6101
+stdout '^M6101  agent CLI not installed$'
+stdout '^Fix$'
+! stderr .
+exec mill explain m6101
+stdout '^M6101  '
+exec mill explain 6101
+stdout '^M6101  '
+
+# every error names its own page
+! exec mill run nope.mill.yaml
+stderr 'mill explain M1201'
+
+# unknown code: suggestion on stderr, nothing on stdout
+! exec mill explain M6102
+stderr 'error\[M1310\]: no error code "M6102"'
+stderr 'did you mean  M6101'
+! stdout .
+
+# the list, whole and by area
+exec mill explain --list
+stdout '^M0001  internal      unexpected internal error$'
+stdout '^M3012  user  '
+exec mill explain --list --area agents
+stdout '^M6101  '
+! stdout '^M3'
+! exec mill explain --list --area agent
+stderr 'did you mean  agents'
+
+# --json: one object per line
+exec mill explain --list --area cli --json
+stdout '^\{"code":"M1201","class":"not_found","title":"pipeline not found","area":"cli"\}$'
+exec mill explain M3012 --json
+stdout '"page":"M3012  unknown node in expression\\n'
+
+# a failing command with --json prints the error object on stdout
+! exec mill explain nope --json
+stdout '^\{"error":\{"code":"M1310","class":"not_found"'
+! stderr .
+
+# typo in the command
+! exec mill explian M3012
+stderr 'error\[M1306\]: unknown command "explian"'
+stderr 'did you mean  explain'
+
+# no code
+! exec mill explain
+stderr 'error\[M1308\]'

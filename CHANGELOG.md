@@ -8,7 +8,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 No code yet; mill is at the spec stage. The first code entries arrive with the weekend prototype (`mill run` over `sh` and headless `agent` nodes).
 
+### Added
+
+- `mill explain <code>`: a page for every error code, with `--list`, `--area` and `--json`.
+- Errors print in one shape with a stable code, a did-you-mean when a name is close, and a next command. With `--json`, a failing command prints one `{"error":…}` object on stdout; a failed run's record carries the same object under `error`.
+
 ### Changed
+
+- Exit codes follow the error class (spec §17.2): a missing pipeline file exits 2, bad arguments and compile errors exit 5, a failed run exits 1.
 
 - docs: spec v2.3 (2026-11-12; ADR-055): settings, help and the new-pipeline wizard become full-screen pages following rex v2 (shared page frame, two panes, inspector and cross-section search in settings, help groups at full height with a filter, a step rail and graph preview for new pipeline); rules 1 and 10 rewritten; rex proposals that would change decided behavior are open questions 13–21.
 - docs: spec v2.2 (2026-11-12; ADR-045 to ADR-053): four-step new-pipeline wizard (start › shape › run › review, name last, dry run then edit, modal `hjkl`/`i`/`esc` keys, file import with type detection, duplicates start manual, n8n waits become handoffs), a local-LLM drafter through Ollama configured in `:settings` (`drafter.*`), and one nvim-style `:` command line on the last row of every screen (`/` is search only; the `λ` prompt is replaced by `:run` and `:pipe`; a pending confirm swallows `:`). New plans: `docs/plans/wizard.md`, `docs/plans/command-line.md`.

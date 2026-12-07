@@ -1,0 +1,1 @@
+{"error":{"code":"M0001","class":"internal","message":"internal error: this is a bug in mill","where":{},"suggestions":[],"help":["report it at https://github.com/TristanBietsch/mill/issues"],"retryable":false,"cause":{"message":"store: unexpected end of events.jsonl"},"docs":"mill explain M0001"}}

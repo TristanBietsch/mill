@@ -102,8 +102,8 @@ func TestAgentMissing(t *testing.T) {
 	if e.Message != "claude not found on PATH" {
 		t.Errorf("message = %q", e.Message)
 	}
-	if !strings.Contains(e.Help, "PATH=") || !strings.Contains(e.Help, "crontab") {
-		t.Errorf("help = %q, want PATH= and crontab", e.Help)
+	if !strings.Contains(strings.Join(e.Help, "; "), "PATH=") || !strings.Contains(strings.Join(e.Help, "; "), "crontab") {
+		t.Errorf("help = %q, want PATH= and crontab", strings.Join(e.Help, "; "))
 	}
 }
 
@@ -127,8 +127,8 @@ func TestAgentFails(t *testing.T) {
 	c.Stderr = &stderr
 	res, err := run(c)
 	e := wantCode(t, err, "M6300")
-	if !strings.Contains(e.Message, "exit 2") || !strings.Contains(e.Message, "boom") {
-		t.Errorf("message = %q, want exit 2 and boom", e.Message)
+	if !strings.Contains(e.Message, "exit 2") || e.Cause == nil || !strings.Contains(e.Cause.Error(), "boom") {
+		t.Errorf("message = %q cause = %v, want exit 2 and a boom cause", e.Message, e.Cause)
 	}
 	if res.ExitCode != 2 {
 		t.Errorf("exit code = %d", res.ExitCode)

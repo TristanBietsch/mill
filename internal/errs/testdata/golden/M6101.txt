@@ -1,0 +1,2 @@
+error[M6101]: claude not found on PATH
+  help: set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment  ·  mill explain M6101
