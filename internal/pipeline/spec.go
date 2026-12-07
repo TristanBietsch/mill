@@ -47,11 +47,17 @@ type NodeSpec struct {
 	ID, Uses, IO string
 	With         map[string]any
 	In           []string // nil when `in` is absent
+	Needs        []string
+	Mode         string // "", "batch" or "each"
+	Concurrency  int    // 0 when unset
+	When         string
+	OnError      string // "", "fail" or "continue"
 	Pos          Pos
 	WithPos      map[string]Pos
 
-	usesPos Pos
-	inPos   []Pos // parallel to In
+	usesPos, whenPos, concurrencyPos Pos
+	inPos                            []Pos // parallel to In
+	needsPos                         []Pos // parallel to Needs
 }
 
 // OutputSpec is one declared pipeline output: a name and an expression
@@ -78,15 +84,36 @@ type Graph struct {
 // part's output ports. Source marks a node with no references and no `in`.
 type Node struct {
 	ID, Uses, IO string
-	With         any
-	PerItem      map[string]any
-	PerItemSrc   map[string]string
-	In           []InRef
-	After        []string
-	Ports        []string
-	Source       bool
-	Pos          Pos
+	// Mode is ModeBatch or ModeEach, never empty. Light is the part's flag. Concurrency caps the live node-runs of
+	// an each node. When, if set, must evaluate to true for the node to
+	// run. OnError is what a failure of this node means for the run.
+	Mode        string
+	Concurrency int
+	When        *expr.Template
+	OnError     string
+	Light       bool
+	Agent       bool
+	With        any
+	PerItem     map[string]any
+	PerItemSrc  map[string]string
+	In          []InRef
+	After       []string
+	Ports       []string
+	Source      bool
+	Pos         Pos
 }
+
+// Node modes and error policies.
+const (
+	ModeBatch = "batch"
+	ModeEach  = "each"
+
+	OnErrorFail     = "fail"
+	OnErrorContinue = "continue"
+
+	// DefaultConcurrency is an each node's cap when it sets none.
+	DefaultConcurrency = 4
+)
 
 // InRef is one data input: an upstream node and one of its output ports.
 // An empty Port is the default: the node's "out" port, or every port of a

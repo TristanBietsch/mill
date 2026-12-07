@@ -13,6 +13,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/event"
 )
 
 var t0 = time.Date(2026, 11, 12, 10, 0, 0, 123456789, time.UTC)
@@ -50,15 +51,20 @@ func readLines(t *testing.T, path string) []string {
 
 func TestEventsSeq(t *testing.T) {
 	d, clk := newDir(t)
-	if err := d.Event("RunCreated", "", map[string]any{"log_v": 1}); err != nil {
+	first, err := d.Append("", event.RunCreated{LogV: 1})
+	if err != nil {
 		t.Fatal(err)
 	}
-	clk.Advance(time.Second)
-	if err := d.Event("NodeRunStarted", "a@1", nil); err != nil {
-		t.Fatal(err)
+	// The stamped event comes back for the caller to fold.
+	if first.Seq != 1 || first.TS.Format(time.RFC3339Nano) != "2026-11-12T10:00:00.123456789Z" {
+		t.Errorf("stamped event = %+v", first)
 	}
 	clk.Advance(time.Second)
-	if err := d.Event("RunFinished", "", map[string]any{"state": "done"}); err != nil {
+	if e, err := d.Append("a@1", event.NodeRunStarted{}); err != nil || e.Seq != 2 || e.NR != "a@1" {
+		t.Fatalf("%+v %v", e, err)
+	}
+	clk.Advance(time.Second)
+	if _, err := d.Append("", event.RunFinished{State: core.StateDone}); err != nil {
 		t.Fatal(err)
 	}
 	lines := readLines(t, filepath.Join(d.Path, "events.jsonl"))
@@ -108,7 +114,7 @@ func TestEventsConcurrent(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := d.Event("Note", "", map[string]int{"i": i}); err != nil {
+			if _, err := d.Append("", event.NodeExpanded{Node: "n", Count: i}); err != nil {
 				t.Error(err)
 			}
 		}()
@@ -131,8 +137,8 @@ func TestEventAfterClose(t *testing.T) {
 	if err := d.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.Event("Note", "", nil); err == nil {
-		t.Fatal("Event after Close: want error")
+	if _, err := d.Append("", event.NodeRunStarted{}); err == nil {
+		t.Fatal("Append after Close: want error")
 	}
 	if err := d.Close(); err != nil {
 		t.Fatalf("second Close: %v", err)

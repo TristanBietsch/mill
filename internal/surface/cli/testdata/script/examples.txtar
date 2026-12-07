@@ -29,6 +29,25 @@ stderr '– passed skipped \(branch not taken\)'
 exec mill run $EXAMPLES/check-and-branch.mill.yaml --input repo=$WORK --input test=true
 stdout '^\{"result":"tests pass in '
 
+# each-fanout: one node-run per item, output in input order; `when` gates a node.
+exec mill run $EXAMPLES/each-fanout.mill.yaml
+stdout '^\{"many":\["ALPHA!","BETA!","GAMMA!","DELTA!"\],"shouted":\["ALPHA","BETA","GAMMA","DELTA"\]\}$'
+stderr '✓ shout ×4 4 items '
+exec mill run $EXAMPLES/each-fanout.mill.yaml --input 'words=one two'
+stdout '^\{"many":\[\],"shouted":\["ONE","TWO"\]\}$'
+stderr '– many skipped \(when false\)'
+
+# nightly-vuln-sweep-lite with no findings: the agent is not called.
+cp bin/go-clean bin/go
+chmod 755 bin/go
+exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --input agent=echo --input repo=$WORK/repo --input notes=$WORK/clean
+stderr '– triage skipped \(when false\)'
+exec sh -c 'cat "$WORK"/clean/vuln-*.md'
+stdout '^No findings\.$'
+
+-- bin/go-clean --
+#!/bin/sh
+echo '{"config":{"scanner_name":"govulncheck"}}'
 -- three.jsonl --
 {"n":1}
 {"n":2}

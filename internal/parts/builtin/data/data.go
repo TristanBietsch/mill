@@ -65,7 +65,7 @@ func typeName(v any) string {
 //
 // with: expr (required; a value or a mapping of values, with ${{ item }}).
 func NewMap() partproto.Part {
-	return partproto.Each(partproto.Manifest{ID: "map", PerItem: []string{"expr"}, Flags: partproto.Flags{Idempotent: true}},
+	return partproto.Each(partproto.Manifest{ID: "map", PerItem: []string{"expr"}, Flags: partproto.Flags{Idempotent: true, Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
 			v, err := eval(c, "expr", it)
 			if err != nil {
@@ -83,7 +83,7 @@ func NewMap() partproto.Part {
 //
 // with: where (required, true or false).
 func NewFilter() partproto.Part {
-	return partproto.Each(partproto.Manifest{ID: "filter", PerItem: []string{"where"}, Flags: partproto.Flags{Idempotent: true}},
+	return partproto.Each(partproto.Manifest{ID: "filter", PerItem: []string{"where"}, Flags: partproto.Flags{Idempotent: true, Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
 			keep, err := test(c, "where", it)
 			if err != nil || !keep {
@@ -98,7 +98,7 @@ func NewFilter() partproto.Part {
 //
 // with: cond (required, true or false).
 func NewIf() partproto.Part {
-	return partproto.Each(partproto.Manifest{ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}, Flags: partproto.Flags{Idempotent: true}},
+	return partproto.Each(partproto.Manifest{ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}, Flags: partproto.Flags{Idempotent: true, Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
 			ok, err := test(c, "cond", it)
 			if err != nil {
@@ -114,7 +114,7 @@ func NewIf() partproto.Part {
 //
 // with: that (required, true or false), else (fail | route | drop).
 func NewAssert() partproto.Part {
-	return partproto.Each(partproto.Manifest{ID: "assert", Out: []string{partproto.PortOut, "else"}, PerItem: []string{"that"}, Flags: partproto.Flags{Idempotent: true}},
+	return partproto.Each(partproto.Manifest{ID: "assert", Out: []string{partproto.PortOut, "else"}, PerItem: []string{"that"}, Flags: partproto.Flags{Idempotent: true, Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
 			mode := "fail"
 			if v, set := c.Req.With["else"]; set && v != nil {
@@ -147,7 +147,7 @@ func NewAssert() partproto.Part {
 //
 // with: message (string, optional).
 func NewFail() partproto.Part {
-	return partproto.Batch(partproto.Manifest{ID: "fail"},
+	return partproto.Batch(partproto.Manifest{ID: "fail", Flags: partproto.Flags{Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, _ []core.Item) error {
 			msg, _ := c.Req.With["message"].(string)
 			if strings.TrimSpace(msg) == "" {
@@ -159,7 +159,7 @@ func NewFail() partproto.Part {
 
 // NewNoop returns the noop part: items pass through unchanged.
 func NewNoop() partproto.Part {
-	return partproto.Each(partproto.Manifest{ID: "noop", Flags: partproto.Flags{Idempotent: true}},
+	return partproto.Each(partproto.Manifest{ID: "noop", Flags: partproto.Flags{Idempotent: true, Light: true}},
 		func(_ context.Context, c *partproto.NodeCtx, it core.Item) error {
 			return c.EmitItem(partproto.PortOut, it)
 		})

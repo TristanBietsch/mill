@@ -132,6 +132,8 @@ Readiness (evaluated by the run actor after every terminal transition, O(out-deg
 
 ## 5. Scheduler and slots
 
+**As built (M1 slice C, 2026-11-13):** `engine/sched` is a mutex-guarded structure with an ordered wait list, not a goroutine: `Acquire(ctx, Request) (release, error)` grants every pool a request names at once or none, in `(Order, arrival)` order, passing over a request that does not fit. Pools built: `nodes`, `agents`, `node:<run>/<node>`. Not built yet: `runs`, `agent:<id>`, `runner:<id>`, `run-agents:<run>`, `parts:<id>`, run priority, the starvation reservation and breaker holds; across several runs (M2) the order key must become (priority, run age, topological index) and the reservation is needed. Reasons: [M1-engine-core.md](M1-engine-core.md), slice C.
+
 One goroutine, one ready queue across all runs.
 
 **Slot pools.**

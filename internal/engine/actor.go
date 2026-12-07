@@ -1,0 +1,781 @@
+package engine
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"maps"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/TristanBietsch/mill/internal/clock"
+	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/event"
+	"github.com/TristanBietsch/mill/internal/core/fold"
+	"github.com/TristanBietsch/mill/internal/engine/sched"
+	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/partproto"
+	"github.com/TristanBietsch/mill/internal/pipeline"
+	"github.com/TristanBietsch/mill/internal/store"
+)
+
+// Skip reasons (engine.md §4) and the reasons a node-run is cancelled.
+const (
+	reasonBranchNotTaken  = "branch_not_taken"
+	reasonUpstreamSkipped = "upstream_skipped"
+	reasonUpstreamFailed  = "upstream_failed"
+	reasonWhenFalse       = "when_false"
+	reasonCancelled       = "cancelled"
+	reasonFailFast        = "fail_fast"
+)
+
+// nodeStatus is where a node stands for the nodes that wait on it.
+type nodeStatus int
+
+const (
+	nodePending  nodeStatus = iota // not decided yet
+	nodeRunning                    // has live node-runs
+	nodeFinished                   // done, or failed under on_error: continue: its readers go on
+	nodeFailed                     // failed under on_error: fail: its readers never start
+	nodeSkipped
+	nodeCancelled
+)
+
+func (s nodeStatus) settled() bool { return s != nodePending && s != nodeRunning }
+
+// nodeState is the actor's view of one node.
+type nodeState struct {
+	n       *pipeline.Node
+	order   int // topological index
+	status  nodeStatus
+	runs    []*runState // in input order
+	live    int
+	started time.Time
+	ports   map[string][]core.Item // every finished node has all its ports here
+	all     []core.Item            // its items in emit order, node-run by node-run
+}
+
+// runState is one node-run.
+type runState struct {
+	nr    string
+	index int // input item index for each, -1 for batch
+	in    []core.Item
+	state core.State
+	items []core.Item // stored items, in emit order
+	exit  int
+	err   error
+}
+
+// input returns the items ref selects from a finished node: one port, or
+// for the default the "out" port when the node has it and every item when
+// it does not.
+func (ns *nodeState) input(ref pipeline.InRef) []core.Item {
+	port := ref.Port
+	if port == "" {
+		if _, ok := ns.ports[partproto.PortOut]; !ok {
+			return ns.all
+		}
+		port = partproto.PortOut
+	}
+	return ns.ports[port]
+}
+
+// branching reports whether the node's part has ports besides "out".
+func (ns *nodeState) branching() bool {
+	return len(ns.n.Ports) != 1 || ns.n.Ports[0] != partproto.PortOut
+}
+
+// report is what a worker sends the actor.
+type report struct {
+	run *runState
+	ns  *nodeState
+	// granted is set when the worker has its slots and asks to start. The
+	// actor answers on ack: false means the run is stopping.
+	granted bool
+	ack     chan bool
+	// The rest is the node-run's outcome (granted is false).
+	out outcome
+}
+
+// outcome is how a node-run ended.
+type outcome struct {
+	notStarted bool // never got slots, or was told not to start
+	cancelled  bool // the work context ended while it ran
+	items      []emitted
+	done       *partproto.DoneInfo
+	fail       *partproto.Failure
+	err        error // could not run the session at all
+	dur        time.Duration
+}
+
+// actor owns one run. Everything in it is touched only by the goroutine
+// that called Run; workers reach it through inbox.
+type actor struct {
+	g      *pipeline.Graph
+	opt    Options
+	clk    clock.Clock
+	prog   io.Writer
+	id     core.RunID
+	rd     *store.RunDir
+	sched  *sched.Scheduler
+	inputs map[string]any
+
+	ctx      context.Context // the caller's: its end means cancelled
+	work     context.Context // ends on cancel and on the first failure
+	stopWork context.CancelFunc
+
+	state   fold.Run // the fold of every event appended
+	nodes   map[string]*nodeState
+	vars    map[string]expr.NodeVars
+	byID    map[string]core.Item // every stored item by id, for lineage
+	inbox   chan report
+	live    int
+	failure error // the first failure that fails the run
+	stdin   bool  // the run's stdin items were handed to a source
+
+	workers sync.WaitGroup
+}
+
+// Run executes g. Independent nodes run at the same time; an each node runs
+// once per input item. The first failure of a node with on_error: fail
+// cancels what is live and fails the run. The run directory (events, items,
+// logs, run.json) is always completed, also on failure and cancel, and Run
+// does not return before every worker has stopped.
+func Run(ctx context.Context, g *pipeline.Graph, opt Options) Result {
+	a := &actor{
+		g: g, opt: opt, clk: opt.Clock, prog: opt.Progress, sched: opt.Sched, ctx: ctx,
+		nodes: make(map[string]*nodeState, len(g.Nodes)), vars: map[string]expr.NodeVars{},
+		byID: map[string]core.Item{}, inbox: make(chan report, 64),
+	}
+	if a.prog == nil {
+		a.prog = io.Discard
+	}
+	if a.opt.Out == nil {
+		a.opt.Out = io.Discard
+	}
+	a.opt.Out = &lockedWriter{w: a.opt.Out}
+	if a.sched == nil {
+		a.sched = NewScheduler()
+	}
+	for i, n := range g.Nodes {
+		a.nodes[n.ID] = &nodeState{n: n, order: i}
+	}
+
+	inputs, err := resolveInputs(g, opt.Inputs)
+	if err != nil {
+		return Result{State: core.StateFailed, Err: err}
+	}
+	a.inputs = inputs
+
+	a.id = core.NewRunID()
+	rd, err := store.Create(opt.StoreRoot, a.id, a.clk)
+	if err != nil {
+		return Result{State: core.StateFailed, Err: err}
+	}
+	defer func() { _ = rd.Close() }()
+	a.rd = rd
+	a.work, a.stopWork = context.WithCancel(ctx)
+	defer a.stopWork()
+
+	started := a.clk.Now()
+	a.loop()
+	a.workers.Wait()
+	return a.finish(started)
+}
+
+// loop runs the run: start what is ready, take reports, repeat until
+// nothing is live. It never leaves while a worker is out, whatever failed,
+// so no report is ever sent to nobody.
+func (a *actor) loop() {
+	if err := a.rd.WriteJSON("inputs.json", a.inputs); err != nil {
+		a.fail(err)
+	}
+	a.append("", event.RunCreated{
+		LogV: event.LogV, Run: a.id, Pipeline: a.g.Name, BundleHash: a.g.BundleHash, Local: true,
+	})
+	fmt.Fprintf(a.prog, "≋ %s %s\n", a.g.Name, shortID(a.id))
+
+	a.schedule()
+	for a.live > 0 {
+		m := <-a.inbox
+		if m.granted {
+			m.ack <- a.start(m)
+			continue
+		}
+		a.finished(m)
+		a.schedule()
+	}
+}
+
+// stopping reports whether the run has been cancelled or has failed:
+// nothing new starts.
+func (a *actor) stopping() bool { return a.failure != nil || a.ctx.Err() != nil }
+
+// fail records the failure that fails the run (the first one wins) and
+// cancels everything live.
+func (a *actor) fail(err error) {
+	if a.failure == nil {
+		a.failure = err
+	}
+	a.stopWork()
+}
+
+// append writes one event and folds it into the run's state. A failure to
+// write or an event the reducer refuses fails the run.
+func (a *actor) append(nr string, p event.Payload) {
+	e, err := a.rd.Append(nr, p)
+	if err != nil {
+		a.fail(err)
+		return
+	}
+	next, err := fold.Apply(a.state, e)
+	if err != nil {
+		a.fail(errs.Internal(err))
+		return
+	}
+	a.state = next
+}
+
+// schedule decides every pending node whose upstream is settled, in
+// topological order: skip it, fail it, or expand it into node-runs and
+// start their workers (engine.md §4).
+func (a *actor) schedule() {
+	for _, n := range a.g.Nodes {
+		ns := a.nodes[n.ID]
+		if ns.status != nodePending || a.stopping() || !a.ready(n) {
+			continue
+		}
+		if a.upstream(n, func(up *nodeState) bool { return up.status == nodeFailed || up.status == nodeCancelled }) {
+			continue // decided when the run ends: skipped(upstream_failed)
+		}
+		if reason := a.skipReason(n); reason != "" {
+			a.skip(ns, reason)
+			continue
+		}
+		in := a.gather(n)
+		items, err := decodeAll(in)
+		if err != nil { // the guard checked every item
+			a.failNode(ns, errs.Internal(fmt.Errorf("node %q: input item is not valid JSON: %w", n.ID, err)))
+			continue
+		}
+		vars := expr.Vars{Inputs: a.inputs, Items: items, Nodes: a.vars, Now: a.clk.Now()}
+		if n.When != nil {
+			ok, err := evalWhen(n, vars)
+			if err != nil {
+				a.failNode(ns, err)
+				continue
+			}
+			if !ok {
+				a.skip(ns, reasonWhenFalse)
+				continue
+			}
+		}
+		a.expand(ns, in, items)
+	}
+}
+
+// ready reports whether every node n waits for is settled.
+func (a *actor) ready(n *pipeline.Node) bool {
+	return !a.upstream(n, func(up *nodeState) bool { return !up.status.settled() })
+}
+
+// upstream reports whether f holds for any node n waits for or reads from.
+func (a *actor) upstream(n *pipeline.Node, f func(*nodeState) bool) bool {
+	for _, id := range n.After {
+		if f(a.nodes[id]) {
+			return true
+		}
+	}
+	for _, ref := range n.In {
+		if f(a.nodes[ref.Node]) {
+			return true
+		}
+	}
+	return false
+}
+
+// skipReason says why n does not run, or "" when it does. A node is skipped
+// when every input it reads is closed to it: the upstream node was skipped,
+// or the input is a port of a branching part that got no items. A plain
+// part that emitted nothing does not skip its readers.
+func (a *actor) skipReason(n *pipeline.Node) string {
+	if len(n.In) == 0 {
+		return ""
+	}
+	reason := reasonUpstreamSkipped
+	for _, ref := range n.In {
+		up := a.nodes[ref.Node]
+		switch {
+		case up.status == nodeSkipped:
+		case up.branching() && len(up.input(ref)) == 0:
+			reason = reasonBranchNotTaken
+		default:
+			return ""
+		}
+	}
+	return reason
+}
+
+// gather collects n's input items. Only the first source in the run gets
+// the run's stdin items.
+func (a *actor) gather(n *pipeline.Node) []core.Item {
+	var in []core.Item
+	if n.Source {
+		if !a.stdin {
+			for _, raw := range a.opt.Stdin {
+				in = append(in, core.Item{Data: raw})
+			}
+		}
+		a.stdin = true
+		return in
+	}
+	for _, ref := range n.In {
+		in = append(in, a.nodes[ref.Node].input(ref)...)
+	}
+	return in
+}
+
+// evalWhen evaluates n's `when`, which must be true or false.
+func evalWhen(n *pipeline.Node, v expr.Vars) (bool, error) {
+	val, err := n.When.Eval(v)
+	if err != nil {
+		return false, withContext(err, fmt.Sprintf("node %q, when", n.ID))
+	}
+	b, ok := val.(bool)
+	if !ok {
+		return false, errs.New(codeExpr, "node %q: `when` must be true or false, got %T", n.ID, val).InNode(n.ID).
+			WithHelp("compare it: when: ${{ size(items) > 0 }}")
+	}
+	return b, nil
+}
+
+// skip records a node that does not run. Its readers see a node with no
+// items.
+func (a *actor) skip(ns *nodeState, reason string) {
+	a.append(ns.n.ID+"@1", event.NodeRunSkipped{Node: ns.n.ID, Part: ns.n.Uses, Reason: reason})
+	fmt.Fprintf(a.prog, "  – %s skipped (%s)\n", ns.n.ID, strings.ReplaceAll(reason, "_", " "))
+	a.settle(ns, nodeSkipped, core.StateSkipped, 0)
+}
+
+// failNode fails a node before any of its node-runs started (a bad `when`,
+// a part that is not registered): one node-run is recorded so the log shows
+// which node broke the run.
+func (a *actor) failNode(ns *nodeState, err error) {
+	run := &runState{nr: ns.n.ID + "@1", index: -1, state: core.StateFailed, err: err}
+	ns.runs, ns.started = []*runState{run}, a.clk.Now()
+	a.append("", event.NodeExpanded{Node: ns.n.ID, Count: 1})
+	a.append(run.nr, event.NodeRunCreated{Node: ns.n.ID, Attempt: 1, Mode: ns.n.Mode, Part: ns.n.Uses})
+	a.append(run.nr, event.NodeRunFinished{State: core.StateFailed, ItemsOut: map[string]int{}, Error: errObject(err)})
+	a.complete(ns)
+}
+
+// expand turns a node into its node-runs and starts a worker for each: one
+// for a batch node, one per input item for an each node.
+func (a *actor) expand(ns *nodeState, in []core.Item, items []any) {
+	n := ns.n
+	part, ok := a.opt.Parts.Lookup(n.Uses)
+	if !ok {
+		a.failNode(ns, errs.New(codeUnknownPart, "node %q uses unknown part %q", n.ID, n.Uses).InNode(n.ID))
+		return
+	}
+	ns.status, ns.started = nodeRunning, a.clk.Now()
+	if n.Mode == pipeline.ModeEach {
+		for i := range in {
+			ns.runs = append(ns.runs, &runState{nr: fmt.Sprintf("%s[%d]@1", n.ID, i), index: i, in: in[i : i+1]})
+		}
+	} else {
+		ns.runs = []*runState{{nr: n.ID + "@1", index: -1, in: in}}
+	}
+	a.append("", event.NodeExpanded{Node: n.ID, Count: len(ns.runs)})
+	if len(ns.runs) == 0 { // an each node with no items is done at once
+		a.complete(ns)
+		return
+	}
+
+	req := sched.Request{Order: ns.order}
+	if !n.Light {
+		req.Pools = append(req.Pools, sched.Pool{Name: PoolNodes})
+	}
+	if n.Agent {
+		req.Pools = append(req.Pools, sched.Pool{Name: PoolAgents})
+	}
+	if n.Mode == pipeline.ModeEach {
+		req.Pools = append(req.Pools, sched.Pool{Name: "node:" + string(a.id) + "/" + n.ID, Size: n.Concurrency})
+	}
+	base := expr.Vars{Inputs: a.inputs, Items: items, Nodes: maps.Clone(a.vars), Now: ns.started}
+	for _, run := range ns.runs {
+		var item *int
+		vars := base
+		switch {
+		case run.index >= 0:
+			item = &run.index
+			vars.Item = items[run.index]
+			vars.Nodes = a.lineage(base.Nodes, run.in[0])
+		case len(items) > 0:
+			vars.Item = items[0]
+		}
+		a.append(run.nr, event.NodeRunCreated{Node: n.ID, Attempt: 1, Item: item, Mode: n.Mode, Part: n.Uses})
+		ns.live++
+		a.live++
+		a.workers.Add(1)
+		go a.worker(ns, run, part, req, vars)
+	}
+}
+
+// lineage returns nodes with, for every node the item descends from, that
+// node's `item` set to the ancestor (spec §8): inside an each node-run,
+// nodes.x.item is the item of x this one came from, not x's first.
+func (a *actor) lineage(nodes map[string]expr.NodeVars, it core.Item) map[string]expr.NodeVars {
+	if it.Meta.ID == "" {
+		return nodes
+	}
+	const maxWalk = 10_000
+	out := maps.Clone(nodes)
+	seen := map[string]bool{}
+	queue := []string{it.Meta.ID}
+	for walked := 0; len(queue) > 0 && walked < maxWalk; walked++ {
+		id := queue[0]
+		queue = queue[1:]
+		anc, ok := a.byID[id]
+		if !ok {
+			continue
+		}
+		if node := anc.Meta.Node; !seen[node] {
+			seen[node] = true
+			if decoded, err := decodeAll([]core.Item{anc}); err == nil {
+				nv := out[node]
+				nv.Item = decoded[0]
+				out[node] = nv
+			}
+		}
+		queue = append(queue, anc.Meta.Parents...)
+	}
+	return out
+}
+
+// start answers a worker that has its slots: true and a NodeRunStarted
+// event, or false when the run is stopping.
+func (a *actor) start(m report) bool {
+	if a.stopping() {
+		return false
+	}
+	a.append(m.run.nr, event.NodeRunStarted{})
+	return !a.stopping() // the append itself may have failed the run
+}
+
+// finished takes a node-run's outcome: it stores its items, records the
+// event, and completes the node when this was its last node-run.
+func (a *actor) finished(m report) {
+	ns, run, o := m.ns, m.run, m.out
+	a.live--
+	ns.live--
+
+	run.state = core.StateDone
+	reason := ""
+	switch {
+	case o.notStarted || o.cancelled:
+		run.state, reason = core.StateCancelled, reasonFailFast
+		if a.ctx.Err() != nil {
+			reason = reasonCancelled
+		}
+	case o.err != nil:
+		run.state, run.err = core.StateFailed, o.err
+	case o.fail != nil:
+		run.state, run.err, run.exit = core.StateFailed, o.fail.Err(ns.n.ID), o.fail.ExitCode
+	case o.done != nil:
+		run.exit = o.done.ExitCode
+	default:
+		run.state, run.err = core.StateFailed, errs.Internal(fmt.Errorf("node %q: part %s ended without Done or Fail", ns.n.ID, ns.n.Uses))
+	}
+
+	counts := map[string]int{}
+	if run.state == core.StateDone {
+		items, err := a.storeItems(ns.n, run, o.items)
+		if err != nil {
+			run.state, run.err = core.StateFailed, err
+		} else {
+			run.items = items
+			for _, it := range items {
+				counts[it.Meta.Port]++
+			}
+			for _, p := range ns.n.Ports {
+				counts[p] += 0
+			}
+		}
+	}
+	a.append(run.nr, event.NodeRunFinished{
+		State: run.state, Reason: reason, ExitCode: run.exit,
+		DurationMS: o.dur.Milliseconds(), ItemsOut: counts, Error: errObject(run.err),
+	})
+	// Fail fast: the first failure of an on_error: fail node cancels what is
+	// live at once, before the rest of its node-runs report.
+	if run.state == core.StateFailed && ns.n.OnError == pipeline.OnErrorFail {
+		a.fail(run.err)
+	}
+	if ns.live == 0 {
+		a.complete(ns)
+	}
+}
+
+// complete settles a node whose node-runs have all ended.
+func (a *actor) complete(ns *nodeState) {
+	var firstErr error
+	var cancelled bool
+	exit := 0
+	for _, run := range ns.runs {
+		if run.state == core.StateFailed && firstErr == nil {
+			firstErr = run.err
+		}
+		if run.state == core.StateCancelled {
+			cancelled = true
+		}
+		if run.index < 0 {
+			exit = run.exit
+		}
+	}
+	dur := a.clk.Now().Sub(ns.started)
+	switch {
+	case firstErr != nil && ns.n.OnError == pipeline.OnErrorFail:
+		a.fail(firstErr)
+		fmt.Fprintf(a.prog, "  ✗ %s %s\n", ns.n.ID, failLabel(core.StateFailed, firstErr))
+		a.settle(ns, nodeFailed, core.StateFailed, exit)
+	case cancelled:
+		fmt.Fprintf(a.prog, "  ✗ %s cancelled\n", ns.n.ID)
+		a.settle(ns, nodeCancelled, core.StateCancelled, exit)
+	case firstErr != nil: // on_error: continue
+		fmt.Fprintf(a.prog, "  ! %s %s (continuing) %s\n", ns.n.ID, failLabel(core.StateFailed, firstErr), a.itemsLabel(ns))
+		a.settle(ns, nodeFinished, core.StateFailed, exit)
+	default:
+		a.settle(ns, nodeFinished, core.StateDone, exit)
+		fmt.Fprintf(a.prog, "  ✓ %s %s %s\n", ns.n.ID, a.itemsLabel(ns), fmtDur(dur))
+	}
+}
+
+// settle gives a node its final status and publishes what its readers and
+// expressions see: its items per port, concatenated node-run by node-run in
+// input order, and nodes.<id>.
+func (a *actor) settle(ns *nodeState, status nodeStatus, state core.State, exit int) {
+	ns.status = status
+	ns.ports = make(map[string][]core.Item, len(ns.n.Ports))
+	for _, p := range ns.n.Ports {
+		ns.ports[p] = nil
+	}
+	ns.all = nil
+	for _, run := range ns.runs {
+		for _, it := range run.items {
+			ns.ports[it.Meta.Port] = append(ns.ports[it.Meta.Port], it)
+			ns.all = append(ns.all, it)
+		}
+	}
+	nv := expr.NodeVars{State: string(state), ExitCode: exit}
+	if decoded, err := decodeAll(ns.all); err == nil { // the guard checked every item
+		nv.Items = decoded
+		if len(decoded) > 0 {
+			nv.Item = decoded[0]
+		}
+	}
+	a.vars[ns.n.ID] = nv
+}
+
+// itemsLabel is the progress text for a finished node: "3 items", for a
+// part with named ports "true 1 · false 2", with "×N" for an each node.
+func (a *actor) itemsLabel(ns *nodeState) string {
+	var b strings.Builder
+	if ns.n.Mode == pipeline.ModeEach {
+		fmt.Fprintf(&b, "×%d ", len(ns.runs))
+	}
+	if !ns.branching() {
+		fmt.Fprintf(&b, "%d items", a.count(ns, partproto.PortOut))
+		return b.String()
+	}
+	for i, p := range ns.n.Ports {
+		if i > 0 {
+			b.WriteString(" · ")
+		}
+		fmt.Fprintf(&b, "%s %d", p, a.count(ns, p))
+	}
+	return b.String()
+}
+
+// count is how many items the node's finished node-runs put on port.
+func (a *actor) count(ns *nodeState, port string) int {
+	n := 0
+	for _, run := range ns.runs {
+		for _, it := range run.items {
+			if it.Meta.Port == port {
+				n++
+			}
+		}
+	}
+	return n
+}
+
+// storeItems gives a node-run's emitted items their meta and writes them to
+// the run directory, one file per port. An item's parents are the node-run's
+// inputs; an item with no workspace of its own inherits the one all its
+// parents share.
+func (a *actor) storeItems(n *pipeline.Node, run *runState, out []emitted) ([]core.Item, error) {
+	var parents []string
+	var ws *core.WorkspaceRef
+	for i, it := range run.in {
+		if it.Meta.ID != "" {
+			parents = append(parents, it.Meta.ID)
+		}
+		switch {
+		case i == 0:
+			ws = it.WS
+		case ws != nil && (it.WS == nil || it.WS.ID != ws.ID):
+			ws = nil
+		}
+	}
+	ts := a.clk.Now()
+	byPort := make(map[string][]core.Item, len(n.Ports))
+	for _, p := range n.Ports {
+		byPort[p] = nil
+	}
+	items := make([]core.Item, 0, len(out))
+	for _, e := range out {
+		it := e.item
+		idx := len(byPort[e.port])
+		it.Meta = core.ItemMeta{
+			ID:  fmt.Sprintf("%s/%s/%d", run.nr, e.port, idx),
+			Run: a.id, Node: n.ID, Port: e.port, Index: idx, Parents: parents, TS: ts,
+		}
+		if it.WS == nil {
+			it.WS = ws
+		}
+		byPort[e.port] = append(byPort[e.port], it)
+		items = append(items, it)
+	}
+	for port, its := range byPort {
+		if err := a.rd.WriteItems(run.nr, port, its); err != nil {
+			return nil, err
+		}
+	}
+	for _, it := range items {
+		a.byID[it.Meta.ID] = it
+	}
+	return items, nil
+}
+
+// finish ends the run: it marks what a failure kept from running, evaluates
+// the outputs, and writes RunFinished and run.json, whatever the outcome.
+func (a *actor) finish(started time.Time) Result {
+	state := core.StateDone
+	switch {
+	case a.ctx.Err() != nil:
+		state = core.StateCancelled
+	case a.failure != nil:
+		state = core.StateFailed
+		a.skipDownstreamOfFailures()
+	}
+
+	outputs, err := a.evalOutputs(state == core.StateDone)
+	if err != nil && state == core.StateDone {
+		state, a.failure = core.StateFailed, err
+	}
+
+	ended := a.clk.Now()
+	res := Result{RunID: a.id, State: state, Outputs: outputs, Dir: a.rd.Path}
+	fin := event.RunFinished{State: state, DurationMS: ended.Sub(started).Milliseconds()}
+	if state == core.StateCancelled {
+		res.Err, fin.Reason = a.ctx.Err(), reasonCancelled
+	}
+	if state == core.StateFailed {
+		res.Err, fin.Error = a.failure, errObject(a.failure)
+	}
+	if e, err := a.rd.Append("", fin); err != nil {
+		if res.Err == nil {
+			res.State, res.Err = core.StateFailed, err
+		}
+	} else if next, ferr := fold.Apply(a.state, e); ferr == nil {
+		a.state = next
+	} else if res.Err == nil {
+		res.State, res.Err = core.StateFailed, errs.Internal(ferr)
+	}
+	rec := map[string]any{
+		"run": string(a.id), "pipeline": a.g.Name, "state": string(res.State), "outputs": outputs,
+		"started_at":  started.UTC().Format(time.RFC3339Nano),
+		"finished_at": ended.UTC().Format(time.RFC3339Nano),
+	}
+	if err := a.rd.WriteJSON("run.json", rec); err != nil && res.Err == nil {
+		res.State, res.Err = core.StateFailed, err
+	}
+	res.state = a.state
+	return res
+}
+
+// skipDownstreamOfFailures records, for a failed run, the nodes that never
+// started because a node they depend on failed. Nodes that were merely not
+// reached stay pending (they have no event).
+func (a *actor) skipDownstreamOfFailures() {
+	blocked := map[string]bool{}
+	for _, n := range a.g.Nodes { // topological order: one pass is enough
+		ns := a.nodes[n.ID]
+		if ns.status == nodeFailed {
+			blocked[n.ID] = true
+			continue
+		}
+		if ns.status != nodePending {
+			continue
+		}
+		if a.upstream(n, func(up *nodeState) bool { return blocked[up.n.ID] }) {
+			blocked[n.ID] = true
+			a.append(n.ID+"@1", event.NodeRunSkipped{Node: n.ID, Part: n.Uses, Reason: reasonUpstreamFailed})
+			fmt.Fprintf(a.prog, "  – %s skipped (upstream failed)\n", n.ID)
+			ns.status = nodeSkipped
+		}
+	}
+}
+
+// evalOutputs evaluates the pipeline's outputs. An output that reads a node
+// with no items (skipped, failed, never started) is null rather than an
+// error. With strict unset, any other error also gives null: outputs of a
+// run that did not finish are best effort.
+func (a *actor) evalOutputs(strict bool) (map[string]any, error) {
+	outs := make(map[string]any, len(a.g.Outputs))
+	v := expr.Vars{Inputs: a.inputs, Nodes: a.vars, Now: a.clk.Now()}
+	for _, o := range a.g.Outputs {
+		val, err := o.Expr.Eval(v)
+		if err != nil {
+			empty := false
+			for _, id := range o.Expr.Refs().Nodes {
+				if len(a.vars[id].Items) == 0 {
+					empty = true
+				}
+			}
+			if strict && !empty {
+				return outs, withContext(err, fmt.Sprintf("output %q", o.Name))
+			}
+			val = nil
+		}
+		outs[o.Name] = val
+	}
+	return outs, nil
+}
+
+// errObject is err as a §29.3 object for an event, nil for no error.
+func errObject(err error) *errs.Object {
+	if err == nil {
+		return nil
+	}
+	e, ok := errs.As(err)
+	if !ok {
+		e = errs.Internal(err)
+	}
+	return errs.ToObject(e)
+}
+
+// lockedWriter serializes writes from node-runs that share mill's stdout.
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
+}

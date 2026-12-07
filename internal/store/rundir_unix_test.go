@@ -11,6 +11,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/event"
 )
 
 func TestPerms(t *testing.T) {
@@ -23,7 +24,7 @@ func TestPerms(t *testing.T) {
 		t.Fatalf("Create: %v", err)
 	}
 	t.Cleanup(func() { _ = d.Close() })
-	if err := d.Event("RunCreated", "", nil); err != nil {
+	if _, err := d.Append("", event.RunCreated{LogV: 1}); err != nil {
 		t.Fatal(err)
 	}
 	if err := d.WriteItems("a@1", "out", []core.Item{{Data: json.RawMessage(`1`)}}); err != nil {
