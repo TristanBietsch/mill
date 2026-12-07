@@ -82,20 +82,20 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 - (Moved by [M1-engine-core.md](M1-engine-core.md) D1–D3, D9: store group commit, the item commit protocol and `run.lock` to M2; `store/cas`, `redact` and the secrets broker to M3; `max_wall`, `max_nodes` to 1.x. The `retry-rate-limit` example needs agent error classes from slice E.)
 - (1.0 trim, [M1-engine-core.md](M1-engine-core.md) B1, B3, B7: `take`, `split`, `jq`, `stdin`, `io: envelope` and `partproto/loopback` move to 1.x.)
 - Parts: `sh`, `exec`, `check`, `map`, `filter`, `take`, `split`, `jq`, `if`, `assert`, `fail`, `noop`, `agent`, `stdin`, `stdout`; full `partproto` (Open/Session/Emitter) with loopback and conformance.
-- Observability basics: `mlog` with fields, `metrics` registry with the L3/L4 instruments ([observability.md](observability.md) §5).
-- CLI: `mill run --local` (+ `--stdin`, `--each`, `--json`, `--dry-run` skeleton), `mill lint`, `mill explain`, `mill runs --store`.
+- Observability basics: `mlog` with fields, `metrics` registry with the L3/L4 instruments ([observability.md](observability.md) §5). (Moved to M2 by [M1-engine-core.md](M1-engine-core.md) F10: their readers are `milld.log` and the `Stats` intent.)
+- CLI: `mill run --local` (+ `--stdin`, `--json`), `mill lint`, `mill explain`. (Slice F: `--each` is 1.x (F2), `--dry-run` moves to M3 (F3), `mill runs --store` to M2 (F9).)
 - `clock` fake, `testenv`, echo agent, testscript harness, CI gate on three OSes.
 
-**Packages by layer:** L0 `errs clock paths mlog version metrics lock proc redact wire/jsonl` (complete) · L1 `core core/event core/fold partproto partproto/loopback partproto/conformance` (complete) · L2 `expr schema pipeline pipeline/ir` · L3 `store store/cas` · L4 `engine engine/sched engine/budget engine/retry runner runner/local secrets` · L5 `parthost parts/builtin/* agents config luaapi` · L7 `surface/cli surface/cli/core surface/cli/local` · T `testutil archtest`.
+**Packages by layer:** L0 `errs clock paths version lock proc redact wire/jsonl` (complete) · L1 `core core/event core/fold partproto partproto/loopback partproto/conformance` (complete) · L2 `expr schema pipeline pipeline/ir` · L3 `store store/cas` · L4 `engine engine/sched engine/budget engine/retry runner runner/local secrets` · L5 `parthost parts/builtin/* agents config luaapi` · L7 `surface/cli surface/cli/core surface/cli/local` · T `testutil archtest`.
 
-**Fitness functions added:** archtest A4, A5, A7, A9 (third-party allowlists), A11 (exception ratchet with `internal/version/milestone.txt`), A14; every depguard rule in [layers.md](layers.md) §8.2; every forbidigo rule; coverage floors per layer (D39); `errors-check` with code-range-by-layer; goleak in every `TestMain`; `sched.AssertDrained` in every engine test; benchmarks B1–B8, B11, B16 baselined.
+**Fitness functions added:** archtest A4, A5, A7, A9 (third-party allowlists), A11 (exception ratchet with `internal/version/milestone.txt`), A14; every depguard rule in [layers.md](layers.md) §8.2; every forbidigo rule; coverage floors per layer (D39); `errors-check` with code-range-by-layer; goleak in every `TestMain`; `sched.AssertDrained` in every engine test. Benchmarks B1–B8, B11, B16 are cut to 1.x (F11).
 
 **Exit criteria:**
 1. Example suite (`hello`, `each-fanout`, `retry-rate-limit`, `budget-stop`, `cancel`) passes on Linux and macOS (`--local`). Windows is tier 2 (ADR-030): CI build and unit tests only, not an exit criterion and not released in 1.0 (D3).
-2. `nightly-vuln-sweep-lite` moves to `mill run --local` in the crontab; `morning-brief-lite` (`sh` curl two RSS feeds → `agent claude/haiku` "summarize" → `sh` append to `~/notes/brief.md`) joins it.
+2. `nightly-vuln-sweep-lite` moves to `mill run --local` in the crontab; `morning-brief-lite` (`exec` curl two RSS feeds → `agent claude/haiku` "summarize" → `sh` append to `~/notes/brief.md`) joins it.
 3. `mill run x --local --budget-tokens 1k` exits 9 with M4101; Ctrl-C leaves no child processes (checked by the test with `@echo:spawn-child`).
 4. Invariants 4–9 tests green; engine coverage ≥ 85 %, `core/fold` ≥ 95 %.
-5. Benchmarks recorded as baselines; `make check` green with the M1 fitness functions.
+5. `make check` green with the M1 fitness functions (benchmarks cut to 1.x, F11).
 
 ## M2 — Daemon
 

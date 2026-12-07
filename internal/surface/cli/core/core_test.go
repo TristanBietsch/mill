@@ -30,6 +30,18 @@ func TestFail_Human(t *testing.T) {
 	}
 }
 
+func TestIO_WarnKeepsExit(t *testing.T) {
+	o, out, errw := newIO(false)
+	o.Warn(errs.New("M3030", "port %q of node %q is not read by any node", "false", "t").At("p.yaml", 4, 3).Src("  t:"))
+	if out.Len() != 0 || !strings.HasPrefix(errw.String(), "warning[M3030]: ") || !strings.HasSuffix(errw.String(), "\n") {
+		t.Errorf("stdout %q stderr %q", out, errw)
+	}
+	// A warning is not a failure: the next error still decides the exit code.
+	if code := o.Fail(errs.New("M1201", "pipeline file not found")); code != 2 {
+		t.Errorf("exit %d after a warning, want 2", code)
+	}
+}
+
 func TestFail_JSONOnStdout(t *testing.T) {
 	o, out, errw := newIO(true)
 	if code := o.Fail(errs.New("M1301", `unknown flag "--x"`)); code != 5 {

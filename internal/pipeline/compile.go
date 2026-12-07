@@ -60,7 +60,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		m, ok := parts.Manifest(ns.Uses)
 		if !ok {
 			p := posOr(ns.usesPos, ns.Pos)
-			e := s.errAt(codeUnknownPart, "unknown part "+strconv.Quote(ns.Uses), p.Line, p.Col, "")
+			e := s.errAt(codeUnknownPart, "unknown part "+strconv.Quote(ns.Uses), p.Line, p.Col, "").WithSpan(len(ns.Uses))
 			if near := errs.Nearest(ns.Uses, parts.IDs()); len(near) > 0 {
 				return nil, e.Suggest(near...)
 			}
@@ -122,7 +122,11 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 				for _, pt := range ports[j] {
 					choices = append(choices, id+"."+pt)
 				}
-				return nil, s.errAt(codeUnknownPort, msg, p.Line, p.Col, "in: "+strings.Join(choices, "  ·  in: "))
+				e := s.errAt(codeUnknownPort, msg, p.Line, p.Col, "in: "+strings.Join(choices, "  ·  in: ")).WithSpan(len(id))
+				if port != "" { // the caret goes under the port, after "id."
+					e.Where.Col, e.Where.Span = p.Col+len(id)+1, len(port)
+				}
+				return nil, e
 			}
 			inSet[j] = true
 			ins[i] = append(ins[i], InRef{Node: id, Port: port})
@@ -250,6 +254,8 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		Inputs:     append([]InputDecl(nil), s.Inputs...),
 		Outputs:    outs,
 		Budget:     s.Budget,
+		File:       s.Path,
+		lines:      s.lines,
 	}
 	for _, i := range order {
 		g.Nodes = append(g.Nodes, nodes[i])
@@ -405,9 +411,9 @@ func (c *compiler) unknownNode(id string, line, col int, where string) *errs.Err
 		msg += " in `in`"
 	}
 	if m := closest(id, ids); m != "" {
-		return c.s.errAt(codeUnknownNode, msg, line, col, "").Suggest(prefix + m)
+		return c.s.errAt(codeUnknownNode, msg, line, col, "").WithSpan(len(id)).Suggest(prefix + m)
 	}
-	return c.s.errAt(codeUnknownNode, msg, line, col, "known nodes: "+strings.Join(ids, ", "))
+	return c.s.errAt(codeUnknownNode, msg, line, col, "known nodes: "+strings.Join(ids, ", ")).WithSpan(len(id))
 }
 
 func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
@@ -421,9 +427,9 @@ func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
 	}
 	msg := "unknown input " + strconv.Quote(name) + " in expression"
 	if m := closest(name, names); m != "" {
-		return c.s.errAt(codeUnknownIn, msg, line, col, "").Suggest("inputs." + m)
+		return c.s.errAt(codeUnknownIn, msg, line, col, "").WithSpan(len(name)).Suggest("inputs." + m)
 	}
-	return c.s.errAt(codeUnknownIn, msg, line, col, help)
+	return c.s.errAt(codeUnknownIn, msg, line, col, help).WithSpan(len(name))
 }
 
 var offsetRe = regexp.MustCompile(` \(offset (\d+)\)$`)
@@ -444,8 +450,8 @@ func (c *compiler) mapExprErr(err error, str string, base Pos) error {
 	return c.s.errAt(ee.Code, msg, line, col, "").WithHelp(ee.Help...)
 }
 
-// refOffset returns the byte offset of the "${{" of the first expression in
-// str that references base.name (as base.name or base["name"]); 0 if none.
+// refOffset returns the byte offset of name in the first expression of str
+// that references base.name (as base.name or base["name"]); 0 if none.
 func refOffset(str, base, name string) int {
 	re, err := regexp.Compile(`\b` + base + `\s*(\.\s*` + regexp.QuoteMeta(name) + `\b|\[\s*["']` + regexp.QuoteMeta(name) + `["']\s*\])`)
 	segs, serr := expr.Scan(str)
@@ -453,8 +459,13 @@ func refOffset(str, base, name string) int {
 		return 0
 	}
 	for _, sg := range segs {
-		if sg.IsExpr && re.MatchString(sg.Expr) {
-			return sg.Offset
+		if !sg.IsExpr {
+			continue
+		}
+		if m := re.FindStringIndex(sg.Expr); m != nil {
+			body := str[sg.Offset+len(open):]
+			lead := len(body) - len(strings.TrimLeft(body, " \t\r\n")) // Expr is trimmed
+			return sg.Offset + len(open) + lead + m[0] + strings.LastIndex(sg.Expr[m[0]:m[1]], name)
 		}
 	}
 	return 0

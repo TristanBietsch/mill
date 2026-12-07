@@ -1,0 +1,15 @@
+mill: 1
+name: budget-stop
+description: A run stopped by its token budget. The echo test agent reports more than 10 tokens, so the run stops with M4101 and exits 9.
+
+budget:
+  max_tokens: 10
+
+nodes:
+  # The echo agent reports the bytes it read as input tokens: the prompt is
+  # longer than the whole budget.
+  ask:
+    uses: agent
+    with:
+      agent: echo
+      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens

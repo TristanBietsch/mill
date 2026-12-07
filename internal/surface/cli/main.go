@@ -16,10 +16,10 @@ var Version = "0.0.0-dev"
 
 const exitOK = 0
 
-const usage = "mill run <pipeline.mill.yaml>  ·  mill explain <code>"
+const usage = "mill run <pipeline.mill.yaml>  ·  mill lint <pipeline.mill.yaml>  ·  mill explain <code>"
 
 // commands lists the subcommands, for did-you-mean.
-var commands = []string{"run", "explain"}
+var commands = []string{"run", "lint", "explain"}
 
 // Main runs the mill CLI and returns the process exit code. Results go to
 // stdout; errors and progress go to stderr.
@@ -34,6 +34,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return exitOK
 	case "run":
 		return runCmd(o, args[1:])
+	case "lint":
+		return lintCmd(o, args[1:])
 	case "explain":
 		return explainCmd(o, args[1:])
 	default:

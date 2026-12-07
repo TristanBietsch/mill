@@ -12,9 +12,11 @@ import (
 
 // Where names the thing an error is about. Every field is optional.
 type Where struct {
-	File     string `json:"file,omitempty"`
-	Line     int    `json:"line,omitempty"`
-	Col      int    `json:"col,omitempty"`
+	File string `json:"file,omitempty"`
+	Line int    `json:"line,omitempty"`
+	Col  int    `json:"col,omitempty"`
+	// Span is how many bytes from Col the caret line underlines; 0 means 1.
+	Span     int    `json:"span,omitempty"`
 	Pipeline string `json:"pipeline,omitempty"`
 	Node     string `json:"node,omitempty"`
 	Run      string `json:"run,omitempty"`
@@ -69,6 +71,9 @@ func (e *Error) At(file string, line, col int) *Error {
 	e.Where.File, e.Where.Line, e.Where.Col = file, line, col
 	return e
 }
+
+// WithSpan sets how many bytes from the column the caret line underlines.
+func (e *Error) WithSpan(n int) *Error { e.Where.Span = n; return e }
 
 // Src sets the offending source line.
 func (e *Error) Src(line string) *Error { e.Where.Source = line; return e }

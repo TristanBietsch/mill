@@ -1,0 +1,31 @@
+# coverage.txt: package (relative to github.com/TristanBietsch/mill/) and its coverage baseline in whole percent.
+# Floors per layer: open-decisions D39. A package may not drop under its line, and no line may sit under its layer's floor.
+# Rewrite with: make cover, then MILL_COVERPROFILE=<profile> go test ./internal/archtest -run TestCoverageFloors -update
+internal/agents 92
+internal/clock 98
+internal/config 100
+internal/core 100
+internal/core/budget 100
+internal/core/event 95
+internal/core/fold 98
+internal/core/retry 97
+internal/engine 90
+internal/engine/sched 97
+internal/errs 95
+internal/expr 90
+internal/parthost 94
+internal/partproto 96
+internal/partproto/conformance 98
+internal/parts/builtin/agent 89
+internal/parts/builtin/cmd 91
+internal/parts/builtin/data 88
+internal/parts/builtin/internal/cmdio 88
+internal/parts/builtin/sh 100
+internal/parts/builtin/stdout 80
+internal/paths 87
+internal/pipeline 92
+internal/proc 100
+internal/store 86
+internal/surface/cli 92
+internal/surface/cli/core 93
+internal/surface/cli/local 96

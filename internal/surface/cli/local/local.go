@@ -68,38 +68,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		}
 	}
 
-	src, err := os.ReadFile(o.File)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return Result{}, errs.New("M1201", "pipeline file not found").At(o.File, 0, 0).
-				WithHelp("mill run <pipeline.mill.yaml>")
-		}
-		return Result{}, errs.Wrap(err, "M2003", "cannot read pipeline file").At(o.File, 0, 0)
-	}
-	spec, err := pipeline.Parse(o.File, src)
-	if err != nil {
-		return Result{}, err
-	}
-	env, err := expr.NewEnv()
-	if err != nil {
-		return Result{}, err
-	}
-
 	clk := clock.Real{}
-	reg := parthost.New()
-	reg.Register("sh", sh.New(clk))
-	reg.Register("agent", agent.New(clk))
-	reg.Register("stdout", stdout.New())
-	reg.Register("exec", cmd.NewExec(clk))
-	reg.Register("check", cmd.NewCheck(clk))
-	reg.Register("map", data.NewMap())
-	reg.Register("filter", data.NewFilter())
-	reg.Register("if", data.NewIf())
-	reg.Register("assert", data.NewAssert())
-	reg.Register("fail", data.NewFail())
-	reg.Register("noop", data.NewNoop())
-
-	g, err := pipeline.Compile(spec, env, reg)
+	reg := registry(clk)
+	g, err := compile(o.File, reg)
 	if err != nil {
 		return Result{}, err
 	}
@@ -116,6 +87,46 @@ func Run(ctx context.Context, o Options) (Result, error) {
 		RunID: string(res.RunID), Pipeline: g.Name, State: string(res.State), Reason: res.Reason,
 		Outputs: res.Outputs, Dir: res.Dir,
 	}, res.Err
+}
+
+// registry is the part registry every run and lint uses, so lint knows
+// exactly the parts and ports a run would.
+func registry(clk clock.Clock) *parthost.Registry {
+	reg := parthost.New()
+	reg.Register("sh", sh.New(clk))
+	reg.Register("agent", agent.New(clk))
+	reg.Register("stdout", stdout.New())
+	reg.Register("exec", cmd.NewExec(clk))
+	reg.Register("check", cmd.NewCheck(clk))
+	reg.Register("map", data.NewMap())
+	reg.Register("filter", data.NewFilter())
+	reg.Register("if", data.NewIf())
+	reg.Register("assert", data.NewAssert())
+	reg.Register("fail", data.NewFail())
+	reg.Register("noop", data.NewNoop())
+	return reg
+}
+
+// compile reads, parses and compiles file against reg. Run and Lint both go
+// through it, so they report the same error for the same file.
+func compile(file string, reg *parthost.Registry) (*pipeline.Graph, error) {
+	src, err := os.ReadFile(file)
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, errs.New("M1201", "pipeline file not found").At(file, 0, 0).
+				WithHelp("mill run <pipeline.mill.yaml>")
+		}
+		return nil, errs.Wrap(err, "M2003", "cannot read pipeline file").At(file, 0, 0)
+	}
+	spec, err := pipeline.Parse(file, src)
+	if err != nil {
+		return nil, err
+	}
+	env, err := expr.NewEnv()
+	if err != nil {
+		return nil, err
+	}
+	return pipeline.Compile(spec, env, reg)
 }
 
 // checkInputs rejects --input names the pipeline does not declare (M1303).

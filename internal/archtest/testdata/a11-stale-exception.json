@@ -1,0 +1,14 @@
+{
+  "Dir": "/src/mill/internal/engine",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/engine",
+  "Name": "engine",
+  "Imports": []
+}
+{
+  "Dir": "/src/mill/internal/surface/cli/local",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/surface/cli/local",
+  "Name": "local",
+  "Imports": [
+    "github.com/TristanBietsch/mill/fmt"
+  ]
+}

@@ -32,3 +32,30 @@ jobs:
 
       - name: Check
         run: make check
+
+  # Headless D3: Windows builds and runs the unit tests that need no process.
+  # Packages that depend on internal/proc (and proc itself) are left out; lint,
+  # govulncheck and the race detector stay on ubuntu and macos.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      # internal/proc itself is included: on Windows its tests are the env
+      # helpers and TestStartUnsupported (the stub refuses to start anything).
+      - name: Test internal/proc and the packages that do not use it
+        run: |
+          pkgs=$(go list -f '{{.ImportPath}} {{join .Deps " "}}' ./... \
+            | awk '{ skip = 0; for (i = 2; i <= NF; i++) if ($i ~ /\/internal\/proc$/) skip = 1; if (!skip) print $1 }')
+          echo "$pkgs" | grep -q '/internal/proc$' || { echo "internal/proc missing from the list"; exit 1; }
+          test -n "$pkgs"
+          echo "$pkgs"
+          go test $pkgs

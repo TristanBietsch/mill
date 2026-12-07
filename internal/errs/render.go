@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 )
 
 // maxCauses is how many cause levels Human shows (spec §29.2).
@@ -11,10 +12,16 @@ const maxCauses = 3
 
 // Human renders err in the §29.2 text shape, without a trailing newline. An
 // err with no *Error in its chain renders as M0001 with err as the cause.
-func Human(err error) string {
+func Human(err error) string { return render("error", err) }
+
+// Warning renders err like Human, headed warning[Mxxxx] (spec §29.2). It
+// never decides an exit code.
+func Warning(err error) string { return render("warning", err) }
+
+func render(kind string, err error) string {
 	e := coded(err)
 	var b strings.Builder
-	b.WriteString("error[" + e.Code + "]: " + e.Message)
+	b.WriteString(kind + "[" + e.Code + "]: " + e.Message)
 	writePosition(&b, e.Where)
 
 	for _, n := range e.Notes {
@@ -60,7 +67,28 @@ func writePosition(b *strings.Builder, w Where) {
 			num = " " + num
 		}
 		b.WriteString("\n   │\n" + num + " │ " + w.Source + "\n   │")
+		if w.Col > 0 {
+			b.WriteString(" " + caretLine(w.Source, w.Col, w.Span))
+		}
 	}
+}
+
+// caretLine is the text after the gutter bar: the source line's prefix up to
+// col with every rune but a tab as one space (so tabs line up), then one ^
+// per rune of the span, cut at the end of the line. col and span are bytes.
+func caretLine(src string, col, span int) string {
+	start := min(col-1, len(src))
+	end := min(start+max(span, 1), len(src))
+	var b strings.Builder
+	for _, r := range src[:start] {
+		if r == '\t' {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte(' ')
+		}
+	}
+	b.WriteString(strings.Repeat("^", max(utf8.RuneCountInString(src[start:end]), 1)))
+	return b.String()
 }
 
 type causeLine struct{ text, code string }
