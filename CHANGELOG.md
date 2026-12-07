@@ -21,6 +21,11 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `when:` skips a step for the whole run; `on_error: continue` lets a run go on past a failed step; `needs:` orders steps without passing items.
 - `examples/each-fanout.mill.yaml`.
 
+- `retry:` on a step (how often, how long to wait, for which failures); without it mill retries twice, and only failures that are safe to repeat. Each try is its own node-run.
+- `timeout:` on a step (default 30 minutes, 2 hours for an agent): a step past its deadline is stopped and fails with `M4201`.
+- `budget: {max_tokens}` and `mill run --budget-tokens`: a run over its token limit is stopped with `M4101` and exit code 9.
+- `examples/retry-and-budget.mill.yaml`.
+
 ### Changed
 
 - `nightly-vuln-sweep-lite` no longer calls the agent when the scan finds nothing.

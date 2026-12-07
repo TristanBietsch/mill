@@ -124,10 +124,14 @@ func (p *part) run(ctx context.Context, c *partproto.NodeCtx, _ []core.Item) err
 			InNode(c.Req.Context.Node).WithHelp("run the agent by hand to check it is installed and signed in")
 	}
 
-	text, _, err := agents.ParseOutput(entry, stdout.Bytes())
+	text, usage, err := agents.ParseOutput(entry, stdout.Bytes())
 	if err != nil {
 		return err
 	}
+	if usage.Model == "" {
+		usage.Model = model
+	}
+	c.Out.Usage(usage)
 	return c.Emit(toItem(text))
 }
 

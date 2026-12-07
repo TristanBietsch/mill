@@ -27,7 +27,10 @@ var builtins = map[string]Entry{
 	"echo": {
 		ID:          "echo",
 		Command:     []string{"mill-echo-agent"},
-		Output:      "stdout-text",
+		Output:      "stdout-json",
+		ResultPath:  "result",
+		UsageIn:     "usage.input_tokens",
+		UsageOut:    "usage.output_tokens",
 		PromptStdin: true,
 	},
 }

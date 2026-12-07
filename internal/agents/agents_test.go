@@ -163,10 +163,10 @@ func TestParseClaudeIsError(t *testing.T) {
 	}
 }
 
-func TestParseText(t *testing.T) {
+func TestParseEcho(t *testing.T) {
 	e, _ := agents.Get("echo")
-	text, u, err := agents.ParseOutput(e, []byte("echo: hi\n"))
-	if err != nil || text != "echo: hi" || u.TokensIn != 0 {
+	text, u, err := agents.ParseOutput(e, []byte(`{"result":"echo: hi","usage":{"input_tokens":2,"output_tokens":7}}`+"\n"))
+	if err != nil || text != "echo: hi" || u.TokensIn != 2 || u.TokensOut != 7 {
 		t.Fatalf("text = %q usage = %+v err = %v", text, u, err)
 	}
 }

@@ -5,7 +5,10 @@ package pipeline
 
 import (
 	"strings"
+	"time"
 
+	"github.com/TristanBietsch/mill/internal/core/budget"
+	"github.com/TristanBietsch/mill/internal/core/retry"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/partproto"
@@ -22,6 +25,7 @@ type Spec struct {
 	Inputs      []InputDecl
 	Nodes       []NodeSpec
 	Outputs     []OutputSpec
+	Budget      budget.Limits // zero when `budget` is absent
 	Path        string
 
 	// Set by Parse; a hand-built Spec has no source text and so gets no
@@ -51,7 +55,9 @@ type NodeSpec struct {
 	Mode         string // "", "batch" or "each"
 	Concurrency  int    // 0 when unset
 	When         string
-	OnError      string // "", "fail" or "continue"
+	OnError      string        // "", "fail" or "continue"
+	Retry        *retry.Policy // nil when `retry` is absent; parsed and validated
+	Timeout      time.Duration // 0 when `timeout` is absent; otherwise > 0
 	Pos          Pos
 	WithPos      map[string]Pos
 
@@ -74,6 +80,7 @@ type Graph struct {
 	Inputs           []InputDecl
 	Nodes            []*Node
 	Outputs          []Output
+	Budget           budget.Limits // zero when the pipeline sets no `budget`
 }
 
 // Node is a compiled node. With is a tree whose string leaves are
@@ -91,16 +98,24 @@ type Node struct {
 	Concurrency int
 	When        *expr.Template
 	OnError     string
-	Light       bool
-	Agent       bool
-	With        any
-	PerItem     map[string]any
-	PerItemSrc  map[string]string
-	In          []InRef
-	After       []string
-	Ports       []string
-	Source      bool
-	Pos         Pos
+	// Retry is retry.DefaultPolicy() when the node sets no `retry`. Timeout
+	// bounds one node-run: the node's `timeout`, else DefaultAgentTimeout for
+	// an agent part and DefaultTimeout for any other.
+	Retry   retry.Policy
+	Timeout time.Duration
+	Light   bool
+	Agent   bool
+	// Idempotent is the part's flag: running it again is safe, which the
+	// default retry policy needs.
+	Idempotent bool
+	With       any
+	PerItem    map[string]any
+	PerItemSrc map[string]string
+	In         []InRef
+	After      []string
+	Ports      []string
+	Source     bool
+	Pos        Pos
 }
 
 // Node modes and error policies.
@@ -113,6 +128,14 @@ const (
 
 	// DefaultConcurrency is an each node's cap when it sets none.
 	DefaultConcurrency = 4
+
+	// DefaultTimeout is a node-run's time limit when the node sets none;
+	// DefaultAgentTimeout is the same for a part with Flags.Agent.
+	DefaultTimeout      = 30 * time.Minute
+	DefaultAgentTimeout = 2 * time.Hour
+
+	// maxTimeout is the largest `timeout` a node may set.
+	maxTimeout = 24 * time.Hour
 )
 
 // InRef is one data input: an upstream node and one of its output ports.

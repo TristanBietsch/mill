@@ -1,0 +1,17 @@
+[!exec:pgrep] skip 'pgrep not on PATH'
+
+# A node that outlives its timeout fails with M4201 and its process is
+# stopped.
+! exec mill run t.mill.yaml
+stderr 'error\[M4201\]: node "nap" timed out after 200ms'
+stderr 'timeout:'
+! exec pgrep -f 'sleep 313'
+
+-- t.mill.yaml --
+mill: 1
+name: too-slow
+nodes:
+  nap:
+    uses: sh
+    timeout: 200ms
+    with: {run: "sleep 313"}

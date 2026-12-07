@@ -22,6 +22,12 @@ stdout '"report":".*/notes/vuln-.*\.md"'
 exec sh -c 'cat "$WORK"/notes/vuln-*.md'
 stdout '^echo: Triage these govulncheck findings'
 
+# retry-and-budget: two failed tries, then a pass; each try is a node-run.
+exec mill run $EXAMPLES/retry-and-budget.mill.yaml --input state=$WORK/tries
+stdout '^\{"result":"passed on try 3"\}$'
+stderr '↻ flaky@2 retry 2/4 in .* \(exit:7\)'
+stderr '↻ flaky@3 retry 3/4 in .* \(exit:7\)'
+
 # check-and-branch: one branch runs, the other is skipped.
 exec mill run $EXAMPLES/check-and-branch.mill.yaml --input repo=$WORK --input 'test=exit 3'
 stdout '^\{"result":"tests FAIL in .* \(exit 3\)"\}$'

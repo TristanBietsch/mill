@@ -28,6 +28,9 @@ const (
 	TypeNodeRunFinished Type = "NodeRunFinished"
 	TypeNodeRunSkipped  Type = "NodeRunSkipped"
 	TypeRunFinished     Type = "RunFinished"
+	TypeRetryScheduled  Type = "RetryScheduled"
+	TypeUsage           Type = "Usage"
+	TypeBudgetExceeded  Type = "BudgetExceeded"
 )
 
 // Payload is an event's data. Its type is the event's type, so the two can
@@ -103,6 +106,33 @@ type RunFinished struct {
 	Error      *errs.Object `json:"error,omitempty"`
 }
 
+// RetryScheduled says a new attempt was created to retry a failed one and
+// is waiting until RetryAt. Its NR is the new attempt's id ("build@2"). The
+// failed attempt is not touched: terminal states stay final.
+type RetryScheduled struct {
+	Attempt int       `json:"attempt"`  // the new attempt's number, >= 2
+	Of      int       `json:"of"`       // the most attempts the policy allows (max + 1)
+	RetryAt time.Time `json:"retry_at"` // marshalled as RFC 3339 UTC by encoding/json
+	DelayMS int64     `json:"delay_ms"`
+	Reason  string    `json:"reason"` // what matched, e.g. "class:rate_limited" or "exit:7"
+}
+
+// Usage is token usage a node-run reported. These are deltas: a node-run may
+// report more than once, and the fold sums them.
+type Usage struct {
+	TokensIn  int64  `json:"tokens_in"`
+	TokensOut int64  `json:"tokens_out"`
+	Model     string `json:"model,omitempty"`
+}
+
+// BudgetExceeded says the run went over a limit and is being stopped. It is
+// run-level (no NR); RunFinished still ends the run.
+type BudgetExceeded struct {
+	Limit string `json:"limit"` // "max_tokens"
+	Used  int64  `json:"used"`
+	Max   int64  `json:"max"`
+}
+
 // Raw is an event of a type this version does not know. It is kept as read
 // so a newer log can still be listed; the reducer skips it.
 type Raw struct {
@@ -130,6 +160,15 @@ func (NodeRunSkipped) EventType() Type { return TypeNodeRunSkipped }
 
 // EventType implements Payload.
 func (RunFinished) EventType() Type { return TypeRunFinished }
+
+// EventType implements Payload.
+func (RetryScheduled) EventType() Type { return TypeRetryScheduled }
+
+// EventType implements Payload.
+func (Usage) EventType() Type { return TypeUsage }
+
+// EventType implements Payload.
+func (BudgetExceeded) EventType() Type { return TypeBudgetExceeded }
 
 // EventType implements Payload.
 func (r Raw) EventType() Type { return r.Type }
@@ -189,6 +228,12 @@ func Decode(line []byte) (Event, error) {
 		e.Payload, err = payload[NodeRunSkipped](env)
 	case TypeRunFinished:
 		e.Payload, err = payload[RunFinished](env)
+	case TypeRetryScheduled:
+		e.Payload, err = payload[RetryScheduled](env)
+	case TypeUsage:
+		e.Payload, err = payload[Usage](env)
+	case TypeBudgetExceeded:
+		e.Payload, err = payload[BudgetExceeded](env)
 	default:
 		e.Payload = Raw{Type: env.Type, JSON: env.Data}
 	}

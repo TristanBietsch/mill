@@ -1,6 +1,80 @@
 # Handoff: start here
 
-For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slices A (errors, `mill explain`), B (parts contract, ports, eight new parts) and C (run actor, parallel node-runs, `each`, `when`, `on_error`, replayable event log) are built on `feat/M1a-errors` (`../mill-M1`), `feat/M1b-parts` (`../mill-M1b`) and `feat/M1c-engine` (`../mill-M1c`), each stacked on the one before.
+For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slices A (errors, `mill explain`), B (parts contract, ports, eight new parts) C (run actor, parallel node-runs, `each`, `when`, `on_error`, replayable event log) and D (retries, node timeouts, token budget) are built on `feat/M1a-errors` (`../mill-M1`), `feat/M1b-parts` (`../mill-M1b`), `feat/M1c-engine` (`../mill-M1c`) and `feat/M1d-reliability` (`../mill-M1d`), each stacked on the one before.
+
+## 0. Session handoff (2026-11-13): where the work stands
+
+Written by the agent that built M0 and M1 slices A to D, for the agent that continues. **This section is the current truth; where a later section disagrees, this one wins.** The copy of this file on `main` is stale (it still says "no code"): read the one on the tip branch, in `../mill-M1d`.
+
+### The stack
+
+Nothing is pushed and nothing is merged. Five branches, each stacked on the one before, each in its own worktree next to the main checkout (`~/Documents/personal/dev/mill`):
+
+| Branch | Worktree | Tip | What it adds | Plan section |
+|---|---|---|---|---|
+| `feat/M0-weekend-prototype` | `../mill-M0` | `7ea8db2` | `mill run`: `sh`, `agent`, `stdout`; JSONL items; run directory | [M0 plan](../plans/backend/M0-weekend-prototype.md) |
+| `feat/M1a-errors` | `../mill-M1` | `db46c6e` | Coded errors with classes, `mill explain`, exit codes by class, `make errors-check` | [M1 plan](../plans/backend/M1-engine-core.md), slice A |
+| `feat/M1b-parts` | `../mill-M1b` | `b2e0e63` | Part contract (Open, Session, Emitter), `parthost.Guard`, ports and `in: node.port`, `exec`, `check`, `map`, `filter`, `if`, `assert`, `fail`, `noop`, skipping of branches not taken | slice B |
+| `feat/M1c-engine` | `../mill-M1c` | `473c751` | Run actor and workers, scheduler, `mode: each`, `when`, `on_error: continue`, `needs`, typed events and the `fold` reducer | slice C |
+| `feat/M1d-reliability` | `../mill-M1d` | `c992176` | `retry`, `timeout`, `budget.max_tokens`, `--budget-tokens`, exit 9 | slice D |
+
+`make check` is green on every tip. `main` (`e24c073`) has moved since M0 branched (spec v2.3, ADR-055 and ADR-056), so the stack needs a rebase onto `main` before the first merge; expect conflicts in this file and in `docs/plans/README.md` only (no code is on `main`).
+
+### Waiting on the user
+
+Ask about these first; none has been answered.
+
+1. **M0 cannot close until the crontab line is installed** (the plan's Task 11 needs three nightly runs). The agent may not run installs or edit the crontab; show the user the commands:
+   ```sh
+   cd ~/Documents/personal/dev/mill-M1d && go install ./cmd/mill && mkdir -p ~/.local/state/mill
+   # then, with crontab -e:
+   30 3 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run $HOME/Documents/personal/dev/mill-M1d/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
+   ```
+   Then finish `docs/plans/backend/m0-findings.md` (run log rows 1 to 3 and the empty sections).
+2. **Push.** The repo is public; pushing and opening PRs needs the user's word ("push"). Then: rebase the stack onto `main`, push the five branches, open stacked PRs (M0 into `main`, each slice into the one below), and get an independent code review of each PR. **The code of M0 and of slices A, B and C has had no independent code review yet** (their plans were reviewed; only slice D's engine diff was code-reviewed).
+3. **Spec edits.** The spec changes only when the user accepts. Two things are open:
+   - Applied without asking, in slice B (commit `b2e0e63`): `docs/spec/10-builtin-parts.md` (`with` keys of `exec`, `check`, `map`, `filter`, `if`, `fail`) and `docs/spec/08-expressions.md` (`nodes.x.items` is every port's items). The user may say "revert spec".
+   - Proposed, not applied (listed under "As built" in slices C and D of the M1 plan): `when` is per node; an output that reads a node with no items is `null`; `on_error: route` is after 1.0; a token budget cancels everything live; `retry.on` takes `code:`; `budget` has only `max_tokens`. The user may say "apply spec".
+4. **Decisions in [../plans/headless-1.0.md](../plans/headless-1.0.md) §6:** D2 (mark 1.0 in spec §28), D3 (Windows not in exit criteria), D4 (cut `mill pipe`). The plan assumes the defaults.
+
+### What to do next
+
+1. **M1 slice E: agents and config** (about 1.5 days). Write its tasks into the M1 plan, get them reviewed, then build. Scope from the plan's slice table: agent registry in Go, `codex`, error normalization (an agent's rate limit, auth failure and so on become error classes; translation point T3 in [../plans/backend/errors.md](../plans/backend/errors.md)), structured output, Lua `init.lua` with the settings registry. Apply the 1.0 rule ([../plans/headless-1.0.md](../plans/headless-1.0.md) §2) before planning: Lua config in particular may not pass it yet.
+   - **Why E matters now:** the default retry policy built in slice D matches only `transient` and `rate_limited`, and no part produces those classes yet. Until the agent part classifies its failures and marks them retryable, a rate-limited agent is not retried.
+   - Also owed to slice E by earlier slices: pool sizes and `cancel_grace` as settings; `budget.max_cost_usd` (needs model prices); usage reported as an agent goes rather than once at the end; the `retry-rate-limit` example in the M1 exit criteria.
+2. **M1 slice F: CLI and exit** (about 1 day): `--local`, `--each`, `--dry-run`, `mill lint` (with the caret line, `--verbose` cause chain and the `M3030` unconnected-port warning that slices A and B deferred to it), `mill runs --store`, `morning-brief-lite`, `mlog` and `metrics`, coverage floors. Then check the M1 exit criteria in [../plans/backend/milestones.md](../plans/backend/milestones.md).
+3. Then M2 (daemon) and M3 (code parts) side by side, per [../plans/headless-1.0.md](../plans/headless-1.0.md) §3. Work moved to them by M1: store group commit, item commit protocol and `run.lock` (M2); `store/cas`, `redact`, the secrets broker and the node `env` key (M3).
+
+### How the work has been done (keep doing it)
+
+The user asked the agent to act as CEO, CTO and CPO: make the product and scope calls, record them, and flag them for veto. The loop for every slice:
+
+1. **Plan** the slice in the M1 plan: goal, architecture, what is not in it, review focus, a Decisions table, tasks with tests named first. Cut by the 1.0 rule and record each cut as a decision.
+2. **Independent plan review** by a separate agent before code. Give it the files and specific doubts, not conclusions. Every review so far changed the design (11, 14, 18 and 13 findings); fold the findings into the plan as a table that overrides the task text, and commit that.
+3. **Build with subagents** (the user asked for this from slice D on). Pure leaf packages in parallel; one agent for the piece that touches the actor. Each brief names the files the agent may touch, forbids commit and `make check` while others share the worktree, and asks for the commands it ran with their output. The main session runs the gate itself, reads the risky diff, and commits.
+4. **Independent code review** of the risky diff before the commit (done for slice D; it found two real bugs). Tell the reviewer the invariants to attack.
+5. **Docs commit:** "As built" in the plan, CHANGELOG, this file, the backend plan files the slice made stale, an example with a testscript.
+
+Things that bit, so they do not bite again:
+
+- **Two linters at once fail** with "parallel golangci-lint is running" (another session or a subagent holds the lock). Run it by hand: `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0 run --allow-parallel-runners ./...`, then `make vuln layering errors-check`.
+- **A new error code needs four things in the same commit** or `make errors-check` fails: a line in `internal/errs/codes.go`, a sample in `internal/errs/samples_test.go`, a page `internal/errs/explain/<CODE>.md`, and goldens (`go test ./internal/errs/ -update`). It must be used by non-test code, in a layer its range allows (`internal/errs/errscheck/errscheck_test.go`, `allowed`). Exceptions with an expiry are in `internal/errs/errscheck/exceptions.txt` (three `internal/engine` lines marked `M1c` are still there and should be resolved or re-dated).
+- **Engine invariants** are checked by the test helper `runEngine` (`internal/engine/engine_test.go`): only the run actor appends events, writes items and changes state; every worker sends exactly one report; replaying `events.jsonl` through `fold` equals the actor's state; the scheduler is drained; goleak is clean. Write engine tests through it, and use the fake clock (`BlockUntil`, `Advance`) rather than sleeping.
+- **Testscripts must not sleep for synchronisation.** The Ctrl-C script flaked twice until it waited on a marker file.
+- **`! exec` in a testscript cannot assert an exit code.** Exit codes are asserted in `internal/surface/cli/main_test.go`.
+- **A subagent without a shell reviews by reading only.** Check what it could run before trusting "checked".
+- **Signed commits:** signing has worked every time (1Password SSH key); never bypass it. Commit messages end with the `Co-Authored-By` line the session's instructions give.
+- **Other sessions share this machine.** A session working in `~/Documents/personal/dev/rex` asked about uncommitted edits there; this work never edits rex (the vuln-sweep example only scans it).
+
+### Known loose ends
+
+- `docs/plans/backend/m0-findings.md` is a draft: run 0 only, most sections empty.
+- `examples/README.md`'s cron line points at the main checkout, which has no `examples/` until M0 merges.
+- `internal/errs/samples_test.go`: the `M1301` and `M1308` samples show the older `mill run` usage line (fixtures; harmless).
+- `run.json` does not carry the run's `reason`; the `--json` record and `RunFinished` do.
+- The `stdout` part is flagged idempotent, which is wrong but harmless today.
+- A node that has only `needs:` or `when:` references is treated as a source and can receive `--stdin` items.
+- Sections 2, 5 and 6 below were updated slice by slice and are roughly right; section 6's heading still says M0 is next.
 
 ## 1. Onboarding order
 
@@ -64,7 +138,7 @@ If several worktrees lint at once, golangci-lint can fail on its lock. rex's fix
 | Backend layered refinement (`layers.md`, `references.md`, topic files) | accepted | 2026-11-12; D31–D41 decided (ADR-054) | Read `layers.md` before writing any package |
 | Mockups `mockups/` | done | v2 matches v2.2 (2026-11-12) | Read only; v1 is frozen |
 | M0 weekend prototype ([../plans/backend/M0-weekend-prototype.md](../plans/backend/M0-weekend-prototype.md)) | branch `feat/M0-weekend-prototype` | Tasks 1–10 done; first real run of `nightly-vuln-sweep-lite` passed 2026-11-13. Task 11 (3 nightly cron runs, `m0-findings.md`, PR) open | M1 branches stack on this one until it merges. Collect findings for `m0-findings.md` as you go |
-| M1 engine core ([../plans/backend/M1-engine-core.md](../plans/backend/M1-engine-core.md)) | branch `feat/M1a-errors` | Slices A (errors), B (parts) and C (engine) built, `make check` green on each, PRs not opened. Next: slice D (retries, timeouts, budgets, cancel grace, store commit protocol, redaction), tasks to be written into the plan and reviewed first | Errors are built with `errs.New`/`errs.Wrap` only; a new code needs a registry line, an explain page and a golden sample or `make errors-check` fails. A new part is a `partproto.Batch` or `Each` function, registered in `surface/cli/local`, and must pass `conformance.Run`. Only the run actor (`engine/actor.go`) writes events and item files; an engine test runs through `runEngine`, which checks replay equals live state and that every slot was released |
+| M1 engine core ([../plans/backend/M1-engine-core.md](../plans/backend/M1-engine-core.md)) | branch `feat/M1a-errors` | Slices A (errors), B (parts), C (engine) and D (reliability) built, `make check` green on each, PRs not opened. Next: slice E (agent registry, `codex`, error normalization so rate limits are retried, structured output, Lua config), tasks to be written into the plan and reviewed first | Errors are built with `errs.New`/`errs.Wrap` only; a new code needs a registry line, an explain page and a golden sample or `make errors-check` fails. A new part is a `partproto.Batch` or `Each` function, registered in `surface/cli/local`, and must pass `conformance.Run`. Only the run actor (`engine/actor.go`) writes events and item files; an engine test runs through `runEngine`, which checks replay equals live state and that every slot was released |
 
 ## 6. Next milestone: M0, the weekend prototype
 

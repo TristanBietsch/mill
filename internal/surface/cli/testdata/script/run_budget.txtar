@@ -1,0 +1,57 @@
+# A run over its token budget ends cancelled with error M4101. The exit code
+# is 9; TestMainRunBudgetExit checks it, because `! exec` cannot.
+env PATH=$ECHOBIN${:}$PATH
+
+! exec mill run p.mill.yaml --budget-tokens 10
+stderr 'error\[M4101\]: token budget 10 reached \('
+stderr 'budget'
+stderr 'run dir: '
+! stdout .
+
+# --json: the run record says cancelled, why, and carries the error object.
+! exec mill run p.mill.yaml --budget-tokens=10 --json
+stdout '"state":"cancelled"'
+stdout '"reason":"budget"'
+stdout '"error":\{"code":"M4101"'
+
+# Under the budget the run is done.
+exec mill run p.mill.yaml --budget-tokens 1m
+stdout 'echo: '
+! stderr 'M4101'
+
+# budget.max_tokens in the pipeline stops it too; the flag overrides it.
+! exec mill run q.mill.yaml
+stderr 'error\[M4101\]: token budget 10 reached'
+exec mill run q.mill.yaml --budget-tokens 500k
+stdout 'echo: '
+
+# A bad value is an argument error; a missing one is M1308.
+! exec mill run p.mill.yaml --budget-tokens lots
+stderr 'error\[M1305\]'
+stderr 'invalid count "lots"'
+! exec mill run p.mill.yaml --budget-tokens
+stderr 'error\[M1308\]'
+
+-- p.mill.yaml --
+mill: 1
+name: spend
+nodes:
+  ask:
+    uses: agent
+    with:
+      agent: echo
+      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens
+outputs:
+  reply: ${{ nodes.ask.item }}
+-- q.mill.yaml --
+mill: 1
+name: spend-capped
+budget: {max_tokens: 10}
+nodes:
+  ask:
+    uses: agent
+    with:
+      agent: echo
+      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens
+outputs:
+  reply: ${{ nodes.ask.item }}

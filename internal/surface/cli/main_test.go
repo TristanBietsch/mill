@@ -3,10 +3,13 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -99,6 +102,85 @@ func TestMainRunExitCodes(t *testing.T) {
 				t.Errorf("stderr = %q, want it to contain %q", stderr, c.stderr)
 			}
 		})
+	}
+}
+
+var (
+	echoOnce sync.Once
+	echoDir  string
+	echoErr  error
+)
+
+// echoOnPath builds the echo agent once and puts it first on PATH.
+func echoOnPath(t *testing.T) {
+	t.Helper()
+	echoOnce.Do(func() {
+		echoDir, echoErr = os.MkdirTemp("", "mill-echo-agent")
+		if echoErr != nil {
+			return
+		}
+		out, err := exec.Command("go", "build", "-o", filepath.Join(echoDir, "mill-echo-agent"),
+			"github.com/TristanBietsch/mill/internal/testutil/echoagent").CombinedOutput()
+		if err != nil {
+			echoErr = fmt.Errorf("go build echoagent: %w\n%s", err, out)
+		}
+	})
+	if echoErr != nil {
+		t.Fatal(echoErr)
+	}
+	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// A run that a token budget stopped exits 9 (§17.2); any other cancelled
+// run exits 1.
+func TestMainRunBudgetExit(t *testing.T) {
+	agent := "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with:\n" +
+		"      agent: echo\n      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens\n"
+	cases := []struct {
+		name   string
+		args   []string
+		want   int
+		stderr string
+	}{
+		{"over budget", []string{"--budget-tokens", "10"}, 9, "error[M4101]"},
+		{"over budget, inline value", []string{"--budget-tokens=10"}, 9, "run dir: "},
+		{"under budget", []string{"--budget-tokens", "1m"}, 0, "✓"},
+		{"no budget", nil, 0, "✓"},
+		{"bad value", []string{"--budget-tokens", "lots"}, 5, "error[M1305]"},
+		{"zero", []string{"--budget-tokens", "0"}, 5, "error[M1305]"},
+		{"missing value", []string{"--budget-tokens"}, 5, "error[M1308]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			echoOnPath(t)
+			p, _ := pipelineFile(t, agent)
+			code, _, stderr := runMain(t, append([]string{"run", p}, c.args...)...)
+			if code != c.want {
+				t.Errorf("exit code = %d, want %d\nstderr:\n%s", code, c.want, stderr)
+			}
+			if !strings.Contains(stderr, c.stderr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, c.stderr)
+			}
+		})
+	}
+}
+
+func TestMainRunBudgetJSONRecord(t *testing.T) {
+	echoOnPath(t)
+	p, _ := pipelineFile(t, "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with: {agent: echo, prompt: \"a prompt that is longer than ten bytes\"}\n")
+	code, stdout, _ := runMain(t, "run", p, "--budget-tokens", "10", "--json")
+	if code != 9 {
+		t.Fatalf("exit code = %d, want 9", code)
+	}
+	var rec struct {
+		State, Reason string
+		Error         struct{ Code, Class string }
+	}
+	if err := json.Unmarshal([]byte(stdout), &rec); err != nil {
+		t.Fatalf("stdout is not one JSON record: %v\n%q", err, stdout)
+	}
+	if rec.State != "cancelled" || rec.Reason != "budget" || rec.Error.Code != "M4101" || rec.Error.Class != "budget" {
+		t.Errorf("record = %+v", rec)
 	}
 }
 

@@ -11,6 +11,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/TristanBietsch/mill/internal/core/retry"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/partproto"
@@ -147,7 +148,9 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 			ID: ns.ID, Uses: ns.Uses, IO: ns.IO, With: with, Pos: ns.Pos,
 			PerItem: compiledPerItem, PerItemSrc: perItemSrc, Ports: ports[i],
 			Mode: ModeBatch, When: when, OnError: OnErrorFail,
+			Retry: retry.DefaultPolicy(), Timeout: DefaultTimeout,
 			Light: manifests[i].Flags.Light, Agent: manifests[i].Flags.Agent,
+			Idempotent: manifests[i].Flags.Idempotent,
 		}
 		if ns.Mode == ModeEach {
 			nd.Mode, nd.Concurrency = ModeEach, DefaultConcurrency
@@ -157,6 +160,15 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		}
 		if ns.OnError != "" {
 			nd.OnError = ns.OnError
+		}
+		if ns.Retry != nil {
+			nd.Retry = *ns.Retry
+		}
+		switch {
+		case ns.Timeout != 0:
+			nd.Timeout = ns.Timeout
+		case nd.Agent:
+			nd.Timeout = DefaultAgentTimeout
 		}
 		nodes[i] = nd
 	}
@@ -237,6 +249,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		BundleHash: s.bundleHash(),
 		Inputs:     append([]InputDecl(nil), s.Inputs...),
 		Outputs:    outs,
+		Budget:     s.Budget,
 	}
 	for _, i := range order {
 		g.Nodes = append(g.Nodes, nodes[i])

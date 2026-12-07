@@ -20,6 +20,7 @@ var codes = []Info{
 	{"M1301", ClassUser, "unknown flag"},
 	{"M1302", ClassUser, "an input isn't key=value"},
 	{"M1303", ClassUser, "no such input"},
+	{"M1305", ClassUser, "an argument isn't one of its values"},
 	{"M1306", ClassUser, "unknown command"},
 	{"M1308", ClassUser, "the command needs an argument"},
 	{"M1309", ClassUser, "required input missing"},
@@ -41,6 +42,9 @@ var codes = []Info{
 	{"M3101", ClassUser, "expression error"},
 
 	{"M3201", ClassUser, "invalid setting value"},
+
+	{"M4101", ClassBudget, "token budget exceeded"},
+	{"M4201", ClassTimeout, "node timed out"},
 
 	{"M5101", ClassNotFound, "plugin or part not found"},
 	{"M5201", ClassUser, "part failed"},

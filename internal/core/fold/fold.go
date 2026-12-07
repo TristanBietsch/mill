@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"iter"
 	"maps"
+	"math"
+	"time"
 
 	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/core/event"
@@ -23,6 +25,11 @@ type Run struct {
 	Reason   string
 	Error    *errs.Object
 	Seq      uint64 // the last event applied
+
+	// TokensIn and TokensOut sum every Usage event, saturating at MaxInt64.
+	TokensIn, TokensOut int64
+	// Budget is the budget hit that stopped the run, nil when there was none.
+	Budget *event.BudgetExceeded
 
 	// Expanded maps a node to its number of node-runs, once that is known.
 	Expanded map[string]int
@@ -41,6 +48,13 @@ type NodeRun struct {
 	ExitCode int
 	ItemsOut map[string]int
 	Error    *errs.Object
+
+	// RetryAt is when a retrying attempt may start; zero for any other.
+	RetryAt time.Time
+	// Of is the most attempts the retry policy allowed, from RetryScheduled.
+	Of int
+	// TokensIn and TokensOut sum this node-run's Usage events.
+	TokensIn, TokensOut int64
 }
 
 // Apply returns r after e. It fails on an event that cannot follow r: a gap
@@ -100,16 +114,17 @@ func Apply(r Run, e event.Event) (Run, error) {
 
 	case event.NodeRunStarted:
 		nr, ok := nodeRun()
-		if !ok || nr.State != core.StateQueued {
-			return bad("node-run %q is %q, not queued", e.NR, nr.State)
+		if !ok || nr.State != core.StateQueued && nr.State != core.StateRetrying {
+			return bad("node-run %q is %q, not queued or retrying", e.NR, nr.State)
 		}
 		nr.State = core.StateWorking
 		set(nr)
 
 	case event.NodeRunFinished:
 		nr, ok := nodeRun()
-		if !ok || nr.State != core.StateQueued && nr.State != core.StateWorking {
-			return bad("node-run %q is %q, not queued or working", e.NR, nr.State)
+		// A retrying attempt can finish: a cancel ends it during its backoff.
+		if !ok || nr.State != core.StateQueued && nr.State != core.StateRetrying && nr.State != core.StateWorking {
+			return bad("node-run %q is %q, not queued, retrying or working", e.NR, nr.State)
 		}
 		if !p.State.Terminal() || p.State == core.StateSkipped {
 			return bad("node-run %q cannot finish as %q", e.NR, p.State)
@@ -117,6 +132,41 @@ func Apply(r Run, e event.Event) (Run, error) {
 		nr.State, nr.Reason, nr.ExitCode, nr.Error = p.State, p.Reason, p.ExitCode, p.Error
 		nr.ItemsOut = maps.Clone(p.ItemsOut)
 		set(nr)
+
+	case event.RetryScheduled:
+		nr, ok := nodeRun()
+		switch {
+		case !ok:
+			return bad("node-run %q does not exist", e.NR)
+		case nr.State != core.StateQueued:
+			return bad("node-run %q is %q, not queued", e.NR, nr.State)
+		case nr.Attempt < 2:
+			return bad("node-run %q is attempt %d: only a retry can be scheduled", e.NR, nr.Attempt)
+		case p.Attempt != nr.Attempt:
+			return bad("node-run %q is attempt %d, not %d", e.NR, nr.Attempt, p.Attempt)
+		}
+		nr.State, nr.RetryAt, nr.Of = core.StateRetrying, p.RetryAt, p.Of
+		set(nr)
+
+	case event.Usage:
+		nr, ok := nodeRun()
+		switch {
+		case !ok:
+			return bad("node-run %q does not exist", e.NR)
+		case nr.State.Terminal():
+			return bad("node-run %q is already %s", e.NR, nr.State)
+		}
+		in, outTok := max(p.TokensIn, 0), max(p.TokensOut, 0)
+		nr.TokensIn, nr.TokensOut = satAdd(nr.TokensIn, in), satAdd(nr.TokensOut, outTok)
+		out.TokensIn, out.TokensOut = satAdd(r.TokensIn, in), satAdd(r.TokensOut, outTok)
+		set(nr)
+
+	case event.BudgetExceeded:
+		if r.Budget != nil {
+			return bad("budget exceeded twice")
+		}
+		hit := p
+		out.Budget = &hit
 
 	case event.NodeRunSkipped:
 		if _, dup := nodeRun(); dup || e.NR == "" {
@@ -139,6 +189,14 @@ func Apply(r Run, e event.Event) (Run, error) {
 		// A type from a newer mill: it advances seq and changes nothing.
 	}
 	return out, nil
+}
+
+// satAdd returns a+b for non-negative a and b, stopping at MaxInt64.
+func satAdd(a, b int64) int64 {
+	if a > math.MaxInt64-b {
+		return math.MaxInt64
+	}
+	return a + b
 }
 
 // Replay folds a log, one encoded event per line, from the zero state.

@@ -32,6 +32,8 @@ const (
 	codeInputRequired = "M1309"
 	codeExpr          = "M3101"
 	codeUnknownPart   = "M5101"
+	codeBudgetTokens  = "M4101"
+	codeNodeTimeout   = "M4201"
 )
 
 // PartSource finds a part by id. parthost.Registry implements it.
@@ -51,6 +53,9 @@ type Options struct {
 	// Sched is the slot scheduler. Nil means a private one with the default
 	// pool sizes; the daemon will share one across runs.
 	Sched *sched.Scheduler
+	// BudgetTokens, when above zero, replaces the pipeline's
+	// budget.max_tokens (`mill run --budget-tokens`).
+	BudgetTokens int64
 }
 
 // Default sizes of the fixed slot pools (engine.md §5).
@@ -67,12 +72,15 @@ func NewScheduler() *sched.Scheduler {
 	return sched.New(map[string]int{PoolNodes: DefaultMaxNodes, PoolAgents: DefaultMaxAgents})
 }
 
-// Result is the outcome of a run. Err is nil for a done run; for a cancelled
-// run it is the context error. RunID and Dir are empty when the run failed
-// before a run directory was created.
+// Result is the outcome of a run. Err is nil for a done run; for a run the
+// caller cancelled it is the context error, and for one stopped by its
+// budget the M4101 error. Reason is "" for a done or failed run, "cancelled"
+// when the caller cancelled and "budget" when a budget stopped it. RunID and
+// Dir are empty when the run failed before a run directory was created.
 type Result struct {
 	RunID   core.RunID
 	State   core.State
+	Reason  string
 	Outputs map[string]any
 	Dir     string
 	Err     error
@@ -136,6 +144,9 @@ func (c *collector) Usage(u core.Usage) {
 	c.usage.TokensOut += u.TokensOut
 	c.usage.TokensCache += u.TokensCache
 	c.usage.CostMicroUSD += u.CostMicroUSD
+	if u.Model != "" {
+		c.usage.Model = u.Model
+	}
 	c.mu.Unlock()
 }
 

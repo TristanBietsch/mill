@@ -12,6 +12,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/TristanBietsch/mill/internal/core/budget"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/paths"
 	"github.com/TristanBietsch/mill/internal/surface/cli/core"
@@ -20,12 +21,13 @@ import (
 
 const (
 	exitFailed = 1 // run failed or was cancelled (§17.2)
+	exitBudget = 9 // run stopped by its budget (§17.2)
 
-	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir]"
+	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir] [--budget-tokens n]"
 )
 
 // runFlagNames backs the did-you-mean for an unknown flag.
-var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store"}
+var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store", "--budget-tokens"}
 
 // runFlags is the parsed `mill run` command line.
 type runFlags struct {
@@ -35,6 +37,8 @@ type runFlags struct {
 	text   bool
 	json   bool
 	store  string
+	// budgetTokens is --budget-tokens, 0 when not given.
+	budgetTokens int64
 }
 
 // parseRun parses args (everything after "run"). Flags and the pipeline file
@@ -85,6 +89,16 @@ func parseRun(args []string) (runFlags, error) {
 				return f, err
 			}
 			f.store = v
+		case "--budget-tokens":
+			v, err := value(&i, name, inline, hasInline)
+			if err != nil {
+				return f, err
+			}
+			n, err := budget.ParseCount(v)
+			if err != nil {
+				return f, errs.New("M1305", "--budget-tokens %q is not a token count", v).WithHelp(err.Error())
+			}
+			f.budgetTokens = n
 		default:
 			return f, errs.New("M1301", "unknown flag %q", name).Suggest(errs.Nearest(name, runFlagNames)...).WithHelp(runUsage)
 		}
@@ -167,7 +181,7 @@ func runCmd(o core.IO, args []string) int {
 	defer stop()
 	res, err := local.Run(ctx, local.Options{
 		File: f.file, Inputs: f.inputs, Stdin: items, StoreRoot: root,
-		Out: o.Out, Progress: o.Err,
+		Out: o.Out, Progress: o.Err, BudgetTokens: f.budgetTokens,
 	})
 
 	if res.RunID == "" { // no run directory: the error decides the exit code
@@ -184,6 +198,11 @@ func runCmd(o core.IO, args []string) int {
 	case "done":
 		return exitOK
 	case "cancelled":
+		if res.Reason == "budget" {
+			o.Explain(err)
+			o.Note("run dir: %s\n", res.Dir)
+			return exitBudget
+		}
 		o.Note("cancelled · %s\n", res.Dir)
 	default:
 		if err != nil {
@@ -201,9 +220,10 @@ type runRecord struct {
 	Run      string         `json:"run"`
 	Pipeline string         `json:"pipeline"`
 	State    string         `json:"state"`
+	Reason   string         `json:"reason,omitempty"`
 	Outputs  map[string]any `json:"outputs"`
 	Dir      string         `json:"dir"`
-	Error    *errs.Object   `json:"error,omitempty"`
+	Error    *errs.Object   `json:"error,omitempty"` // a failed or budget-stopped run
 }
 
 // printResult writes the final stdout line: the run record with --json
@@ -216,7 +236,7 @@ func printResult(o core.IO, res local.Result, runErr error, asJSON bool) error {
 		if outs == nil {
 			outs = map[string]any{}
 		}
-		rec := runRecord{Run: res.RunID, Pipeline: res.Pipeline, State: res.State, Outputs: outs, Dir: res.Dir}
+		rec := runRecord{Run: res.RunID, Pipeline: res.Pipeline, State: res.State, Reason: res.Reason, Outputs: outs, Dir: res.Dir}
 		if e, ok := errs.As(runErr); ok {
 			rec.Error = errs.ToObject(e)
 		}

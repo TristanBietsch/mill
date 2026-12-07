@@ -22,6 +22,8 @@ func samples() []*errs.Error {
 			WithHelp("mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--json] [--store <dir>]"),
 		errs.New("M1302", `--input "repo" is not key=value`).WithHelp("--input name=value"),
 		errs.New("M1303", `unknown input "rpo"`).Suggest("repo").WithHelp("known inputs: agent, notes, repo"),
+		errs.New("M1305", `--budget-tokens "lots" is not a token count`).
+			WithHelp(`invalid count "lots": want a positive whole number such as 1500, 500k, 2m or 1_000_000`),
 		errs.New("M1306", `unknown command "rnu"`).Suggest("run").WithHelp("mill run <pipeline.mill.yaml>"),
 		errs.New("M1308", "no pipeline file given").
 			WithHelp("mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--json] [--store <dir>]"),
@@ -54,6 +56,10 @@ func samples() []*errs.Error {
 		errs.New("M3201", "`mode` must be batch or each, not \"stream\"").At(file, 11, 11).Src("    mode: stream"),
 
 		errs.New("M3010", `unknown part "sj"`).At(file, 9, 11).Src("    uses: sj").Suggest("sh"),
+		errs.New("M4101", "token budget 500000 reached (512340 used)").
+			WithHelp("raise it: mill run … --budget-tokens <n>, or budget.max_tokens in the pipeline"),
+		errs.New("M4201", `node "triage" timed out after 30m0s`).InNode("triage").
+			WithHelp("raise it with `timeout:` on the node"),
 		errs.New("M5101", `node "scan" uses unknown part "sj"`).InNode("scan"),
 		errs.New("M5201", `node "scan" failed: exit status 2`).InNode("scan"),
 		errs.Wrap(errors.New(`item: {"risk":"high","files":12}`), "M5203",
