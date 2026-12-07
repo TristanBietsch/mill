@@ -26,7 +26,16 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `budget: {max_tokens}` and `mill run --budget-tokens`: a run over its token limit is stopped with `M4101` and exit code 9.
 - `examples/retry-and-budget.mill.yaml`.
 
+- An agent's failures get a class and a code: rate limited (`M6201`), not signed in (`M6202`), provider unavailable (`M6203`), usage limit reached (`M6204`). A rate limit or outage of a read-only agent is retried by the default policy, waiting at least as long as the agent asked; a usage limit or a long reset fails at once with the reset time in the help.
+- `agent: claude/<model>` takes any valid model name, passed as `--model=<name>`; a typo of a known alias gets a did-you-mean.
+- `MILL_MAX_CONCURRENT_NODES` (default 16) and `MILL_MAX_CONCURRENT_AGENTS` (default 4) set how many steps and agent calls run at once. A bad value stops the run before it starts (`M8002`, exit 5); a misspelt `MILL_*` name close to one of them prints a warning.
+- `examples/retry-rate-limit.mill.yaml`.
+
 ### Changed
+
+- claude runs with `--tools Read,Grep,Glob --strict-mcp-config --restricted`: only tools that read, no MCP servers, and no user, project or local settings files (so no hooks or plugins). A pipeline that needs claude to write files cannot do it in 1.0.
+- claude's token count includes cached input tokens, so `budget.max_tokens` sees what a call really used.
+- A failed agent call's tokens count toward the run's usage and budget.
 
 - `nightly-vuln-sweep-lite` no longer calls the agent when the scan finds nothing.
 - The first failed step cancels the steps still running. Steps that never ran because of it are recorded as skipped.

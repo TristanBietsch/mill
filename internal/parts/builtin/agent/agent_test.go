@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/errs"
@@ -46,10 +47,14 @@ func testMain(m *testing.M) int {
 	return m.Run()
 }
 
-// buildEcho puts the built mill-echo-agent dir first on PATH for the test.
+// sysPath is the PATH tail every agent test uses: enough for /bin/sh
+// scripts, never a directory that could hold the real claude.
+const sysPath = "/usr/bin:/bin"
+
+// buildEcho sets PATH to the built mill-echo-agent dir and sysPath.
 func buildEcho(t *testing.T) {
 	t.Helper()
-	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+sysPath)
 }
 
 // tcall is one invocation of the agent part.
@@ -207,7 +212,7 @@ func TestAgentModelSyntax(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // a fake executable must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+sysPath)
 	a, err := run(call(map[string]any{"agent": "claude/haiku", "prompt": "hi"}, nil))
 	if err != nil {
 		t.Fatal(err)
@@ -216,7 +221,7 @@ func TestAgentModelSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `"-p --output-format json --model haiku"`
+	want := `"-p --output-format json --tools Read,Grep,Glob --strict-mcp-config --restricted --model haiku"`
 	if string(a.Items[0]) != want || string(b.Items[0]) != want {
 		t.Fatalf("a = %s b = %s, want %s", a.Items[0], b.Items[0], want)
 	}
@@ -227,17 +232,20 @@ func TestAgentModelSyntax(t *testing.T) {
 	}
 }
 
-// fakeClaude installs a `claude` on PATH that records its argv (one per line)
-// and stdin into $FAKE_REC.argv / $FAKE_REC.stdin, then prints out.
+// fakeClaude sets PATH to a dir holding a fake `claude` (and sysPath). The
+// fake records its argv (one per line) and stdin into $FAKE_REC.argv /
+// $FAKE_REC.stdin, prints out, prints $FAKE_STDERR to stderr and exits
+// $FAKE_EXIT (default 0).
 func fakeClaude(t *testing.T, out string) (rec string) {
 	t.Helper()
 	dir := t.TempDir()
 	rec = filepath.Join(dir, "rec")
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_REC.argv\"\ncat > \"$FAKE_REC.stdin\"\nprintf '%s' '" + out + "'\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$FAKE_REC.argv\"\ncat > \"$FAKE_REC.stdin\"\nprintf '%s' '" + out + "'\n" +
+		"printf '%s' \"$FAKE_STDERR\" >&2\nexit \"${FAKE_EXIT:-0}\"\n"
 	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte(script), 0o700); err != nil { //nolint:gosec // a fake executable must be runnable
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+sysPath)
 	return rec
 }
 
@@ -264,7 +272,7 @@ func TestAgentClaudePromptOnStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(argv), "-p\n--output-format\njson\n--model\nhaiku\n"; got != want {
+	if got, want := string(argv), "-p\n--output-format\njson\n--tools\nRead,Grep,Glob\n--strict-mcp-config\n--restricted\n--model\nhaiku\n"; got != want {
 		t.Errorf("argv = %q, want %q", got, want)
 	}
 }
@@ -273,19 +281,24 @@ func TestAgentClaudePromptOnStdin(t *testing.T) {
 func TestAgentClaudeIsError(t *testing.T) {
 	rec := fakeClaude(t, `{"type":"result","is_error":true,"result":"not signed in"}`)
 	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, map[string]string{"FAKE_REC": rec}))
-	e := wantCode(t, err, "M6300")
-	if !strings.Contains(e.Message, "claude reported an error: not signed in") {
-		t.Errorf("message = %q", e.Message)
+	e := wantCode(t, err, "M6202")
+	if e.Retryable || e.Message != `agent "claude" is not signed in` {
+		t.Errorf("message = %q retryable = %v, want our headline, not retryable", e.Message, e.Retryable)
 	}
 }
 
 func TestAgentBadWith(t *testing.T) {
+	// No agent on PATH: a case that gets past Build fails as M6101, never
+	// running a real agent.
+	t.Setenv("PATH", t.TempDir())
 	for name, with := range map[string]map[string]any{
 		"no agent":      {"prompt": "x"},
 		"no prompt":     {"agent": "echo"},
 		"empty prompt":  {"agent": "echo", "prompt": "  "},
 		"unknown agent": {"agent": "nope", "prompt": "x"},
-		"unknown model": {"agent": "claude/gpt", "prompt": "x"},
+		"unknown model": {"agent": "echo/gpt", "prompt": "x"},
+		"model typo":    {"agent": "claude/hiaku", "prompt": "x"},
+		"model flag":    {"agent": "claude", "model": "--dangerously-skip-permissions", "prompt": "x"},
 		"dir not str":   {"agent": "echo", "prompt": "x", "dir": 5},
 		"dir missing":   {"agent": "echo", "prompt": "x", "dir": "/no/such/dir"},
 	} {
@@ -336,4 +349,84 @@ func TestConformance(t *testing.T) {
 	buildEcho(t)
 	c := call(map[string]any{"agent": "echo", "prompt": "hi"}, nil)
 	conformance.Run(t, agent.New(clock.Real{}), conformance.Case{With: c.With, Env: c.Env})
+}
+
+// echoCall is a call of the echo agent with its own TMPDIR, so the
+// rate-limit slot files of one test never meet another's.
+func echoCall(t *testing.T, prompt string) tcall {
+	t.Helper()
+	buildEcho(t)
+	return call(map[string]any{"agent": "echo", "prompt": prompt}, map[string]string{"TMPDIR": t.TempDir()})
+}
+
+func TestAgent_RateLimitIsRetryable(t *testing.T) {
+	c := echoCall(t, "@echo:rate-limit 1 1 hi")
+	_, err := run(c)
+	e := wantCode(t, err, "M6201")
+	if e.Class != errs.ClassRateLimited || !e.Retryable || e.RetryAfter != time.Second {
+		t.Fatalf("class %s retryable %v retry_after %v, want rate_limited, true, 1s", e.Class, e.Retryable, e.RetryAfter)
+	}
+	if e.Message != `agent "echo" is rate limited` {
+		t.Errorf("message = %q", e.Message)
+	}
+	// The second call of the node answers.
+	res, err := run(c)
+	if err != nil || len(res.Items) != 1 {
+		t.Fatalf("second call: items %q err %v", res.Items, err)
+	}
+}
+
+func TestAgent_NotSignedIn(t *testing.T) {
+	_, err := run(echoCall(t, "@echo:fail 1 not signed in"))
+	e := wantCode(t, err, "M6202")
+	if e.Class != errs.ClassAuth || e.Retryable {
+		t.Fatalf("class %s retryable %v, want auth, false", e.Class, e.Retryable)
+	}
+}
+
+// A failed call's usage is reported whether claude exits 0 with is_error or
+// exits non-zero.
+func TestAgent_FailureReportsUsage(t *testing.T) {
+	rec := fakeClaude(t, `{"type":"result","is_error":true,"result":"API Error: 529 overloaded","usage":{"input_tokens":5,"cache_read_input_tokens":10,"output_tokens":7}}`)
+	for _, exit := range []string{"0", "1"} {
+		_, r, err := runRec(call(map[string]any{"agent": "claude", "prompt": "hi"}, map[string]string{"FAKE_REC": rec, "FAKE_EXIT": exit}))
+		_ = wantCode(t, err, "M6203")
+		if u := r.UsageTotal(); u.TokensIn != 15 || u.TokensOut != 7 {
+			t.Errorf("exit %s: usage = %+v, want 15 in, 7 out", exit, u)
+		}
+	}
+}
+
+// Text in a result that is not an error (the transcript) never classifies a
+// failure, so item data quoted back cannot cause a retry.
+func TestAgent_TranscriptTextNotMatched(t *testing.T) {
+	rec := fakeClaude(t, `{"type":"result","is_error":false,"result":"the log says 429 rate limit"}`)
+	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"},
+		map[string]string{"FAKE_REC": rec, "FAKE_EXIT": "1", "FAKE_STDERR": "boom"}))
+	e := wantCode(t, err, "M6300")
+	if e.Retryable || e.Class != errs.ClassAgent {
+		t.Fatalf("class %s retryable %v, want agent, false", e.Class, e.Retryable)
+	}
+}
+
+// Two concurrent calls of one node with @echo:rate-limit 1: exactly one fails.
+func TestEcho_RateLimitEachNoRace(t *testing.T) {
+	c := echoCall(t, "@echo:rate-limit 1 1 hi")
+	errsCh := make(chan error, 2)
+	for range 2 {
+		go func() {
+			_, err := run(c)
+			errsCh <- err
+		}()
+	}
+	failed := 0
+	for range 2 {
+		if err := <-errsCh; err != nil {
+			_ = wantCode(t, err, "M6201")
+			failed++
+		}
+	}
+	if failed != 1 {
+		t.Fatalf("%d calls failed, want exactly 1", failed)
+	}
 }

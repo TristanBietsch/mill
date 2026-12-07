@@ -1,0 +1,3 @@
+error[M6202]: agent "claude" is not signed in
+  caused by: Invalid API key · Please run /login
+  help: run claude once by hand to sign in  ·  mill explain M6202

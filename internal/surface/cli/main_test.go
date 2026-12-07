@@ -111,7 +111,7 @@ var (
 	echoErr  error
 )
 
-// echoOnPath builds the echo agent once and puts it first on PATH.
+// echoOnPath builds the echo agent once and sets PATH to it and /usr/bin:/bin.
 func echoOnPath(t *testing.T) {
 	t.Helper()
 	echoOnce.Do(func() {
@@ -128,7 +128,7 @@ func echoOnPath(t *testing.T) {
 	if echoErr != nil {
 		t.Fatal(echoErr)
 	}
-	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+"/usr/bin:/bin") // never a dir that could hold the real claude
 }
 
 // A run that a token budget stopped exits 9 (§17.2); any other cancelled
@@ -314,5 +314,19 @@ func TestNoDirectWrites(t *testing.T) {
 				t.Errorf("%s:%d writes to a stream directly; use core.IO", f, i+1)
 			}
 		}
+	}
+}
+
+// A bad setting stops `mill run` before anything runs, names the variable
+// and exits 5 (class user).
+func TestRun_BadSettingExits5(t *testing.T) {
+	t.Setenv("MILL_MAX_CONCURRENT_AGENTS", "0")
+	p, _ := pipelineFile(t, "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	code, stdout, stderr := runMain(t, "run", p)
+	if code != 5 || !strings.HasPrefix(stderr, "error[M8002]") || !strings.Contains(stderr, "MILL_MAX_CONCURRENT_AGENTS") {
+		t.Fatalf("exit %d, stderr %q, want 5 and M8002 naming the variable", code, stderr)
+	}
+	if stdout != "" || strings.Contains(stderr, "run dir") {
+		t.Errorf("stdout %q stderr %q, want nothing run", stdout, stderr)
 	}
 }

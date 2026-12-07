@@ -104,9 +104,9 @@ M0 ──► M1 ──┬──► M2 ──► M4 ──► M5-lite ──► R
 | # | Decision | Default (recommended first) | Alternatives | Answer |
 |---|---|---|---|---|
 | D1 | What "finished" means | Headless 1.0: M0–M4, M5-lite, release | Local complete with TUI (about 110 days); full spec (150+ days) | **Headless 1.0** (user, 2026-11-13) |
-| D2 | Spec §28 | Add one line: "1.0 = v0 + the trigger and CLI subset in `docs/plans/headless-1.0.md`"; phases v0.2 onward become 1.x | Leave the spec as is and let this plan carry the scope alone | |
-| D3 | Windows in 1.0 | Build and unit-test in CI, not in exit criteria, not released | Keep tier-2 exit criteria as in M1 (adds about 3 days across M1–M3) | |
-| D4 | Pipe expressions (`mill pipe`) | Cut to 1.x; `mill run --stdin` already makes mill a filter | Keep in M5-lite (adds about 3 days, a parser and a fuzz target) | |
+| D2 | Spec §28 | Add one line: "1.0 = v0 + the trigger and CLI subset in `docs/plans/headless-1.0.md`"; phases v0.2 onward become 1.x | Leave the spec as is and let this plan carry the scope alone | **Add the line** (user, 2026-12-06) |
+| D3 | Windows in 1.0 | Build and unit-test in CI, not in exit criteria, not released | Keep tier-2 exit criteria as in M1 (adds about 3 days across M1–M3) | **Build and unit-test in CI, not in exit criteria, not released** (user, 2026-12-06) |
+| D4 | Pipe expressions (`mill pipe`) | Cut to 1.x; `mill run --stdin` already makes mill a filter | Keep in M5-lite (adds about 3 days, a parser and a fuzz target) | **Cut to 1.x** (user, 2026-12-06) |
 | D5 | First 1.x step after 1.0 | Decide after two weeks of real use; candidates are the board (v0.2) and webhooks (M7) | Fix it now | |
 
 D2–D4 are proposals. The plan assumes the defaults; none blocks M0 or the M1 task plan.

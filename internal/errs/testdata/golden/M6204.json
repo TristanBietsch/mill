@@ -1,0 +1,1 @@
+{"error":{"code":"M6204","class":"rate_limited","message":"agent \"claude\" hit its usage limit","where":{"node":"triage"},"suggestions":[],"help":["the plan's usage limit resets later; rerun then, or use another agent"],"retryable":false,"cause":{"message":"Claude AI usage limit reached|1765000000"},"docs":"mill explain M6204"}}

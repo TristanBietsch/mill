@@ -1,0 +1,1 @@
+{"error":{"code":"M6201","class":"rate_limited","message":"agent \"claude\" is rate limited","where":{"node":"triage"},"suggestions":[],"help":[],"retryable":true,"cause":{"message":"API Error: 429 {\"type\":\"error\",\"error\":{\"type\":\"rate_limit_error\"}}"},"docs":"mill explain M6201"}}

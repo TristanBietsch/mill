@@ -2,6 +2,7 @@ package errs_test
 
 import (
 	"errors"
+	"time"
 
 	"github.com/TristanBietsch/mill/internal/errs"
 )
@@ -69,7 +70,32 @@ func samples() []*errs.Error {
 
 		errs.New("M6101", "claude not found on PATH").InNode("triage").
 			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment"),
+		rateLimited(),
+		errs.Wrap(errors.New("Invalid API key · Please run /login"), "M6202", `agent "claude" is not signed in`).
+			InNode("triage").WithHelp("run claude once by hand to sign in"),
+		transient(),
+		errs.Wrap(errors.New("Claude AI usage limit reached|1765000000"), "M6204", `agent "claude" hit its usage limit`).
+			InNode("triage").WithHelp("the plan's usage limit resets later; rerun then, or use another agent"),
 		errs.Wrap(errors.New("exit 1: not signed in"), "M6300", `agent "claude" failed`).InNode("triage").
 			WithHelp("run the agent by hand to check it is installed and signed in"),
+
+		errs.New("M8002", `setting MILL_MAX_CONCURRENT_AGENTS="abc" is not a whole number from 1 to 64`).
+			WithHelp("set MILL_MAX_CONCURRENT_AGENTS to a number from 1 to 64 (default 4), or unset it"),
 	}
+}
+
+// rateLimited is how agents.Normalize writes a rate limit from a read-only agent.
+func rateLimited() *errs.Error {
+	e := errs.Wrap(errors.New(`API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}`), "M6201",
+		`agent "claude" is rate limited`).InNode("triage")
+	e.Retryable, e.RetryAfter = true, 30*time.Second
+	return e
+}
+
+// transient is how agents.Normalize writes a provider outage from a read-only agent.
+func transient() *errs.Error {
+	e := errs.Wrap(errors.New(`API Error: 529 {"type":"error","error":{"type":"overloaded_error"}}`), "M6203",
+		`agent "claude" provider is unavailable`).InNode("triage")
+	e.Retryable = true
+	return e
 }

@@ -12,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/TristanBietsch/mill/internal/agents"
 	"github.com/TristanBietsch/mill/internal/clock"
@@ -21,8 +22,8 @@ import (
 	"github.com/TristanBietsch/mill/internal/proc"
 )
 
-// stderrTail is how many trailing stderr lines a failure error quotes.
-const stderrTail = 20
+// stderrTail is how much trailing stderr a failed call's error text keeps.
+const stderrTail = 32 << 10
 
 type part struct{ clk clock.Clock }
 
@@ -119,20 +120,28 @@ func (p *part) run(ctx context.Context, c *partproto.NodeCtx, _ []core.Item) err
 			what = "killed by signal (" + ee.Error() + ")"
 		}
 		c.SetExitCode(code)
-		return errs.Wrap(
-			errors.New(lastLines(stderr.String(), stderrTail)), "M6300", "agent %q failed: %s", id, what).
-			InNode(c.Req.Context.Node).WithHelp("run the agent by hand to check it is installed and signed in")
+		// A failed call's tokens still count. Only the agent's own error
+		// text is classified, never the transcript (it can quote item data).
+		usage, errText := agents.FailureInfo(entry, stdout.Bytes())
+		report(c, usage, model)
+		return agents.Normalize(entry, what, errText+"\n"+lastBytes(stderr.String(), stderrTail)).
+			InNode(c.Req.Context.Node)
 	}
 
 	text, usage, err := agents.ParseOutput(entry, stdout.Bytes())
+	report(c, usage, model)
 	if err != nil {
 		return err
 	}
-	if usage.Model == "" {
-		usage.Model = model
-	}
-	c.Out.Usage(usage)
 	return c.Emit(toItem(text))
+}
+
+// report sends usage, naming the requested model when the agent did not.
+func report(c *partproto.NodeCtx, u core.Usage, model string) {
+	if u.Model == "" {
+		u.Model = model
+	}
+	c.Out.Usage(u)
 }
 
 // toItem is the text as a JSON string, or the value itself when the text is a
@@ -156,16 +165,16 @@ func tee(buf *bytes.Buffer, sink io.Writer) io.Writer {
 	return io.MultiWriter(buf, sink)
 }
 
-// lastLines is the last n non-empty-trailing lines of s.
-func lastLines(s string, n int) string {
-	lines := strings.Split(strings.TrimRight(s, "\r\n"), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
+// lastBytes is at most the last n bytes of s, starting on a rune boundary.
+func lastBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
 	}
-	if len(lines) == 1 && lines[0] == "" {
-		return "(no stderr output)"
+	i := len(s) - n
+	for i < len(s) && !utf8.RuneStart(s[i]) {
+		i++
 	}
-	return "stderr (last lines):\n" + strings.Join(lines, "\n")
+	return s[i:]
 }
 
 // lookPath resolves name against the PATH in env, never the process PATH. A

@@ -51,6 +51,19 @@ stderr '– triage skipped \(when false\)'
 exec sh -c 'cat "$WORK"/clean/vuln-*.md'
 stdout '^No findings\.$'
 
+# retry-rate-limit: the echo agent is rate limited once; the default policy
+# (no retry key) tries it again. A guard `claude` first on PATH fails loudly,
+# so the real claude can never run.
+chmod 755 guard/claude
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
+exec mill run $EXAMPLES/retry-rate-limit.mill.yaml
+stdout '^\{"answer":"echo: @echo:rate-limit 1 1 say hi"\}$'
+stderr '↻ ask@2 retry .*\(class:rate_limited\)'
+
+-- guard/claude --
+#!/bin/sh
+echo 'test bug: the real claude must never run' >&2
+exit 99
 -- bin/go-clean --
 #!/bin/sh
 echo '{"config":{"scanner_name":"govulncheck"}}'

@@ -16,7 +16,9 @@ import (
 	"strings"
 
 	"github.com/TristanBietsch/mill/internal/clock"
+	"github.com/TristanBietsch/mill/internal/config"
 	"github.com/TristanBietsch/mill/internal/engine"
+	"github.com/TristanBietsch/mill/internal/engine/sched"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/parthost"
@@ -55,6 +57,17 @@ type Result struct {
 // Run parses, compiles and executes the pipeline in o.File. The error is nil
 // exactly when the run is done; for a cancelled run it is the context error.
 func Run(ctx context.Context, o Options) (Result, error) {
+	// Settings first: a bad one stops the run before anything runs.
+	settings, warnings, err := config.Load()
+	if err != nil {
+		return Result{}, err
+	}
+	for _, w := range warnings {
+		if o.Progress != nil {
+			_, _ = io.WriteString(o.Progress, w+"\n")
+		}
+	}
+
 	src, err := os.ReadFile(o.File)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {
@@ -97,6 +110,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 	res := engine.Run(ctx, g, engine.Options{
 		Parts: reg, Clock: clk, StoreRoot: o.StoreRoot, Inputs: o.Inputs,
 		Stdin: o.Stdin, Out: o.Out, Progress: o.Progress, BudgetTokens: o.BudgetTokens,
+		Sched: sched.New(map[string]int{engine.PoolNodes: settings.MaxNodes, engine.PoolAgents: settings.MaxAgents}),
 	})
 	return Result{
 		RunID: string(res.RunID), Pipeline: g.Name, State: string(res.State), Reason: res.Reason,

@@ -68,6 +68,17 @@ mill run examples/nightly-vuln-sweep-lite.mill.yaml --budget-tokens 200k
 - `timeout:` is a step's deadline (default 30 minutes, 2 hours for an agent). A step past it is stopped and fails with `M4201`.
 - `budget: {max_tokens: …}` or `--budget-tokens` ends a run that has used too many tokens: exit code 9, error `M4101`.
 
+## retry-rate-limit
+
+An agent that is rate limited once and answers on the next try, with no `retry:` key.
+
+```sh
+mill run examples/retry-rate-limit.mill.yaml
+```
+
+- The echo agent fails the first call with `429 rate limit, retry after 1s`. mill reads that as `M6201`, class `rate_limited`, and because the agent is read-only the default policy tries again after at least 1s (`↻` on stderr).
+- Only read-only agents are retried by default: echo, and claude, which mill runs with read-only tools.
+
 ## each-fanout
 
 Runs one step once per item, two at a time, and keeps the results in input order.

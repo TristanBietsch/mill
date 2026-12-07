@@ -4,7 +4,7 @@
 
 ```
 mill                                   # TUI
-mill pipe '<expr>' [--save name] [--dry-run] [--stdin] [--each]
+mill pipe '<expr>' [--save name] [--dry-run] [--stdin] [--each]   (1.x)
 
 mill new [<name>] [--from <source>] [--describe "…"] [--agent id/model] [--effort low|medium|high]
          [--steps a,b,c] [--trigger spec] [--budget small|medium|large] [--on-failure none|gh.issue|rex]

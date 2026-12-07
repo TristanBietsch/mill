@@ -2,6 +2,8 @@ package agents_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -19,7 +21,7 @@ func TestBuildClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "-p", "--output-format", "json", "--model", "haiku"}
+	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--restricted", "--model", "haiku"}
 	if !slices.Equal(argv, want) || stdin != "hi" {
 		t.Fatalf("argv = %q stdin = %q, want %q and %q", argv, stdin, want, "hi")
 	}
@@ -31,7 +33,7 @@ func TestBuildNoModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "-p", "--output-format", "json"}
+	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--restricted"}
 	if !slices.Equal(argv, want) {
 		t.Fatalf("argv = %q, want %q", argv, want)
 	}
@@ -70,11 +72,59 @@ func TestBuildPromptNeverAFlag(t *testing.T) {
 	}
 }
 
+// An entry with no ModelFlag keeps a closed model list.
 func TestBuildUnknownModel(t *testing.T) {
-	e, _ := agents.Get("claude")
+	e, _ := agents.Get("echo")
 	_, _, err := agents.Build(e, "gpt", "hi")
-	if err == nil || !strings.Contains(err.Error(), "haiku, opus, sonnet") {
+	if err == nil || !strings.Contains(err.Error(), `"gpt"`) {
+		t.Fatalf("err = %v, want the model named", err)
+	}
+	e.Models = map[string][]string{"a": nil, "b": nil}
+	_, _, err = agents.Build(e, "gpt", "hi")
+	if err == nil || !strings.Contains(err.Error(), "known: a, b") {
 		t.Fatalf("err = %v, want known models listed", err)
+	}
+}
+
+func TestBuildModelPassThrough(t *testing.T) {
+	e, _ := agents.Get("claude")
+	argv, _, err := agents.Build(e, "claude-opus-5", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if argv[len(argv)-1] != "--model=claude-opus-5" || slices.Contains(argv, "claude-opus-5") {
+		t.Fatalf("argv = %q, want --model=claude-opus-5 as one element", argv)
+	}
+}
+
+func TestBuildModelPassThrough_RejectsFlag(t *testing.T) {
+	e, _ := agents.Get("claude")
+	for _, m := range []string{"--dangerously-skip-permissions", "-c x=y", " ", "a b", strings.Repeat("a", 101), "x\nY"} {
+		if argv, _, err := agents.Build(e, m, "hi"); err == nil {
+			t.Errorf("model %q: argv = %q, want an error", m, argv)
+		}
+	}
+	// 100 characters is the longest name.
+	if _, _, err := agents.Build(e, strings.Repeat("a", 100), "hi"); err != nil {
+		t.Errorf("100 chars: %v", err)
+	}
+}
+
+func TestBuildModelTypoSuggests(t *testing.T) {
+	e, _ := agents.Get("claude")
+	_, _, err := agents.Build(e, "hiaku", "hi")
+	if err == nil || !strings.Contains(err.Error(), `did you mean "haiku"`) {
+		t.Fatalf("err = %v, want a did-you-mean for haiku", err)
+	}
+}
+
+// Both built-ins may be retried: claude runs with read-only tools (E-0
+// recorded the tool list), echo changes nothing.
+func TestReadOnly(t *testing.T) {
+	for _, id := range agents.IDs() {
+		if e, _ := agents.Get(id); !e.ReadOnly {
+			t.Errorf("%s: ReadOnly false", id)
+		}
 	}
 }
 
@@ -139,27 +189,47 @@ func TestParseClaudeBad(t *testing.T) {
 
 func TestParseClaudeIsError(t *testing.T) {
 	e, _ := agents.Get("claude")
-	out := `{"type":"result","is_error":true,"result":"Credit balance is too low","usage":{"input_tokens":1,"output_tokens":1}}`
-	_, _, err := agents.ParseOutput(e, []byte(out))
+	out := `{"type":"result","is_error":true,"result":"API Error: 429 rate limit","usage":{"input_tokens":3,"output_tokens":1}}`
+	_, u, err := agents.ParseOutput(e, []byte(out))
 	var ee *errs.Error
+	if !errors.As(err, &ee) || ee.Code != "M6201" || ee.Class != errs.ClassRateLimited || !ee.Retryable {
+		t.Fatalf("err = %v, want retryable M6201", err)
+	}
+	if u.TokensIn != 3 || u.TokensOut != 1 {
+		t.Errorf("usage = %+v, want the failed call's usage", u)
+	}
+
+	// An error matching no rule is M6300; the vendor text is the cause, not the headline.
+	out = `{"type":"result","is_error":true,"result":"Credit balance is too low"}`
+	_, _, err = agents.ParseOutput(e, []byte(out))
 	if !errors.As(err, &ee) || ee.Code != "M6300" {
 		t.Fatalf("err = %v, want M6300", err)
 	}
-	if ee.Message != "claude reported an error: Credit balance is too low" {
-		t.Errorf("message = %q", ee.Message)
-	}
-
-	// The quoted result text is capped at 200 bytes.
-	long := `{"is_error":true,"result":"` + strings.Repeat("y", 500) + `"}`
-	_, _, err = agents.ParseOutput(e, []byte(long))
-	if err == nil || !strings.Contains(err.Error(), strings.Repeat("y", 200)) || strings.Contains(err.Error(), strings.Repeat("y", 201)) {
-		t.Fatalf("want exactly first 200 bytes quoted, got %v", err)
+	if ee.Message != `agent "claude" reported an error` || !strings.Contains(errs.Human(err), "Credit balance is too low") {
+		t.Errorf("message = %q, human = %q", ee.Message, errs.Human(err))
 	}
 
 	// is_error false (or absent) is success.
 	text, _, err := agents.ParseOutput(e, []byte(`{"is_error":false,"result":"fine"}`))
 	if err != nil || text != "fine" {
 		t.Fatalf("text = %q err = %v", text, err)
+	}
+}
+
+// The final line of a real `claude -p --output-format stream-json` call (E-0)
+// has the shape --output-format json prints.
+func TestParseClaudeRecorded(t *testing.T) {
+	e, _ := agents.Get("claude")
+	out, err := os.ReadFile(filepath.Join("testdata", "recorded", "claude-2.1.332-stream-result-success.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text, u, err := agents.ParseOutput(e, out)
+	if err != nil || text != "ok" || u.TokensIn != 17966 || u.TokensOut != 4 {
+		t.Fatalf("text = %q usage = %+v err = %v", text, u, err)
+	}
+	if u, msg := agents.FailureInfo(e, out); u.TokensIn != 17966 || u.TokensOut != 4 || msg != "" {
+		t.Fatalf("FailureInfo: usage = %+v text = %q", u, msg)
 	}
 }
 
