@@ -99,6 +99,8 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 
 ## M2 — Daemon
 
+Task plan: [M2-daemon.md](M2-daemon.md). It cuts this scope by the 1.0 rule (Lua hooks, `mill watch`, the pipeline catalog, `items`, `wait`, `events`, `rm`, benchmarks and more), one decision row per cut; the scope below is unchanged until its docs task applies the cuts.
+
 **Scope:**
 - `milld`: boot wiring, `daemon.lock`, socket server (rex copy: conns, peercred, bounded queues), handshake, intents `Hello StartRun RunInput RunInputEnd CancelRun DeleteRun RerunFrom RetryNode Subscribe Unsubscribe ListRuns GetRun GetItems GetLogs ListPipelines GetPipeline Lint Reload Shutdown`.
 - `assemble` (L6, D32): the wiring shared by `daemon/boot` and `surface/cli/local`.
