@@ -151,7 +151,7 @@ func (s *Spec) pairs(n *yaml.Node, what string) ([]pair, error) {
 
 func (s *Spec) unknownKey(k *yaml.Node, allowed string) *errs.Error {
 	return s.errAt(codeUnknown, "unknown key "+strconv.Quote(k.Value), k.Line, k.Column,
-		"allowed here: "+allowed)
+		"allowed here: "+allowed).WithSpan(len(k.Value))
 }
 
 // text returns the string value of scalar n (empty for null).

@@ -2,5 +2,5 @@ error[M2101]: YAML parse error: mapping values are not allowed in this context
    ┌─ nightly.mill.yaml:12:9
    │
 12 │     run: echo: hi
-   │
+   │         ^
   help: mill explain M2101

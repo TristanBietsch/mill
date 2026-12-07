@@ -39,6 +39,7 @@ var codes = []Info{
 	{"M3013", ClassUser, "unknown input in expression"},
 	{"M3020", ClassUser, "cycle outside a loop"},
 	{"M3021", ClassUser, "ambiguous input"},
+	{"M3030", ClassUser, "branch port not connected"},
 	{"M3101", ClassUser, "expression error"},
 
 	{"M3201", ClassUser, "invalid setting value"},

@@ -1,0 +1,18 @@
+# Ctrl-C cancels an agent node that spawned a child (examples/cancel.mill.yaml):
+# the run ends cancelled and the child is gone. The interrupt is sent once the
+# pid file exists, not after a fixed wait.
+chmod 755 guard/claude
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
+! exec mill run $EXAMPLES/cancel.mill.yaml --local --input secs=317 --input pidfile=$WORK/pid &mill&
+exec sh -c 'i=0; until [ -f pid ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done; [ -f pid ]'
+kill -INT mill
+wait mill
+stderr 'cancelled · '
+! stderr 'context canceled'
+# The child is gone (kill -0 fails once it is reaped), within 6 s.
+exec sh -c 'p=$(cat pid); i=0; while kill -0 "$p" 2>/dev/null; do [ $i -ge 60 ] && { echo "child $p still alive" >&2; exit 1; }; sleep 0.1; i=$((i+1)); done'
+
+-- guard/claude --
+#!/bin/sh
+echo 'test bug: the real claude must never run' >&2
+exit 99

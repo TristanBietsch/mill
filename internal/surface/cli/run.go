@@ -23,11 +23,11 @@ const (
 	exitFailed = 1 // run failed or was cancelled (§17.2)
 	exitBudget = 9 // run stopped by its budget (§17.2)
 
-	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir] [--budget-tokens n]"
+	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir] [--budget-tokens n] [--local]"
 )
 
 // runFlagNames backs the did-you-mean for an unknown flag.
-var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store", "--budget-tokens"}
+var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store", "--budget-tokens", "--local"}
 
 // runFlags is the parsed `mill run` command line.
 type runFlags struct {
@@ -37,6 +37,9 @@ type runFlags struct {
 	text   bool
 	json   bool
 	store  string
+	// local is --local. It changes nothing in M1: every run is in-process
+	// (F1); the flag keeps cron lines valid once the daemon is the default.
+	local bool
 	// budgetTokens is --budget-tokens, 0 when not given.
 	budgetTokens int64
 }
@@ -73,6 +76,8 @@ func parseRun(args []string) (runFlags, error) {
 			f.text = true
 		case "--json":
 			f.json = true
+		case "--local":
+			f.local = true
 		case "--input":
 			v, err := value(&i, name, inline, hasInline)
 			if err != nil {

@@ -2,5 +2,5 @@ error[M3002]: node "scan" is missing "uses"
    ┌─ nightly.mill.yaml:8:3
    │
  8 │   scan:
-   │
+   │   ^
   help: mill explain M3002

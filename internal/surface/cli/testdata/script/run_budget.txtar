@@ -1,6 +1,9 @@
 # A run over its token budget ends cancelled with error M4101. The exit code
 # is 9; TestMainRunBudgetExit checks it, because `! exec` cannot.
-env PATH=$ECHOBIN${:}$PATH
+# A guard `claude` that fails loudly comes first on PATH, so the real claude
+# can never run (PATH must keep testscript's own mill dir).
+chmod 755 guard/claude
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
 
 ! exec mill run p.mill.yaml --budget-tokens 10
 stderr 'error\[M4101\]: token budget 10 reached \('
@@ -32,6 +35,10 @@ stderr 'invalid count "lots"'
 ! exec mill run p.mill.yaml --budget-tokens
 stderr 'error\[M1308\]'
 
+-- guard/claude --
+#!/bin/sh
+echo 'test bug: the real claude must never run' >&2
+exit 99
 -- p.mill.yaml --
 mill: 1
 name: spend

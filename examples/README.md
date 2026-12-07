@@ -1,6 +1,6 @@
 # Examples
 
-Pipelines you can run with the M0 prototype (`mill run`, no daemon). Each one is also run by `internal/surface/cli/testdata/script/examples.txtar`, so they stay working.
+Pipelines you can run with `mill run` (in-process; `--local` says so explicitly and keeps that meaning once a daemon exists). Check one without running it with `mill lint <file>`. Each one is also run by `internal/surface/cli/testdata/script/examples.txtar`, so they stay working.
 
 Build the binary first:
 
@@ -48,7 +48,7 @@ It needs `go`, `jq` and a signed-in `claude` on PATH. `govulncheck` runs through
 ### Run it every night from cron
 
 ```cron
-30 3 * * * PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/bin:/bin $HOME/go/bin/mill run $HOME/Documents/personal/dev/mill/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
+30 3 * * * PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
 ```
 
 Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) that doesn't include Homebrew, where `claude` and `jq` usually live, or Go. Without it the run fails with `M6101 claude not found on PATH`. mill passes PATH, HOME and a few locale variables to each step and nothing else, so the PATH you set here is the PATH the steps see.
@@ -106,3 +106,47 @@ mill run examples/check-and-branch.mill.yaml --input repo=. --input 'test=make c
 Parts in this version: `sh`, `exec`, `check`, `agent`, `map`, `filter`, `if`, `assert`, `fail`, `noop`, `stdout`. `mill explain M3011` explains ports.
 
 Every step that should receive another step's items needs `in: <step>` unless it references that step in an expression (`${{ nodes.scan.items }}`). A step that references no other step and has no `in:` is a *source*: only the first source in the file gets `--stdin` items, and the others start empty.
+
+## morning-brief-lite
+
+Fetches two feeds, asks an agent for a short summary, and appends it under a dated heading to `brief.md` in your notes folder.
+
+```sh
+mill run --local examples/morning-brief-lite.mill.yaml
+mill run --local examples/morning-brief-lite.mill.yaml --input feed_a=https://example.com/feed.xml --input notes=~/notes/daily
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `feed_a` | `https://go.dev/blog/feed.atom` | First feed URL |
+| `feed_b` | `https://github.blog/feed/` | Second feed URL |
+| `agent` | `claude/haiku` | Agent and model that summarizes |
+| `notes` | `~/notes` | Folder for `brief.md` |
+
+- Each feed is cut to its first 40 000 bytes, so the prompt stays bounded whatever a feed holds; `budget.max_tokens` is 100k, about twice what one run needs.
+- Feed text never becomes shell syntax: the URLs reach `curl` as arguments (`exec`, no shell parses them), and the summary reaches the `append` step only on stdin.
+- A feed that cannot be fetched fails the run (`M5201`) and leaves `brief.md` as it was.
+
+It needs `curl` and a signed-in `claude` on PATH.
+
+```cron
+0 7 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/morning-brief-lite.mill.yaml >> $HOME/.local/state/mill/morning-brief.log 2>&1
+```
+
+## budget-stop
+
+A run stopped by its token budget: the test agent reports more tokens than `budget.max_tokens: 10` allows, so the run stops with `M4101` and exit code 9.
+
+```sh
+mill run --local examples/budget-stop.mill.yaml; echo "exit $?"     # exit 9
+```
+
+## cancel
+
+The Ctrl-C test fixture: an agent whose child process sleeps (`secs`, default 317) and writes its pid to `pidfile` (default `/tmp/mill-cancel.pid`). Press Ctrl-C: the run ends `cancelled`, and the child is gone too.
+
+```sh
+mill run --local examples/cancel.mill.yaml --input secs=30
+```
+
+`retry-rate-limit`, `budget-stop` and `cancel` use the echo test agent, so they cost nothing. Put it on PATH first: `go build -o ~/go/bin/mill-echo-agent ./internal/testutil/echoagent`.

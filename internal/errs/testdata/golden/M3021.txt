@@ -2,5 +2,5 @@ error[M3021]: node "report" has two upstream nodes and no "in"
    ┌─ nightly.mill.yaml:20:3
    │
 20 │   report:
-   │
+   │   ^
   help: in: [scan, triage]  ·  mill explain M3021

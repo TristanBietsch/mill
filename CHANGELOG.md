@@ -16,6 +16,7 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - Parts `exec`, `check`, `map`, `filter`, `if`, `assert`, `fail` and `noop`. `check` turns a command's exit code into a `true` or `false` branch without failing the run.
 - Named output ports: `in: node.port` reads one branch. A node whose branch got no items is skipped, with everything that only reads from it.
 - `examples/check-and-branch.mill.yaml`.
+- `check` refuses `${{ item… }}` in `with.sh` at compile time (`M3101`): item data in a shell script is injection. Use `argv` or the `exec` part.
 
 - Steps that do not depend on each other run at the same time. `mode: each` runs a step once per item, `concurrency` at a time, with the results in input order.
 - `when:` skips a step for the whole run; `on_error: continue` lets a run go on past a failed step; `needs:` orders steps without passing items.
@@ -30,6 +31,12 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `agent: claude/<model>` takes any valid model name, passed as `--model=<name>`; a typo of a known alias gets a did-you-mean.
 - `MILL_MAX_CONCURRENT_NODES` (default 16) and `MILL_MAX_CONCURRENT_AGENTS` (default 4) set how many steps and agent calls run at once. A bad value stops the run before it starts (`M8002`, exit 5); a misspelt `MILL_*` name close to one of them prints a warning.
 - `examples/retry-rate-limit.mill.yaml`.
+
+- `mill run --local`: accepted and the same as `mill run` today (every run is in-process until the daemon arrives), so crontab lines written now keep their meaning later.
+- `mill lint <file>... [--json] [--strict]`: checks a pipeline without running it, with the error a run would give. Positioned errors show a caret line under the bad token, in `mill run` too. A branch port nothing reads (an `if`'s `false`, a `check`'s `false`, an `assert`'s `else` with `else: route`) is warning `M3030`; a warning never changes the exit code unless `--strict` is given (exit 5).
+- `examples/morning-brief-lite.mill.yaml`: fetch two feeds, summarize them with an agent, append the summary to `~/notes/brief.md`. Feed text reaches the agent and the notes file only as data, never as shell syntax.
+- `examples/budget-stop.mill.yaml` and `examples/cancel.mill.yaml`. Ctrl-C stops an agent's own child processes too, and never marks a step `failed`.
+- The module builds for Windows; CI runs the unit tests that need no process there. Running steps on Windows is not supported yet (`proc: running commands is not supported on windows`).
 
 ### Changed
 
@@ -52,9 +59,13 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 
 ### Fixed
 
+- A step that reads a batch step's items one by one (`mode: each` after a step with N inputs) no longer stalls the run: finding each item's ancestors cost N lookups per item, N² in all (6 s for 10,000 items); it is now done once per step.
+- Runs with thousands of node-runs no longer slow down per event: the run state was copied on every event and the scheduler sorted and scanned every waiting node-run on every grant. A run of 10,000 items through two `each` steps took 61 s and now takes 6 s.
 - A step that leaves a background process behind (`(sleep 300 &); echo '{"ok":1}'`) no longer fails with "cannot start": when the step exits, mill kills what is left in its process group.
 - Errors no longer quote a step's or an agent's output (a non-JSON line, stderr, unparseable agent output), which could hold secrets. They name the node-run's log file instead. A known agent failure keeps the one matched line, cut to 200 bytes.
 - A step or agent that prints more than 64 MiB fails with `M5201` instead of using up memory.
 - A read-only or full `--store` directory fails with `M2003` and the path, not `M0001` "a bug in mill".
 - The `check` part no longer races when it writes stdout and stderr into its output.
 - A cancel that arrives after every step has finished no longer marks the run cancelled.
+- An output that reads a step with no items and another step that has items no longer turns a real expression error into `null`; only an output whose steps all have no items is `null`.
+- The `run_budget` and `examples` testscripts put a guard `claude` that exits 99 first on `PATH`, so a test can never run the real claude.
