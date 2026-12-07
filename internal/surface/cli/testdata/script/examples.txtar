@@ -1,10 +1,10 @@
 # The shipped examples run end to end. jq is required by hello and pipe-demo.
 [!exec:jq] skip 'jq not on PATH'
 
-# A guard `claude` first on PATH fails loudly, so the real claude can never
-# run from any stanza below.
+# A guard `claude` that fails loudly is first on PATH for the whole script, so
+# the real claude can never run (PATH must keep testscript's own mill dir).
 chmod 755 guard/claude
-env PATH=$WORK/guard${:}$PATH
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
 
 # hello: two sh nodes and an output.
 exec mill run $EXAMPLES/hello.mill.yaml --local
@@ -21,7 +21,7 @@ stdout '"n":30'
 # nightly-vuln-sweep-lite with the echo agent and a fake go that prints a
 # canned govulncheck stream (no network in tests).
 chmod 755 bin/go
-env PATH=$WORK/bin${:}$ECHOBIN${:}$PATH
+env PATH=$WORK/guard${:}$WORK/bin${:}$ECHOBIN${:}$PATH
 exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --local --input agent=echo --input repo=$WORK/repo --input notes=$WORK/notes
 stdout '"report":".*/notes/vuln-.*\.md"'
 exec sh -c 'cat "$WORK"/notes/vuln-*.md'
