@@ -2,5 +2,5 @@ error[M3101]: expression ${{ 1 + }} failed: syntax error
    ┌─ nightly.mill.yaml:10:17
    │
 10 │       run: echo ${{ 1 + }}
-   │
+   │                 ^
   help: mill explain M3101

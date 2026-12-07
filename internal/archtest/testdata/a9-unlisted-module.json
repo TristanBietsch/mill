@@ -1,0 +1,9 @@
+{
+  "Dir": "/src/mill/internal/store",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/store",
+  "Name": "store",
+  "Imports": [
+    "github.com/evil/lib",
+    "modernc.org/sqlite"
+  ]
+}

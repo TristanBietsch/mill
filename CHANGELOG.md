@@ -31,6 +31,12 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `MILL_MAX_CONCURRENT_NODES` (default 16) and `MILL_MAX_CONCURRENT_AGENTS` (default 4) set how many steps and agent calls run at once. A bad value stops the run before it starts (`M8002`, exit 5); a misspelt `MILL_*` name close to one of them prints a warning.
 - `examples/retry-rate-limit.mill.yaml`.
 
+- `mill run --local`: accepted and the same as `mill run` today (every run is in-process until the daemon arrives), so crontab lines written now keep their meaning later.
+- `mill lint <file>... [--json] [--strict]`: checks a pipeline without running it, with the error a run would give. Positioned errors show a caret line under the bad token, in `mill run` too. A branch port nothing reads (an `if`'s `false`, a `check`'s `false`, an `assert`'s `else` with `else: route`) is warning `M3030`; a warning never changes the exit code unless `--strict` is given (exit 5).
+- `examples/morning-brief-lite.mill.yaml`: fetch two feeds, summarize them with an agent, append the summary to `~/notes/brief.md`. Feed text reaches the agent and the notes file only as data, never as shell syntax.
+- `examples/budget-stop.mill.yaml` and `examples/cancel.mill.yaml`. Ctrl-C stops an agent's own child processes too, and never marks a step `failed`.
+- The module builds for Windows; CI runs the unit tests that need no process there. Running steps on Windows is not supported yet (`proc: running commands is not supported on windows`).
+
 ### Changed
 
 - claude runs with `--tools Read,Grep,Glob --strict-mcp-config --restricted`: only tools that read, no MCP servers, and no user, project or local settings files (so no hooks or plugins). A pipeline that needs claude to write files cannot do it in 1.0.

@@ -1,0 +1,16 @@
+{
+  "Dir": "/src/mill/internal/pipeline",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/pipeline",
+  "Name": "pipeline",
+  "Imports": [
+    "github.com/TristanBietsch/mill/fmt"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/store",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/store",
+  "Name": "store",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/pipeline"
+  ]
+}

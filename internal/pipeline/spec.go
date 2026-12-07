@@ -81,6 +81,9 @@ type Graph struct {
 	Nodes            []*Node
 	Outputs          []Output
 	Budget           budget.Limits // zero when the pipeline sets no `budget`
+	// File and lines (the source text) place warnings from Unconnected.
+	File  string
+	lines []string
 }
 
 // Node is a compiled node. With is a tree whose string leaves are

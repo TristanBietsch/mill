@@ -1,0 +1,7 @@
+error[M3012]: unknown node "plann" in expression
+   ┌─ review.mill.yaml:41:23
+   │
+41 │       show: ${{ nodes.plann.item.plan }}
+   │                       ^^^^^
+  did you mean  nodes.plan
+  help: mill explain M3012

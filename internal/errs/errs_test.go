@@ -154,7 +154,7 @@ func TestHuman_Position(t *testing.T) {
 		`   ┌─ p.mill.yaml:41:13`,
 		`   │`,
 		`41 │       show: ${{ nodes.plann.item }}`,
-		`   │`,
+		`   │             ^`,
 		`  did you mean  nodes.plan`,
 		`  help: mill explain M3012`,
 	}, "\n")

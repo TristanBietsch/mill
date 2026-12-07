@@ -29,10 +29,10 @@ error[M1201]: pipeline "isue-to-pr" not found
 
 ```
 error[M3012]: unknown node "plann" in expression
-   ┌─ .mill/pipelines/issue-to-pr.mill.yaml:41:13
+   ┌─ .mill/pipelines/issue-to-pr.mill.yaml:41:23
    │
 41 │       show: ${{ nodes.plann.item.plan }}
-   │                   ^^^^^ no node named "plann"
+   │                       ^^^^^ no node named "plann"
    │
    = did you mean: nodes.plan.item.plan
    = help: mill lint --fix applies this suggestion
