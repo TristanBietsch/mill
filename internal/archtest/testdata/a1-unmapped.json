@@ -1,0 +1,16 @@
+{
+  "Dir": "/src/mill/internal/errs",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/errs",
+  "Name": "errs",
+  "Imports": [
+    "fmt"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/mystery",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/mystery",
+  "Name": "mystery",
+  "Imports": [
+    "fmt"
+  ]
+}

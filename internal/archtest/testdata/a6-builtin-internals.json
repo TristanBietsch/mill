@@ -1,0 +1,13 @@
+{
+  "Dir": "/src/mill/internal/engine",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/engine",
+  "Name": "engine"
+}
+{
+  "Dir": "/src/mill/internal/parts/builtin/sh",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/parts/builtin/sh",
+  "Name": "sh",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/engine"
+  ]
+}

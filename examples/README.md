@@ -1,0 +1,60 @@
+# Examples
+
+Pipelines you can run with the M0 prototype (`mill run`, no daemon). Each one is also run by `internal/surface/cli/testdata/script/examples.txtar`, so they stay working.
+
+Build the binary first:
+
+```sh
+go install ./cmd/mill      # puts mill in $(go env GOPATH)/bin, usually ~/go/bin
+```
+
+## hello
+
+Two `sh` steps and an output.
+
+```sh
+mill run examples/hello.mill.yaml | jq -r .greeting     # hello, mill
+mill run examples/hello.mill.yaml --json | jq .outputs.greeting
+```
+
+## pipe-demo
+
+Items in on stdin, through `jq`, filtered, out on stdout. mill behaves like any other filter.
+
+```sh
+printf '{"n":1}\n{"n":2}\n{"n":3}\n' | mill run examples/pipe-demo.mill.yaml --stdin
+# {"n":20}
+# {"n":30}
+```
+
+## nightly-vuln-sweep-lite
+
+Runs `govulncheck` on a Go repo, asks an agent to triage the findings, and writes a dated note.
+
+```sh
+mill run examples/nightly-vuln-sweep-lite.mill.yaml
+mill run examples/nightly-vuln-sweep-lite.mill.yaml --input repo=~/code/app --input notes=~/notes/security
+mill run examples/nightly-vuln-sweep-lite.mill.yaml --input agent=claude/sonnet
+```
+
+| Input | Default | Meaning |
+|---|---|---|
+| `repo` | `~/Documents/personal/dev/rex` | Go module to scan |
+| `agent` | `claude/haiku` | Agent and model that triages |
+| `notes` | `~/notes` | Folder for `vuln-YYYY-MM-DD.md` |
+
+It needs `go`, `jq` and a signed-in `claude` on PATH. `govulncheck` runs through `go run` at a pinned version, so nothing is installed globally.
+
+### Run it every night from cron
+
+```cron
+30 3 * * * PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/bin:/bin $HOME/go/bin/mill run $HOME/Documents/personal/dev/mill/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
+```
+
+Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) that doesn't include Homebrew, where `claude` and `jq` usually live, or Go. Without it the run fails with `M6101 claude not found on PATH`. mill passes PATH, HOME and a few locale variables to each step and nothing else, so the PATH you set here is the PATH the steps see.
+
+Create the log folder once: `mkdir -p ~/.local/state/mill`. Each run also keeps its full record under `~/.local/share/mill/runs/<run-id>/` (events, items, logs).
+
+### Writing your own
+
+Every step that should receive another step's items needs `in: <step>` unless it references that step in an expression (`${{ nodes.scan.items }}`). A step that references no other step and has no `in:` is a *source*: only the first source in the file gets `--stdin` items, and the others start empty.

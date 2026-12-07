@@ -1,0 +1,22 @@
+mill: 1
+name: hello
+description: Say hello.
+inputs:
+  who:
+    type: string
+    default: mill
+    description: Whom to greet
+  times: { type: number, default: 2 }
+  ratio: { type: number, default: 1.5 }
+nodes:
+  greet:
+    uses: sh
+    with:
+      run: echo ${{ json("hello, " + inputs.who) }}
+    io: plain
+  show:
+    uses: stdout
+    with:
+      text: ${{ nodes.greet.item }}
+outputs:
+  greeting: ${{ nodes.greet.item }}

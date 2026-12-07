@@ -1,0 +1,9 @@
+mill: 1
+name: block
+nodes:
+  a:
+    uses: sh
+    with:
+      run: |
+        echo one
+        echo ${{ nodes.nope.item }}

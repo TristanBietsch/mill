@@ -1,0 +1,33 @@
+stdin items.jsonl
+exec mill run up.mill.yaml --stdin
+cmp stdout want.txt
+
+stdin words.txt
+exec mill run up.mill.yaml --stdin --text
+cmp stdout want.txt
+
+stdin words.txt
+! exec mill run up.mill.yaml --stdin
+stderr 'error\[M1311\]'
+stderr 'line 1'
+! stdout .
+
+-- items.jsonl --
+"a"
+"b"
+-- words.txt --
+a
+b
+-- want.txt --
+"A"
+"B"
+-- up.mill.yaml --
+mill: 1
+name: up
+nodes:
+  up:
+    uses: sh
+    with: {run: "tr a-z A-Z"}
+  show:
+    uses: stdout
+    in: [up]

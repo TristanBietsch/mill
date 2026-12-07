@@ -1,0 +1,170 @@
+package agents_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/TristanBietsch/mill/internal/agents"
+	"github.com/TristanBietsch/mill/internal/errs"
+)
+
+func TestBuildClaude(t *testing.T) {
+	e, ok := agents.Get("claude")
+	if !ok {
+		t.Fatal("claude not registered")
+	}
+	argv, stdin, err := agents.Build(e, "haiku", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude", "-p", "--output-format", "json", "--model", "haiku"}
+	if !slices.Equal(argv, want) || stdin != "hi" {
+		t.Fatalf("argv = %q stdin = %q, want %q and %q", argv, stdin, want, "hi")
+	}
+}
+
+func TestBuildNoModel(t *testing.T) {
+	e, _ := agents.Get("claude")
+	argv, _, err := agents.Build(e, "", "hi")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"claude", "-p", "--output-format", "json"}
+	if !slices.Equal(argv, want) {
+		t.Fatalf("argv = %q, want %q", argv, want)
+	}
+}
+
+// A prompt that looks like a flag must never be parsed as one.
+func TestBuildPromptNeverAFlag(t *testing.T) {
+	const evil = "--some-flag x"
+
+	// stdin entry: the prompt is not in argv at all.
+	for _, id := range []string{"claude", "echo"} {
+		e, _ := agents.Get(id)
+		argv, stdin, err := agents.Build(e, "", evil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stdin != evil {
+			t.Errorf("%s: stdin = %q, want %q", id, stdin, evil)
+		}
+		for _, a := range argv {
+			if strings.Contains(a, "some-flag") {
+				t.Errorf("%s: prompt leaked into argv: %q", id, argv)
+			}
+		}
+	}
+
+	// argv entry: the prompt is the last element, after "--".
+	e := agents.Entry{ID: "argvagent", Command: []string{"x"}, HeadlessArgs: []string{"-p"}, Models: map[string][]string{"m": {"--model", "m"}}}
+	argv, stdin, err := agents.Build(e, "m", evil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"x", "-p", "--model", "m", "--", evil}
+	if !slices.Equal(argv, want) || stdin != "" {
+		t.Fatalf("argv = %q stdin = %q, want %q and empty", argv, stdin, want)
+	}
+}
+
+func TestBuildUnknownModel(t *testing.T) {
+	e, _ := agents.Get("claude")
+	_, _, err := agents.Build(e, "gpt", "hi")
+	if err == nil || !strings.Contains(err.Error(), "haiku, opus, sonnet") {
+		t.Fatalf("err = %v, want known models listed", err)
+	}
+}
+
+func TestBuildEchoStdin(t *testing.T) {
+	e, _ := agents.Get("echo")
+	argv, stdin, err := agents.Build(e, "", "hello")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(argv, []string{"mill-echo-agent"}) || stdin != "hello" {
+		t.Fatalf("argv = %q stdin = %q", argv, stdin)
+	}
+}
+
+func TestGetReturnsCopy(t *testing.T) {
+	e, _ := agents.Get("claude")
+	e.Command[0] = "evil"
+	e.Models["haiku"][1] = "evil"
+	again, _ := agents.Get("claude")
+	if again.Command[0] != "claude" || again.Models["haiku"][1] != "haiku" {
+		t.Fatalf("registry mutated: %+v", again)
+	}
+	if _, ok := agents.Get("nope"); ok {
+		t.Fatal("unknown id found")
+	}
+}
+
+func TestParseClaude(t *testing.T) {
+	e, _ := agents.Get("claude")
+	out := `{"type":"result","result":"done","usage":{"input_tokens":12,"output_tokens":3}}`
+	text, u, err := agents.ParseOutput(e, []byte(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if text != "done" || u.TokensIn != 12 || u.TokensOut != 3 {
+		t.Fatalf("text = %q usage = %+v", text, u)
+	}
+}
+
+func TestParseClaudeBad(t *testing.T) {
+	e, _ := agents.Get("claude")
+	for name, out := range map[string]string{
+		"empty":      "",
+		"not json":   "Please sign in first",
+		"no result":  `{"type":"result"}`,
+		"non-string": `{"result":5}`,
+	} {
+		_, _, err := agents.ParseOutput(e, []byte(out))
+		var ee *errs.Error
+		if !errors.As(err, &ee) || ee.Code != "M6300" {
+			t.Errorf("%s: err = %v, want M6300", name, err)
+		}
+	}
+	long := strings.Repeat("x", 500)
+	_, _, err := agents.ParseOutput(e, []byte(long))
+	if err == nil || !strings.Contains(err.Error(), strings.Repeat("x", 200)) || strings.Contains(err.Error(), strings.Repeat("x", 201)) {
+		t.Fatalf("want exactly first 200 bytes quoted, got %v", err)
+	}
+}
+
+func TestParseClaudeIsError(t *testing.T) {
+	e, _ := agents.Get("claude")
+	out := `{"type":"result","is_error":true,"result":"Credit balance is too low","usage":{"input_tokens":1,"output_tokens":1}}`
+	_, _, err := agents.ParseOutput(e, []byte(out))
+	var ee *errs.Error
+	if !errors.As(err, &ee) || ee.Code != "M6300" {
+		t.Fatalf("err = %v, want M6300", err)
+	}
+	if ee.Message != "claude reported an error: Credit balance is too low" {
+		t.Errorf("message = %q", ee.Message)
+	}
+
+	// The quoted result text is capped at 200 bytes.
+	long := `{"is_error":true,"result":"` + strings.Repeat("y", 500) + `"}`
+	_, _, err = agents.ParseOutput(e, []byte(long))
+	if err == nil || !strings.Contains(err.Error(), strings.Repeat("y", 200)) || strings.Contains(err.Error(), strings.Repeat("y", 201)) {
+		t.Fatalf("want exactly first 200 bytes quoted, got %v", err)
+	}
+
+	// is_error false (or absent) is success.
+	text, _, err := agents.ParseOutput(e, []byte(`{"is_error":false,"result":"fine"}`))
+	if err != nil || text != "fine" {
+		t.Fatalf("text = %q err = %v", text, err)
+	}
+}
+
+func TestParseText(t *testing.T) {
+	e, _ := agents.Get("echo")
+	text, u, err := agents.ParseOutput(e, []byte("echo: hi\n"))
+	if err != nil || text != "echo: hi" || u.TokensIn != 0 {
+		t.Fatalf("text = %q usage = %+v err = %v", text, u, err)
+	}
+}

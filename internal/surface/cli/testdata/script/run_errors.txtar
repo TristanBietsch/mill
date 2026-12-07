@@ -1,0 +1,62 @@
+# missing file
+! exec mill run nope.mill.yaml
+stderr 'error\[M1201\]'
+! stdout .
+
+# unknown flag
+! exec mill run ok.mill.yaml --nope
+stderr 'error\[M1301\]'
+
+# no file
+! exec mill run
+stderr 'error\[M1302\]'
+
+# compile error: positioned
+! exec mill run typo.mill.yaml
+stderr 'error\[M3012\]'
+stderr '┌─'
+
+# unknown part
+! exec mill run part.mill.yaml
+stderr 'error\[M5101\]'
+
+# failing node: run fails, run dir reported, exit 1
+! exec mill run fail.mill.yaml
+stderr 'error\[M5201\]'
+stderr 'run dir: '
+! stdout .
+
+# --store keeps runs out of the data dir
+exec mill run ok.mill.yaml --store $WORK/mystore
+exists mystore/runs
+
+-- ok.mill.yaml --
+mill: 1
+name: ok
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo 1"}
+-- typo.mill.yaml --
+mill: 1
+name: typo
+nodes:
+  plan:
+    uses: sh
+    with: {run: "echo 1"}
+  show:
+    uses: sh
+    with: {run: "echo ${{ nodes.plann.item }}"}
+-- part.mill.yaml --
+mill: 1
+name: part
+nodes:
+  a:
+    uses: http
+-- fail.mill.yaml --
+mill: 1
+name: fail
+nodes:
+  a:
+    uses: sh
+    with: {run: "exit 3"}

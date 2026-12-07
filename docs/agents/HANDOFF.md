@@ -1,6 +1,6 @@
 # Handoff: start here
 
-For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-12, at the spec stage (no code): spec v2.2 and the layered backend refinement (in review).
+For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress.
 
 ## 1. Onboarding order
 
@@ -25,7 +25,7 @@ The spec is split: one file per section in `docs/spec/` (start at [../spec/index
 | Backend plan | Accepted: [../plans/backend/00-overview.md](../plans/backend/00-overview.md), milestones M0–M11. Refined 2026-11-12 (accepted, ADR-054): layered design in [../plans/backend/layers.md](../plans/backend/layers.md), cited sources in [../plans/backend/references.md](../plans/backend/references.md), nine new topic files, open decisions D31–D41 |
 | Editor plan | Accepted: [../plans/editor.md](../plans/editor.md), phases E0–E7. Wizard and command line: [../plans/wizard.md](../plans/wizard.md), [../plans/command-line.md](../plans/command-line.md), both accepted |
 | Overviews | [../design.md](../design.md) (product) and [../tech.md](../tech.md) (stack), one page each |
-| Code | None. No `go.mod`, `Makefile`, CI or `examples/` |
+| Code | M0 on branch `feat/M0-weekend-prototype`, not merged: `mill run` with `sh`, `agent` (`claude`, `echo`), `stdout`; packages `core`, `errs`, `expr`, `pipeline`, `store`, `parthost`, `parts/builtin/*`, `proc`, `agents`, `engine`, `surface/cli`. `make check` passes. `main` has no code yet |
 | Git | Repo `github.com/TristanBietsch/mill` (public), branch `main`, remote `origin`. All mill work is committed there |
 | License | MIT ([../../LICENSE](../../LICENSE)) |
 | `TODO.md` | The user's list. Do not tick or edit lines unless asked |
@@ -63,6 +63,7 @@ If several worktrees lint at once, golangci-lint can fail on its lock. rex's fix
 | Backend plan `docs/plans/backend/` | accepted | decisions decided | Follow it for backend work (M0–M11) |
 | Backend layered refinement (`layers.md`, `references.md`, topic files) | accepted | 2026-11-12; D31–D41 decided (ADR-054) | Read `layers.md` before writing any package |
 | Mockups `mockups/` | done | v2 matches v2.2 (2026-11-12) | Read only; v1 is frozen |
+| M0 weekend prototype ([../plans/backend/M0-weekend-prototype.md](../plans/backend/M0-weekend-prototype.md)) | branch `feat/M0-weekend-prototype` | Tasks 1–10 done; first real run of `nightly-vuln-sweep-lite` passed 2026-11-13. Task 11 (3 nightly cron runs, `m0-findings.md`, PR) open | Don't start M1 until the M0 PR merges. Collect findings for `m0-findings.md` as you go |
 
 ## 6. Next milestone: M0, the weekend prototype
 
@@ -89,7 +90,7 @@ Code copied from rex gets a header naming the rex commit and path it came from (
 
 ## 7. How to pick up work
 
-1. Ask the user which task, or take the next unstarted task in the current plan.
+1. Ask the user which task, or take the next unstarted task in the current plan. **1.0 scope and order are in [../plans/headless-1.0.md](../plans/headless-1.0.md)** (headless: no TUI, gateway or plugins). Work outside that file needs the user's answer first.
 2. Read the plan, its Decisions table and the spec sections it cites. If the plan and spec disagree, the spec wins unless the plan's decision was accepted.
 3. Follow [WORKFLOWS.md](WORKFLOWS.md): worktree → TDD → gate → independent review → PR.
 4. If a task has no plan and is bigger than one small commit, write the plan first ([../plans/README.md](../plans/README.md)) and get it reviewed.

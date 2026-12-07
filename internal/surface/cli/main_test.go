@@ -1,0 +1,190 @@
+package cli
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+func runMain(t *testing.T, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = Main(args, strings.NewReader(""), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func TestMainVersion(t *testing.T) {
+	code, stdout, stderr := runMain(t, "--version")
+	if code != 0 {
+		t.Fatalf("exit code = %d, want 0", code)
+	}
+	if want := "mill 0.0.0-dev\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if stderr != "" {
+		t.Errorf("stderr = %q, want empty", stderr)
+	}
+}
+
+func TestMainUnknownCommand(t *testing.T) {
+	code, stdout, stderr := runMain(t, "nope")
+	if code != 5 {
+		t.Fatalf("exit code = %d, want 5", code)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty (errors go to stderr)", stdout)
+	}
+	if want := `error[M1306]: unknown command "nope"`; !strings.HasPrefix(stderr, want) {
+		t.Errorf("stderr = %q, want prefix %q", stderr, want)
+	}
+}
+
+func TestMainRunNoFile(t *testing.T) {
+	code, stdout, stderr := runMain(t, "run")
+	if code != 5 {
+		t.Fatalf("exit code = %d, want 5", code)
+	}
+	if stdout != "" {
+		t.Errorf("stdout = %q, want empty", stdout)
+	}
+	if !strings.HasPrefix(stderr, "error[M1302]") {
+		t.Errorf("stderr = %q, want M1302", stderr)
+	}
+}
+
+// pipelineFile writes a pipeline to a temp dir and points the data dir there.
+func pipelineFile(t *testing.T, src string) (file, data string) {
+	t.Helper()
+	dir := t.TempDir()
+	data = filepath.Join(dir, "data")
+	t.Setenv("MILL_DATA_DIR", data)
+	p := filepath.Join(dir, "p.mill.yaml")
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p, data
+}
+
+func TestMainRunExitCodes(t *testing.T) {
+	ok := "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n"
+	failing := "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 4\"}\n"
+	typo := failing + "  b:\n    uses: sh\n    with: {run: \"echo ${{ nodes.aa.item }}\"}\n"
+	cases := []struct {
+		name, src string
+		args      []string
+		want      int
+		stderr    string
+	}{
+		{"done", ok, nil, 0, "✓"},
+		{"failed", failing, nil, 1, "run dir: "},
+		{"compile error", typo, nil, 5, "error[M3012]"},
+		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
+		{"unknown flag", ok, []string{"--nope"}, 5, "error[M1301]"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, _ := pipelineFile(t, c.src)
+			code, _, stderr := runMain(t, append([]string{"run", p}, c.args...)...)
+			if code != c.want {
+				t.Errorf("exit code = %d, want %d\nstderr:\n%s", code, c.want, stderr)
+			}
+			if !strings.Contains(stderr, c.stderr) {
+				t.Errorf("stderr = %q, want it to contain %q", stderr, c.stderr)
+			}
+		})
+	}
+}
+
+func TestMainRunJSONRecordOnFailure(t *testing.T) {
+	failing := "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 4\"}\n"
+	p, _ := pipelineFile(t, failing)
+	code, stdout, _ := runMain(t, "run", p, "--json")
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	var rec struct {
+		Run, Pipeline, State, Dir string
+		Outputs                   map[string]any
+	}
+	if err := json.Unmarshal([]byte(stdout), &rec); err != nil {
+		t.Fatalf("stdout is not one JSON record: %v\n%q", err, stdout)
+	}
+	if rec.State != "failed" || len(rec.Run) != 32 || rec.Pipeline != "f" || rec.Dir == "" {
+		t.Errorf("record = %+v, want state failed, a 32-char run id, pipeline f and a dir", rec)
+	}
+}
+
+func TestParseInputValue(t *testing.T) {
+	cases := map[string]any{
+		"2":        json.Number("2"),
+		"hello":    "hello",
+		`"quoted"`: "quoted",
+		"true":     true,
+		"1 2":      "1 2",
+		"":         "",
+		`{"a":1}`:  map[string]any{"a": json.Number("1")},
+		"~/code/x": "~/code/x",
+	}
+	for in, want := range cases {
+		if got := parseInputValue(in); !reflect.DeepEqual(got, want) {
+			t.Errorf("parseInputValue(%q) = %#v, want %#v", in, got, want)
+		}
+	}
+}
+
+func TestMainNoArgs(t *testing.T) {
+	code, _, stderr := runMain(t)
+	if code != 5 {
+		t.Fatalf("exit code = %d, want 5", code)
+	}
+	if !strings.HasPrefix(stderr, "error[M1306]") {
+		t.Errorf("stderr = %q, want an M1306 error", stderr)
+	}
+}
+
+// TestMainRunSIGTERM covers SIGTERM (testscript's kill only sends INT and
+// KILL): the run ends cancelled, exit 1.
+func TestMainRunSIGTERM(t *testing.T) {
+	p, data := pipelineFile(t, "mill: 1\nname: z\nnodes:\n  nap:\n    uses: sh\n    with: {run: \"sleep 312\"}\n")
+	type result struct {
+		code   int
+		stderr string
+	}
+	done := make(chan result, 1)
+	go func() {
+		var out, errOut bytes.Buffer
+		code := Main([]string{"run", p}, strings.NewReader(""), &out, &errOut)
+		done <- result{code, errOut.String()}
+	}()
+	// Wait for the node to start: by then the signal handler is installed.
+	deadline := time.Now().Add(10 * time.Second) //nolint:forbidigo // test timeout
+	for {
+		evs, _ := filepath.Glob(filepath.Join(data, "runs", "*", "events.jsonl"))
+		if len(evs) == 1 {
+			if b, _ := os.ReadFile(evs[0]); bytes.Contains(b, []byte("NodeRunStarted")) {
+				break
+			}
+		}
+		if time.Now().After(deadline) { //nolint:forbidigo // test timeout
+			t.Fatal("node never started")
+		}
+		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // poll in test
+	}
+	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case r := <-done:
+		if r.code != 1 || !strings.Contains(r.stderr, "cancelled · ") || strings.Contains(r.stderr, "context canceled") {
+			t.Errorf("code=%d stderr=%q", r.code, r.stderr)
+		}
+	case <-time.After(15 * time.Second): //nolint:forbidigo // test timeout
+		t.Fatal("run did not stop after SIGTERM")
+	}
+}

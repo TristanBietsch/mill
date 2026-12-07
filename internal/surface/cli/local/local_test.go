@@ -1,0 +1,154 @@
+package local_test
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/surface/cli/local"
+)
+
+// buildEchoAgent builds the echo agent as mill-echo-agent and returns its dir.
+func buildEchoAgent(t *testing.T) string {
+	t.Helper()
+	bin := t.TempDir()
+	cmd := exec.Command("go", "build", "-o", filepath.Join(bin, "mill-echo-agent"),
+		"github.com/TristanBietsch/mill/internal/testutil/echoagent")
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build echo agent: %v\n%s", err, out)
+	}
+	return bin
+}
+
+func write(t *testing.T, name, src string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func code(t *testing.T, err error) string {
+	t.Helper()
+	var e *errs.Error
+	if !errors.As(err, &e) {
+		t.Fatalf("err = %v, want *errs.Error", err)
+	}
+	return e.Code
+}
+
+func TestLocal_RegistersBuiltins(t *testing.T) {
+	t.Setenv("PATH", buildEchoAgent(t)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	file := write(t, "all.mill.yaml", `mill: 1
+name: all
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo '\"hi\"'"}
+  b:
+    uses: agent
+    in: [a]
+    with: {agent: echo, prompt: "say hi"}
+  c:
+    uses: stdout
+    in: [b]
+outputs:
+  said: ${{ nodes.b.item }}
+`)
+	var out, prog bytes.Buffer
+	res, err := local.Run(context.Background(), local.Options{
+		File: file, StoreRoot: t.TempDir(), Out: &out, Progress: &prog,
+	})
+	if err != nil {
+		t.Fatalf("Run: %v\nprogress:\n%s", err, prog.String())
+	}
+	if res.State != "done" || res.RunID == "" || res.Dir == "" {
+		t.Fatalf("result = %+v", res)
+	}
+	if got := res.Outputs["said"]; !strings.HasPrefix(got.(string), "echo: ") {
+		t.Errorf("outputs = %#v", res.Outputs)
+	}
+	if !strings.Contains(out.String(), "echo: ") {
+		t.Errorf("stdout node wrote %q", out.String())
+	}
+}
+
+func TestLocal_UnknownPartFailsAtCompile(t *testing.T) {
+	file := write(t, "http.mill.yaml", "mill: 1\nname: h\nnodes:\n  a:\n    uses: http\n")
+	root := t.TempDir()
+	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: root})
+	if code(t, err) != "M5101" {
+		t.Fatalf("err = %v", err)
+	}
+	if res.RunID != "" {
+		t.Errorf("compile failure created run %q", res.RunID)
+	}
+	if _, serr := os.Stat(filepath.Join(root, "runs")); serr == nil {
+		t.Error("compile failure created a run dir")
+	}
+}
+
+func TestLocal_UnknownInput(t *testing.T) {
+	file := write(t, "in.mill.yaml", `mill: 1
+name: in
+inputs:
+  repo: {type: string}
+  count: {type: number}
+nodes:
+  a:
+    uses: sh
+    with: {run: "echo 1"}
+`)
+	cases := []struct{ given, help string }{
+		{"rep", "did you mean repo"},
+		{"countt", "did you mean count"},
+		{"qqqqqqq", "declared inputs: repo, count"},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		_, err := local.Run(context.Background(), local.Options{
+			File: file, StoreRoot: root, Inputs: map[string]any{c.given: 1},
+		})
+		if code(t, err) != "M1303" {
+			t.Fatalf("%s: err = %v", c.given, err)
+		}
+		var e *errs.Error
+		_ = errors.As(err, &e)
+		if e.Help != c.help {
+			t.Errorf("%s: help = %q, want %q", c.given, e.Help, c.help)
+		}
+		if _, serr := os.Stat(filepath.Join(root, "runs")); serr == nil {
+			t.Errorf("%s: unknown input created a run dir", c.given)
+		}
+	}
+}
+
+func TestLocal_FailedAndCancelled(t *testing.T) {
+	file := write(t, "fail.mill.yaml", "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 2\"}\n")
+	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
+	if err == nil || res.State != "failed" || res.Dir == "" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	slow := write(t, "slow.mill.yaml", "mill: 1\nname: s\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	res, err = local.Run(ctx, local.Options{File: slow, StoreRoot: t.TempDir()})
+	if !errors.Is(err, context.Canceled) || res.State != "cancelled" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+func TestLocal_MissingFile(t *testing.T) {
+	_, err := local.Run(context.Background(), local.Options{File: "/nonexistent/x.mill.yaml", StoreRoot: t.TempDir()})
+	if code(t, err) != "M1201" {
+		t.Fatalf("err = %v", err)
+	}
+}

@@ -1,0 +1,110 @@
+{
+  "Dir": "/src/mill/internal/errs",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/errs",
+  "Name": "errs",
+  "Imports": [
+    "fmt"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/clock",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/clock",
+  "Name": "clock",
+  "Imports": [
+    "time"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/core/ids",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/core/ids",
+  "Name": "ids",
+  "Imports": [
+    "fmt",
+    "github.com/TristanBietsch/mill/internal/errs"
+  ],
+  "TestImports": [
+    "github.com/TristanBietsch/mill/internal/testutil/echoagent"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/store",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/store",
+  "Name": "store",
+  "Imports": [
+    "encoding/json",
+    "github.com/TristanBietsch/mill/internal/core",
+    "github.com/TristanBietsch/mill/internal/clock"
+  ],
+  "TestImports": [
+    "github.com/TristanBietsch/mill/internal/testutil/echoagent"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/engine",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/engine",
+  "Name": "engine",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/store",
+    "github.com/TristanBietsch/mill/internal/pipeline"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/pipeline",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/pipeline",
+  "Name": "pipeline",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/core"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/parts/builtin/sh",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/parts/builtin/sh",
+  "Name": "sh",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/partproto",
+    "github.com/TristanBietsch/mill/internal/agents"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/agents",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/agents",
+  "Name": "agents",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/core"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/surface/cli",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/surface/cli",
+  "Name": "cli",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/pipeline",
+    "github.com/TristanBietsch/mill/internal/surface/cli/local"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/surface/cli/local",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/surface/cli/local",
+  "Name": "local",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/engine",
+    "github.com/TristanBietsch/mill/internal/store",
+    "github.com/TristanBietsch/mill/internal/parts/builtin/sh"
+  ]
+}
+{
+  "Dir": "/src/mill/internal/testutil/echoagent",
+  "ImportPath": "github.com/TristanBietsch/mill/internal/testutil/echoagent",
+  "Name": "echoagent",
+  "Imports": [
+    "fmt"
+  ]
+}
+{
+  "Dir": "/src/mill/cmd/mill",
+  "ImportPath": "github.com/TristanBietsch/mill/cmd/mill",
+  "Name": "mill",
+  "Imports": [
+    "github.com/TristanBietsch/mill/internal/surface/cli"
+  ]
+}
