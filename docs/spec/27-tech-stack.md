@@ -18,7 +18,7 @@ The bottleneck is waiting on agents, processes and the network, not CPU, so Go's
 
 **Toolchain.** `go 1.27` in `go.mod` with `toolchain go1.27.4`; the patch floor is raised promptly for security fixes. `CGO_ENABLED=0` for every target.
 
-**Platforms.** macOS and Linux are tier 1. Windows is **tier 2** in v0: it builds, runs the unit and integration tests and a `--local` smoke test in CI from the first engine milestone, while PTY (terminal agents) and the container runner are best-effort until the hardening milestone. Targets: `darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64`.
+**Platforms.** macOS and Linux are tier 1. Windows is **tier 2** in v0: it builds, runs the unit and integration tests and a `--local` smoke test in CI from the first engine milestone, while PTY (terminal agents) and the container runner are best-effort until the hardening milestone. Targets: `darwin/arm64`, `darwin/amd64`, `linux/amd64`, `linux/arm64`, `windows/amd64`, `windows/arm64`. In 1.0 the Windows targets are built and unit-tested in CI but not released; they are not in the exit criteria.
 
 **Name, repository, distribution.** The name stays `mill`. Source: [github.com/TristanBietsch/mill](https://github.com/TristanBietsch/mill) (public), module path `github.com/TristanBietsch/mill`. Homebrew's core formula `mill` is an unrelated Scala build tool, so mill ships from its own tap: `brew install tristanbietsch/tap/mill`. License: MIT.
 

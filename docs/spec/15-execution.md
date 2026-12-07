@@ -56,7 +56,7 @@ On startup, `milld` replays each unfinished run's event log:
 
 ### 15.8 Errors
 
-- A failed node with `on_error: fail` fails the run once no other branch can still produce outputs. With `policy.fail_fast` (default `true`) in-flight siblings are cancelled at once; with `false` they finish first.
+- A failed node with `on_error: fail` fails the run once no other branch can still produce outputs. With `policy.fail_fast` (default `true`) in-flight siblings are cancelled at once; with `false` they finish first (`false` is after 1.0: cut in C8, fail-fast is always on in 1.0).
 - `on_error: continue` emits nothing on `out` and lets downstream decide (their inputs may be empty).
 - An output (§7.2) that reads a node with no items is `null`.
 - `on_error: route` (after 1.0) sends an error item (`class`, `message`, `node`, `exit_code`, `stderr_tail`) to the node's `error` port.

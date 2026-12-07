@@ -498,7 +498,7 @@ A separate agent reviewed slice D while the two pure packages were being built. 
 |---|---|---|
 | D9 | Cut `max_nodes` (`M4107`) and `max_wall` (`M4102`) | Cut to 1.x, agent's call (2026-11-13): loops are out of 1.0 and node timeouts already bound each step. `budget:` has one key, `max_tokens`. The ledger package keeps the code for all three |
 | D10 | A waiting attempt's state | `retrying`, as spec §15.3 and engine.md §4 |
-| D11 | What a token budget stops | Everything live is cancelled (engine.md §6); spec §15.5's "no new agent node-runs" wording is a proposed patch |
+| D11 | What a token budget stops | Everything live is cancelled (engine.md §6); spec §15.5's "no new agent node-runs" wording is a proposed patch; applied (user, 2026-12-06) |
 | D4 (kept) | `linear`, `fixed` and `code:` | Kept: they are already built and tested in `core/retry` |
 
 ### As built (2026-11-13)

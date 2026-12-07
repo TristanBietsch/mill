@@ -73,7 +73,7 @@ Codes this refinement reserves (explain pages and goldens land with the code tha
 |---|---|---|---|---|---|
 | T1 | OS → mill | L0 | `*fs.PathError`, `syscall.Errno` | `*errs.Error` with class (`ENOENT` → `not_found`, `EACCES` → `refused`, `ENOSPC` → `transient` M2002) | `errs.FromOS` |
 | T2 | YAML/CEL → diagnostics | L2 | yaml/v4 and cel-go errors | positioned M2101/M31xx with source line and caret | `pipeline.diag`, `expr.diag` |
-| T3 | Agent CLI → class | L5 | exit code + last 64 KiB of output | class, code, `retry_after`, help from registry `errors` rules; no match + non-zero → M6300 | `agents.Normalize` [DDD ch. 14, Anticorruption Layer] |
+| T3 | Agent CLI → class | L5 | exit code + the agent's error text (the `is_error` result, then up to 32 KiB of stderr) | class, code, `retry_after`, help from registry `errors` rules; no match + non-zero → M6300 | `agents.Normalize` [DDD ch. 14, Anticorruption Layer] |
 | T4 | Part → host | L5 | `Fail{class, code, message, retryable, stderr_tail}` or a protocol violation | M5201 with the part's own code as cause (`linear/E_TEAM_NOT_FOUND`); violations M5202 | `parthost.failure` |
 | T5 | Node-run → event | L4 | the `*errs.Error` from T3/T4 or the engine itself (timeout M4201, budget M4101) | redacted §29.3 object inside `NodeRunFinished.error` and `RunFinished.error` | `engine.recordFailure` |
 | T6 | Engine → wire | L6 | `*errs.Error` | `Error{code: <protocol code>, error: <§29.3 object>}`; protocol code from class (`not_found` → `not_found`, `user` → `bad_request`, `budget` → `budget_exceeded` …) | `server.replyError` |

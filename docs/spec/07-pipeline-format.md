@@ -104,9 +104,9 @@ secrets: [GITHUB_TOKEN, GITHUB_WEBHOOK_SECRET, SLACK_TOKEN]
 
 budget:
   max_tokens: 2_000_000
-  max_cost_usd: 15
-  max_wall: 1h
-  max_agents: 3
+  max_cost_usd: 15   # after 1.0
+  max_wall: 1h       # after 1.0
+  max_agents: 3      # after 1.0
 
 policy:
   allow_destructive: [git.push, gh.pr, gh.comment]   # anything destructive not listed fails lint

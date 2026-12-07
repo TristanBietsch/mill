@@ -2,7 +2,7 @@
 
 Status: review (2026-11-12 refinement, awaiting the user). Spec: [§19](../../spec/19-config-lua.md#192-load-order-and-precedence) (load order, settings registry, safety). Refines [architecture.md](architecture.md) §8.
 
-How config is layered, validated, frozen into snapshots, reloaded and handed to the rest of the backend. `config` and `config/settings` are L5 ([layers.md](layers.md)); nothing below L5 imports them, consumers get values from a composition root.
+How config is layered, validated, frozen into snapshots, reloaded and handed to the rest of the backend. `config` (the settings registry lives in `internal/config`, not `config/settings`) is L5 ([layers.md](layers.md)); nothing below L5 imports them, consumers get values from a composition root.
 
 ## 1. Principles
 
@@ -16,7 +16,7 @@ How config is layered, validated, frozen into snapshots, reloaded and handed to 
 
 | # | Layer | File or source | Lua profile ([security.md](security.md) §3.2) | May set |
 |---|---|---|---|---|
-| 1 | Built-in defaults | registry in `config/settings` | n/a | everything |
+| 1 | Built-in defaults | registry in `internal/config` (Go, M1) | n/a | everything |
 | 2 | Managed | `~/.config/mill/settings.lua` | `data` | registry settings only |
 | 3 | User | `~/.config/mill/init.lua` + `lua/` | `trusted` | everything, including hooks, commands, agents, runners, MCP servers, secret backends |
 | 4 | Project | `<repo>/.mill/mill.lua` | `data` until `mill trust .`, then `trusted` | project-scoped settings, agents, plugins, defaults; **not** the trust-widening keys below |

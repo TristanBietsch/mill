@@ -77,8 +77,8 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 - Retries with backoff and the default policy; timeouts; cancel/teardown path (Ctrl-C on `--local` = cancel); budgets (tokens, cost, wall, nodes, agents).
 - Store: event log with group commit and Sync events, item commit protocol, logs with redaction (`redact` implemented, secrets broker with `env` backend only), CAS, `run.json`, `run.lock` (`lock`).
 - Runner `local` with process groups on macOS/Linux and Job Objects on Windows (`proc`).
-- Agents: Lua-free registry in Go (`builtin` entries), headless output parsing, usage, error normalization, structured output (MILL_OUTPUT + schema + retry-once; extraction later).
-- Config: Lua `init.lua` with `mill.setup` and `mill.agent`, settings registry, layered precedence, `config get --why` ([configuration.md](configuration.md)).
+- Agents: Lua-free registry in Go (`builtin` entries; `claude` only, `codex` is 1.x, E8), headless output parsing, error normalization with retry for read-only agents, claude limited to read-only tools (E13), any valid model name passed through (E6). Structured output (MILL_OUTPUT + schema + retry-once) and usage as the agent runs move to M3 (E2, E4); `budget.max_cost_usd` is 1.x (E3).
+- Config: Go settings registry in `internal/config` with defaults and `MILL_*` variables (`max_concurrent_nodes`, `max_concurrent_agents`; E7). Lua `init.lua` (`mill.setup`, `mill.agent`), layered precedence and `config get --why` move to M2/M5-lite and 1.x (E1, E7); see [configuration.md](configuration.md).
 - (Moved by [M1-engine-core.md](M1-engine-core.md) D1–D3, D9: store group commit, the item commit protocol and `run.lock` to M2; `store/cas`, `redact` and the secrets broker to M3; `max_wall`, `max_nodes` to 1.x. The `retry-rate-limit` example needs agent error classes from slice E.)
 - (1.0 trim, [M1-engine-core.md](M1-engine-core.md) B1, B3, B7: `take`, `split`, `jq`, `stdin`, `io: envelope` and `partproto/loopback` move to 1.x.)
 - Parts: `sh`, `exec`, `check`, `map`, `filter`, `take`, `split`, `jq`, `if`, `assert`, `fail`, `noop`, `agent`, `stdin`, `stdout`; full `partproto` (Open/Session/Emitter) with loopback and conformance.
@@ -86,12 +86,12 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 - CLI: `mill run --local` (+ `--stdin`, `--each`, `--json`, `--dry-run` skeleton), `mill lint`, `mill explain`, `mill runs --store`.
 - `clock` fake, `testenv`, echo agent, testscript harness, CI gate on three OSes.
 
-**Packages by layer:** L0 `errs clock paths mlog version metrics lock proc redact wire/jsonl` (complete) · L1 `core core/event core/fold partproto partproto/loopback partproto/conformance` (complete) · L2 `expr schema pipeline pipeline/ir` · L3 `store store/cas` · L4 `engine engine/sched engine/budget engine/retry runner runner/local secrets` · L5 `parthost parts/builtin/* agents config config/settings luaapi` · L7 `surface/cli surface/cli/core surface/cli/local` · T `testutil archtest`.
+**Packages by layer:** L0 `errs clock paths mlog version metrics lock proc redact wire/jsonl` (complete) · L1 `core core/event core/fold partproto partproto/loopback partproto/conformance` (complete) · L2 `expr schema pipeline pipeline/ir` · L3 `store store/cas` · L4 `engine engine/sched engine/budget engine/retry runner runner/local secrets` · L5 `parthost parts/builtin/* agents config luaapi` · L7 `surface/cli surface/cli/core surface/cli/local` · T `testutil archtest`.
 
 **Fitness functions added:** archtest A4, A5, A7, A9 (third-party allowlists), A11 (exception ratchet with `internal/version/milestone.txt`), A14; every depguard rule in [layers.md](layers.md) §8.2; every forbidigo rule; coverage floors per layer (D39); `errors-check` with code-range-by-layer; goleak in every `TestMain`; `sched.AssertDrained` in every engine test; benchmarks B1–B8, B11, B16 baselined.
 
 **Exit criteria:**
-1. Example suite (`hello`, `each-fanout`, `retry-rate-limit`, `budget-stop`, `cancel`) passes on Linux, macOS, Windows (`--local`; Windows is tier 2, ADR-030).
+1. Example suite (`hello`, `each-fanout`, `retry-rate-limit`, `budget-stop`, `cancel`) passes on Linux and macOS (`--local`). Windows is tier 2 (ADR-030): CI build and unit tests only, not an exit criterion and not released in 1.0 (D3).
 2. `nightly-vuln-sweep-lite` moves to `mill run --local` in the crontab; `morning-brief-lite` (`sh` curl two RSS feeds → `agent claude/haiku` "summarize" → `sh` append to `~/notes/brief.md`) joins it.
 3. `mill run x --local --budget-tokens 1k` exits 9 with M4101; Ctrl-C leaves no child processes (checked by the test with `@echo:spawn-child`).
 4. Invariants 4–9 tests green; engine coverage ≥ 85 %, `core/fold` ≥ 95 %.
@@ -161,7 +161,7 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 
 ## M5 — CLI completeness and pipe
 
-**Scope:** pipe expressions (`mill pipe`, `--save`, `--dry-run`), `pipeline/edit` + `yamledit` + `mill node|edge` commands + `EditPipeline` intent, `mill new` (flags + terminal prompts, `describe:` via headless agent), `mill show --outline|--yaml|--graph`, `mill render` (text, mermaid), `mill ls`, completion (bash/zsh/fish), `mill doctor` (+ `--bundle`, `--health`, `--reindex`; [operations.md](operations.md) §4–5), `mill setup` (CLI flow), `mill stats` (+ `--health`, `--by`, `--retries`, `--slow`), `mill digest` ([observability.md](observability.md) §8), `mill cache`, `mill prune`, `mill config list|get|set|reset|edit|check`, `mill lua-types`, `mill agent ls|test`, `mill part ls|info`, `mill mcp serve` (`surface/mcpserver`).
+**Scope:** pipe expressions (`mill pipe`, `--save`, `--dry-run`; cut from M5-lite and 1.0, to 1.x: D4, `mill run --stdin` makes mill a filter), `pipeline/edit` + `yamledit` + `mill node|edge` commands + `EditPipeline` intent, `mill new` (flags + terminal prompts, `describe:` via headless agent), `mill show --outline|--yaml|--graph`, `mill render` (text, mermaid), `mill ls`, completion (bash/zsh/fish), `mill doctor` (+ `--bundle`, `--health`, `--reindex`; [operations.md](operations.md) §4–5), `mill setup` (CLI flow), `mill stats` (+ `--health`, `--by`, `--retries`, `--slow`), `mill digest` ([observability.md](observability.md) §8), `mill cache`, `mill prune`, `mill config list|get|set|reset|edit|check`, `mill lua-types`, `mill agent ls|test`, `mill part ls|info`, `mill mcp serve` (`surface/mcpserver`).
 
 **Packages by layer:** L2 `pipeline/pipe pipeline/edit pipeline/yamledit pipeline/layout` · L4 `engine/cache` · L7 `surface/cli` (all commands), `surface/mcpserver`.
 
