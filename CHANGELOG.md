@@ -58,3 +58,4 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - A read-only or full `--store` directory fails with `M2003` and the path, not `M0001` "a bug in mill".
 - The `check` part no longer races when it writes stdout and stderr into its output.
 - A cancel that arrives after every step has finished no longer marks the run cancelled.
+- The `run_budget` and `examples` testscripts put a guard `claude` that exits 99 first on `PATH`, so a test can never run the real claude.

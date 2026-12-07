@@ -1,6 +1,11 @@
 # The shipped examples run end to end. jq is required by hello and pipe-demo.
 [!exec:jq] skip 'jq not on PATH'
 
+# A guard `claude` that fails loudly is first on PATH for the whole script, so
+# the real claude can never run (PATH must keep testscript's own mill dir).
+chmod 755 guard/claude
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
+
 # hello: two sh nodes and an output.
 exec mill run $EXAMPLES/hello.mill.yaml
 stdout '^\{"greeting":"hello, mill"\}$'
@@ -16,7 +21,7 @@ stdout '"n":30'
 # nightly-vuln-sweep-lite with the echo agent and a fake go that prints a
 # canned govulncheck stream (no network in tests).
 chmod 755 bin/go
-env PATH=$WORK/bin${:}$ECHOBIN${:}$PATH
+env PATH=$WORK/guard${:}$WORK/bin${:}$ECHOBIN${:}$PATH
 exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --input agent=echo --input repo=$WORK/repo --input notes=$WORK/notes
 stdout '"report":".*/notes/vuln-.*\.md"'
 exec sh -c 'cat "$WORK"/notes/vuln-*.md'
@@ -52,10 +57,7 @@ exec sh -c 'cat "$WORK"/clean/vuln-*.md'
 stdout '^No findings\.$'
 
 # retry-rate-limit: the echo agent is rate limited once; the default policy
-# (no retry key) tries it again. A guard `claude` first on PATH fails loudly,
-# so the real claude can never run.
-chmod 755 guard/claude
-env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
+# (no retry key) tries it again.
 exec mill run $EXAMPLES/retry-rate-limit.mill.yaml
 stdout '^\{"answer":"echo: @echo:rate-limit 1 1 say hi"\}$'
 stderr '↻ ask@2 retry .*\(class:rate_limited\)'
