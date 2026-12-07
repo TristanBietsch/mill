@@ -60,7 +60,20 @@ type NodeRun struct {
 // Apply returns r after e. It fails on an event that cannot follow r: a gap
 // in seq, anything before RunCreated or after RunFinished, or a node-run
 // transition its state does not allow. r is not modified.
-func Apply(r Run, e event.Event) (Run, error) {
+func Apply(r Run, e event.Event) (Run, error) { return apply(r, e, false) }
+
+// ApplyInPlace is Apply for a caller that owns r and keeps no older copy of
+// it: it changes r's maps instead of cloning them, so a log of n node-runs
+// folds in O(n), not O(n^2). On an error r is left as it was.
+func ApplyInPlace(r *Run, e event.Event) error {
+	next, err := apply(*r, e, true)
+	if err == nil {
+		*r = next
+	}
+	return err
+}
+
+func apply(r Run, e event.Event, inPlace bool) (Run, error) {
 	bad := func(format string, args ...any) (Run, error) {
 		return r, fmt.Errorf("fold: event %d (%s): %s", e.Seq, e.Type(), fmt.Sprintf(format, args...))
 	}
@@ -81,7 +94,9 @@ func Apply(r Run, e event.Event) (Run, error) {
 	out.Seq = e.Seq
 	nodeRun := func() (NodeRun, bool) { nr, ok := r.NodeRuns[e.NR]; return nr, ok }
 	set := func(nr NodeRun) {
-		out.NodeRuns = maps.Clone(r.NodeRuns)
+		if !inPlace {
+			out.NodeRuns = maps.Clone(r.NodeRuns)
+		}
 		if out.NodeRuns == nil {
 			out.NodeRuns = map[string]NodeRun{}
 		}
@@ -96,7 +111,9 @@ func Apply(r Run, e event.Event) (Run, error) {
 		if _, dup := r.Expanded[p.Node]; dup {
 			return bad("node %q expanded twice", p.Node)
 		}
-		out.Expanded = maps.Clone(r.Expanded)
+		if !inPlace {
+			out.Expanded = maps.Clone(r.Expanded)
+		}
 		if out.Expanded == nil {
 			out.Expanded = map[string]int{}
 		}
@@ -207,7 +224,7 @@ func Replay(lines iter.Seq[[]byte]) (Run, error) {
 		if err != nil {
 			return r, err
 		}
-		if r, err = Apply(r, e); err != nil {
+		if err = ApplyInPlace(&r, e); err != nil {
 			return r, err
 		}
 	}

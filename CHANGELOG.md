@@ -52,6 +52,8 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 
 ### Fixed
 
+- A step that reads a batch step's items one by one (`mode: each` after a step with N inputs) no longer stalls the run: finding each item's ancestors cost N lookups per item, N² in all (6 s for 10,000 items); it is now done once per step.
+- Runs with thousands of node-runs no longer slow down per event: the run state was copied on every event and the scheduler sorted and scanned every waiting node-run on every grant. A run of 10,000 items through two `each` steps took 61 s and now takes 6 s.
 - A step that leaves a background process behind (`(sleep 300 &); echo '{"ok":1}'`) no longer fails with "cannot start": when the step exits, mill kills what is left in its process group.
 - Errors no longer quote a step's or an agent's output (a non-JSON line, stderr, unparseable agent output), which could hold secrets. They name the node-run's log file instead. A known agent failure keeps the one matched line, cut to 200 bytes.
 - A step or agent that prints more than 64 MiB fails with `M5201` instead of using up memory.
