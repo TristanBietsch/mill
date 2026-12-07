@@ -1,6 +1,6 @@
 ## 18. TUI reference
 
-The TUI starts when you run `mill` with no subcommand. It boots in front of you (the boot splash, §18.13), connects to the daemon and shows **the board**: every pipeline, one line each, sorted by what deserves a look. Everything else (a run, the pipeline view, a new pipeline, plugins, settings) opens over the board and closes back to it. The TUI arrives in 1.x; 1.0 is headless, and every screen here has a CLI command (§17.5). There are no tabs.
+The TUI starts when you run `mill` with no subcommand. It boots in front of you (the boot splash, §18.13), connects to the daemon and shows **the board**: every pipeline, one line each, sorted by what deserves a look. Everything else opens over the board as a popup (a run, plugins, stats) or in its place as a full-screen page (the pipeline view, new pipeline, settings, help), and closes back to it. The TUI arrives in 1.x; 1.0 is headless, and every screen here has a CLI command (§17.5). There are no tabs.
 
 ### 18.1 Design rules
 
@@ -8,7 +8,7 @@ These rules come from rex and apply to every mill screen. A change that breaks o
 
 | # | Rule | In practice |
 |---|---|---|
-| 1 | **One screen.** | The board is home. Everything else is a popup or a focus mode over it, and `esc` always returns to it. |
+| 1 | **One screen.** | The board is home. Everything else is a popup over it or a page in its place (§18.1.1), and `esc` always leads back to it: from a page opened from another page (`?` on settings), back to that page first. *Changed in v2.3 (ADR-055): pages replace the board instead of covering it, following rex v2.* |
 | 2 | **A row shows what you need to decide, nothing more.** | State, name, text, recent runs, age. Everything else is one `v` away. |
 | 3 | **Columns appear only when a row needs them.** | The cost, long-run badge and budget columns, and the tag filter row, are hidden until some row has something to show in them. |
 | 4 | **The header is the summary.** | `1 failed · 2 running · 14 ok today · $6.20 today`. If you read one line, read that one. |
@@ -17,9 +17,9 @@ These rules come from rex and apply to every mill screen. A change that breaks o
 | 7 | **Long sections fold.** | READY with more than 5 rows folds into its title line: `READY  12 hidden · 3 show`. |
 | 8 | **Color is state, and only state.** | rex's state colors: blue `#6EA8FE` working, queued and pending · green `#4E9E6E` done · red `#F26B6B` failed · amber `#F5B94A` retrying, running long, or a health warning (`disk low`, `restart needed`, `stalled`) · grey `#8B91A1` skipped, cancelled and everything else. The glyph comes first and carries the meaning with no color. At most one colored word per row. |
 | 9 | **Numbers are compact and aligned.** | `12m`, `812K`, `$4.10`, right-aligned in their column. Relative times on screen, absolute times in JSON. |
-| 10 | **Overlays are square, sized to fit, and swallow the mouse.** | Width `clamp(w-8, 60, 110)`. A click never changes the selection behind an overlay. |
+| 10 | **Popups are square and sized to fit; pages own the screen. Both swallow the mouse.** | Popups (run, plugins, stats, confirms): width `clamp(w-8, 60, 110)`. Pages (new pipeline, settings, help in the page frame of §18.1.1; the pipeline view, §18.7): the whole terminal. A click never changes the selection behind either. *Why (v2.3, ADR-055):* in a 60–110-column box, setting help and help rows were cut, help dropped whole groups on small terminals, the wizard's preview went away below 90 columns, and the dimmed board behind them was noise. rex v2 made the same change for the same reasons. |
 | 11 | **Nothing moves unless it's running.** | Spinners only on running work. `reduce_motion` stops them, and the screensaver's drift. |
-| 12 | **Every screen has a command.** | Each popup and overlay maps to a CLI command (§17.5). Nothing needs the TUI. |
+| 12 | **Every screen has a command.** | Each popup and page maps to a CLI command (§17.5). Nothing needs the TUI. |
 
 **Rule 8 and rex.** mill's node and run states take rex's state tokens and colors (rex `docs/themes.md`, `docs/cli.md`):
 
@@ -37,6 +37,41 @@ These rules come from rex and apply to every mill screen. A change that breaks o
 - **When color is on.** Only on a terminal, with `NO_COLOR` unset or empty, `TERM` not `dumb` and no `--no-color`. `CLICOLOR_FORCE=1` forces it in a pipe. stdout and stderr decide on their own, so a redirected stream never gets ANSI codes. The same rule covers the TUI, `mill render`, the live diagram of `mill run` and the CLI's pretty output (§17.6).
 
 **Simple surface, deep engine.** The board stays one line per pipeline however much happens underneath. Scheduling, retries, budgets, plugins, MCP and crash recovery all happen in `milld` and only reach the screen as a state, a word of text, or a square in the run history.
+
+#### 18.1.1 Pages
+
+*Influences: rex v2.* The frame, panes, size classes and keys follow rex's full-screen settings and help pages (`rex/docs/plans/r2/R04-fullscreen-settings-help.md`, `rex/docs/tui.md` "Page look") and its new-agent page (`rex/docs/plans/r2/R16-new-agent-flow.md`). mill keeps its own status line, five-key help bar and `:` line.
+
+Settings (§18.10), help (§18.5.1) and new pipeline (§18.8) are **pages**: they take the whole terminal and the board isn't drawn behind them. They share one frame so they read as part of mill, not as boxes on top of it:
+
+```
+ ≋ mill › settings        Sound › Soundset                              ~/.config/mill/settings.lua   header
+────────────────────────────────────────────────────────────────────────────────────────────────────  divider
+ SECTIONS        │ rows of the selected section                                                       body
+   …             │ …
+─────────────────┴──────────────────────────────────────────────────────────────────────────────────  divider
+ detail of the selected row (settings only)                                                           inspector
+ SETTINGS  sound.set                                                         8 sections · 3 changed   status line
+ j/k move · h/l change · / search · u reset · ? more                                                  help bar
+```
+
+| Region | What it shows |
+|---|---|
+| **Header** | ` ≋ mill › <page>` in the board header's place, so the logo doesn't move between the board and a page. In the middle the breadcrumb (`Sound › Soundset`), or the active search or filter (`/sound · 8 hits`). On the right what the page writes to or works in (`~/.config/mill/settings.lua`, `~/code/app · draft`), or `mill <version>` on help. |
+| **Body** | Two panes split by `│`: a list on the left (sections, groups or sources; at most 24 columns, as wide as its longest entry plus a badge) and the content on the right. On the new-pipeline page the right pane is the preview. |
+| **Inspector** | Settings only: four rows under the panes for the selected row (two under 30 rows). Help and new pipeline give the space to the panes. |
+| **Status line** | The mode name at the left (`SETTINGS`, `HELP`, `NEW`; §18.4), then the page's context, then a short summary on the right. |
+| **Help bar** | Five keys for the focused pane and mode (rule 5). The last row also takes `/` search, the `:` command line and echoes, as on every screen. |
+
+**Panes and keys.** A page opens with the content pane focused. `tab` / `shift+tab` move focus between the panes. `1`–`9` jump to a section or group; on settings and help `[` / `]` step to the previous / next one (they wrap). On the left pane `j`/`k` move and `l` or `enter` focuses the content; on the content pane `h` only changes a value and never jumps back to the list, so moving can't change a setting by accident. `?` opens help on the page's keys; `esc` clears a search or filter first, then leaves (settings and help also close with `q`).
+
+**Size classes.** 60 columns or more: panes side by side. Under 60: the left pane folds into a one-line strip under the header (`‹ Sound ›`, `‹ template ›`); the number keys (and `[` / `]`) still switch, and `tab` does nothing on settings and help. Lists window around the cursor with `↑ more` / `↓ more`, so every row is reachable at 80×24 without horizontal clipping. A resize reflows the panes on the next frame and keeps the cursor.
+
+**States in words.** Every state has a glyph or a word besides its color (rule 8): `▸` on the cursor, `•` before a changed value, `[bracketed]` current option, `✓` `·` `!` `✗` marks, `(off)` on rows behind a switch that is off. A search or filter with no hit says so (`no setting matches “…”`) instead of showing an empty pane. Errors start with `✗` and warnings with `!`; they stay until the next key, never close the page and never drop what you typed.
+
+**Mouse.** The wheel moves the focused pane. A click selects a section, group, step or row (as on the board, §18.5); rex's pages take the wheel only. A click on the last row opens the command line.
+
+**Never over an agent.** `:settings` and `:help` typed on an agent screen (§18.6) leave it first, then open the page.
 
 ### 18.2 The board
 
@@ -137,20 +172,20 @@ By default a row shows five things: **state, name, text, runs, age**.
 |---|---|---|
 | Boot | launching `mill` | hands off to the board (or setup on first launch); `q`, `esc`, `ctrl+c` quit |
 | Board | default | |
-| Search | `/` (board, log, plugins, settings) | `enter` keeps it, `esc` clears it |
+| Search | `/` (board, log, plugins, settings, help, new-pipeline lists) | `enter` keeps it, `esc` clears it (on a page a second `esc` leaves the page) |
 | Command | `:` from any screen or mode except a text field or a pending confirm, or a click on the last row | `esc` (back to exactly where you were), or after the command runs |
 | Run | `enter` on a pipeline | `esc` |
 | Log | `L` in a run | `L` or `esc` |
 | Agent screen | `enter` on an agent node in a run | `esc`, `qq`, `ctrl+]` |
-| Pipeline view | `e` | `esc` |
-| New pipeline | `n` or `:new` | `esc` cancels, `enter` on the name creates |
+| Pipeline view (page) | `e` | `esc` |
+| New pipeline (page) | `n` or `:new` | `esc` leaves the pane, then the page (nothing written), or `enter` on the name creates |
 | Plugins | `:plugins` | `esc` |
-| Settings | `S` or `:settings` | `esc` |
+| Settings (page) | `S` or `:settings` | `esc` (clears a search first), `q` |
 | Stats | `:stats` | `esc` |
-| Help | `?` | `esc`, `?` |
+| Help (page) | `?`, `:help [topic]` | `esc` (clears a filter first), `?`, `q`; back to the screen it was opened from |
 | Confirm | `dd`, `:disable`, `:q` | `y` / `n` (`esc` is `n`). It takes nothing else: `:` and a click on the last row do nothing until it is answered, as in nvim's `confirm()` |
 
-The mode name shows the way vim shows `-- INSERT --`: at the left of the status line on screens that have one (popups, overlays, the pipeline view: `RUN`, `LOG`, `VIEW`, `NEW`), and at the left of the help bar on the board, which has no status line (the default board mode shows no name). The last row belongs to the help bar, the echo of the last command, or the command line and `/` search while you type, always starting at column 0.
+The mode name shows the way vim shows `-- INSERT --`: at the left of the status line on screens that have one (popups and pages: `RUN`, `LOG`, `VIEW`, `NEW`, `SETTINGS`, `HELP`), and at the left of the help bar on the board, which has no status line (the default board mode shows no name). The last row belongs to the help bar, the echo of the last command, or the command line and `/` search while you type, always starting at column 0.
 
 ### 18.5 Keys and mouse
 
@@ -166,7 +201,7 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 | `R` | Run now (a dry run if it has never run) |
 | `F` | Rerun the latest failed run from the node that failed |
 | `e` | Open the pipeline view (§18.7) |
-| `n` | New pipeline (§18.8) |
+| `n` | New pipeline page (§18.8) |
 | `v` | Simple / detailed rows |
 | `t` | Cycle the tag filter |
 | `/` | Search |
@@ -176,21 +211,108 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 | `x` | Disable / enable the selected pipeline's triggers (confirm) |
 | `dd` | Delete the selected pipeline (confirm; both files go to `.mill/trash/`) |
 | `:` | Command line on the last row (below) |
-| `?` | Help |
-| `S` | Settings |
+| `?` | Help page (§18.5.1) |
+| `S` | Settings page (§18.10) |
 | `q`, `ctrl+c` | Quit (confirm with `:q`) |
 
-**Mouse.** With `mouse_enabled` on (the default): click a row to select it, double-click to open its run, scroll to move the selection, click a filter chip to set the filter. Overlays swallow mouse events, except a click on the last row, which opens the command line (not while a confirm waits). Hold Option (iTerm2, Terminal.app) or Shift (Ghostty, kitty) to select text natively, or turn `mouse_enabled` off.
+**Mouse.** With `mouse_enabled` on (the default): click a row to select it, double-click to open its run, scroll to move the selection, click a filter chip to set the filter. Popups and pages swallow mouse events (pages handle their own clicks, §18.1.1), except a click on the last row, which opens the command line (not while a confirm waits). Hold Option (iTerm2, Terminal.app) or Shift (Ghostty, kitty) to select text natively, or turn `mouse_enabled` off.
 
-**Command line.** `:` opens one command line, vim-style, on the terminal's last row with `:` in the bottom-left corner. It works from every screen except a pending y/n confirm: the boot screen, the board, every popup and overlay, the pipeline view. In text fields (the new pipeline's name, any `/` search, the settings value editor) `:` types a colon. A confirm takes only `y`, `n` and `esc`, as nvim's `confirm()` does. Overlays don't move; the line draws below them.
+**Command line.** `:` opens one command line, vim-style, on the terminal's last row with `:` in the bottom-left corner. It works from every screen except a pending y/n confirm: the boot screen, the board, every popup and page, the new-pipeline page outside its name field. In text fields (the new-pipeline page's name, any `/` search, the settings value editor) `:` types a colon. A confirm takes only `y`, `n` and `esc`, as nvim's `confirm()` does. Popups don't move; the line draws below them, and on a page it takes the help bar's row.
 
 - Commands are `:[count]name[!] [args]`. Unique prefixes and vim's short forms work (`:q :mes :se`); an ambiguous prefix is `M1304`, and abbreviations never resolve by context. `!` forces (`:q!`). A number alone jumps to that row, node, step or line; before a command it repeats it (`:3undo`).
 - `tab` completes commands (this screen's first, then global ones, alphabetical within each), pipelines, node ids, settings keys and values, `k=v` inputs and paths; several matches open a one-row wildmenu above the line (`<` `>` scroll it). `↑`/`↓` walk the history entries that start with what's typed (200 lines per user, `~/.local/state/mill/cmdline_history`, shared by every screen); `ctrl+r` searches it. `esc` cancels, `enter` runs.
 - The result or error echoes on the same row in the usual shape (`error[M1305]: unknown sort "bogus" · help: …`) until the next key (12 s at most), and goes to `:messages`. A command from another screen echoes `M1307` naming where it works; global commands work everywhere.
-- `:help commands` lists every command with its CLI equivalent; `:help <command>` and `:help <code>` explain one. `/` is search only, on the same row; no command starts with `/`.
+- `:help commands` opens the help page on every command with its CLI equivalent; `:help <command>` and `:help <code>` open it on one (§18.5.1). `/` is search only, on the same row; no command starts with `/`.
 - Codes: `M1302` an input isn't `key=value` · `M1303` no such input · `M1304` ambiguous abbreviation · `M1305` an argument isn't one of its values · `M1306` unknown command (with `did you mean`) · `M1307` the command works on another screen · `M1308` the command needs an argument.
 
-**Help overlay.** `?` opens a square panel. At 96+ columns it has two columns: Navigation, Actions, Mouse, Modes on the left; Commands, Run, Pipeline view, Badges on the right. Narrower terminals get one column. If it doesn't fit, the badges and then the mouse groups are dropped with a dim `(truncated, enlarge terminal)` note. It lists every `:` command.
+#### 18.5.1 Help page
+
+*Influences: rex v2.* Layout, filter, scrolling and the live legend follow rex's help page (`rex/docs/plans/r2/R04-fullscreen-settings-help.md`, `rex/docs/tui.md` "Help page"). The eight groups, `:help <topic|command|code>` and `:help commands` are mill's.
+
+`?` (or `:help`) opens help as a page (§18.1.1). Nothing is dropped any more: a group that doesn't fit scrolls. The left pane lists the eight groups, the right pane shows the selected group's rows at full height. `?` on any screen opens help on that screen's group, and `esc` goes back to that screen.
+
+124 columns, opened from the board:
+
+```
+ ≋ mill › help                                                                                                   mill 0.3.0
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ GROUPS          │ ── Navigation ─────────────────────────────────────────────────────────────────────────────────────────
+ ▸ Navigation    │ j k ↓ ↑     move the selection
+   Actions       │ g G         first / last row
+   Mouse         │ 1 2 3       jump to Failed / Running / Ready; on a long Ready, 3 shows and hides it
+   Modes         │ tab         next failed pipeline (wraps)
+   Commands      │ /           search names, descriptions and tags; state:failed tag:code trigger:cron uses:linear ok:<90
+   Run           │ t           cycle the tag filter
+   Pipeline view │ s -         cycle the sort inside each section / reverse it
+   Badges        │ V           cycle saved views
+                 │ v           simple / detailed rows
+                 │ p           preview line under the selected row: description, trigger, budget, last outputs
+                 │ :           command line on the last row; :help commands lists every command
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────
+ HELP  Navigation · 11 keys                                                                      :help <topic|command|code>
+ j/k scroll · 1-8 group · tab groups · / filter · esc back
+```
+
+80 columns, filtered with `/dry`:
+
+```
+ ≋ mill › help      /dry · 3 hits                                    mill 0.3.0
+────────────────────────────────────────────────────────────────────────────────
+ GROUPS          │ 3 rows match “dry”
+   Navigation    │ ── Actions ────────────────────────────────────────────────
+ ▸ Actions       │ R               run now (a dry run if it has never run)
+   Mouse         │ ── Commands ───────────────────────────────────────────────
+   Modes         │ :run --dry-run  dry run with inputs · mill run --dry-run
+   Commands      │ ── Pipeline view ──────────────────────────────────────────
+   Run           │ R               dry run, states painted on the diagram
+   Pipeline view │
+   Badges        │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ HELP · FILTER                                                    3 of 8 groups
+ /dry▌
+```
+
+| Group | What it lists | `?` from here opens it |
+|---|---|---|
+| **1 Navigation** | Moving on the board: `j k g G 1 2 3 tab`, search and its tokens, `t s - V v p`, `:` | board |
+| **2 Actions** | `enter R F e n x dd S ? q` | |
+| **3 Mouse** | Clicks, double-click, wheel, the last row, native text selection | |
+| **4 Modes** | Every focus mode (§18.4) with how to enter and leave it, `NORMAL`/`INSERT`, and the keys of the new-pipeline and settings pages under their own headings | new pipeline, settings (scrolled to their heading) |
+| **5 Commands** | Every `:` command with its CLI equivalent | `:help commands` |
+| **6 Run** | The run popup and log (§18.6), the agent screen | run popup, log, agent screen |
+| **7 Pipeline view** | Every pipeline-view key (§18.7) | pipeline view |
+| **8 Badges** | The legend: state glyphs, the runs strip, long-run badges, lint marks, drawn with the board's own styles and a live spinner (still with `reduce_motion`), so it always matches the screen | |
+
+- **Groups.** `1`–`8` pick a group and `[` / `]` step through them; on the left pane `j`/`k` move and `enter` or `l` moves to the rows. A new group starts at the top.
+- **Scroll.** On the rows: `j`/`k`, `ctrl+d`/`ctrl+u`, `pgdn`/`pgup`, `g`/`G`, and the wheel. Long descriptions wrap under their key.
+- **Filter.** `/` (typed on the last row) keeps the rows whose key or description contains every word, from every group at once, under their group's heading. Groups with no hit are dimmed on the left; no hit at all reads `no match for “…”`. The header shows the query. `enter` keeps the filter, `esc` clears it, a second `esc` closes.
+- **`:help <topic|command|code>`.** A group name (`:help run`) opens that group. A command (`:help pipe`) opens Commands on its row, with its arguments, CLI equivalent and full text. An error code (`:help M2110`) shows the code's page in the right pane, the same text as `mill explain` (§29.5). A word that is both resolves in that order (`:help run` is the Run group; `:help :run` the command). Unknown topics echo `M1306` with `did you mean`.
+- **Off rows.** Keys and commands behind a setting that is off (the Mouse group with `mouse_enabled` off, sound commands with `sound.set = off`) stay listed, dimmed and tagged `(off)`.
+- **Status line.** `HELP`, the group and its row count; on the right the `:help` forms. Help bar: `j/k scroll · 1-8 group · tab groups · / filter · esc back`.
+- **Narrow.** Under 60 columns the groups fold into the strip `‹ Navigation ›`.
+
+**CLI parity:** `mill <command> --help`, `mill explain <code>` (§17.5).
 
 ### 18.6 Run
 
@@ -305,13 +427,26 @@ A `TD` diagram with a stadium start and a diamond, at 80 columns:
 
 #### New pipeline (`n`)
 
-`n` on the board, or `:new <name>`, does what `mill new <name>` does (§17.8): it writes a template `<name>.mmd` + `<name>.lua` pair into the project's pipelines directory, then opens the new pipeline's view (§18.7) and the `.mmd` in `$EDITOR`. `n` asks for the name on the last row; `esc` cancels and writes nothing. Triggers, inputs, budget and policy are keys in the `.lua` (§7.2), set in `$EDITOR` like everything else.
+*Influences: rex v2.* The page frame, the in-memory choice and errors that never close the page follow rex's new-agent page (`rex/docs/plans/r2/R16-new-agent-flow.md`). mill has no graph builder (ADR-057): the page picks where a pipeline starts and its name, and the pipeline itself is written as text in `$EDITOR`. The step checklist, the trigger and budget forms and the LLM drafter of v2.3 are gone.
 
-There is no step-by-step wizard and no LLM drafting.
+`n` on the board, or `:new`, opens the new-pipeline page (§18.1.1), `≋ mill › new pipeline`. The left pane lists where to start; the right pane previews the result with the same renderer as `mill render` (§17.7), or shows the chosen source's list.
 
-**Errors** are echoed on the last row (§18.5) and kept in `:messages`: `M1210` bad name, `M2205` name taken.
+| Start from | What it writes | CLI |
+|---|---|---|
+| **template** (default) | A built-in or plugin template pair, picked from a list with its preview | `mill new <name> --from template:<id>` |
+| **duplicate** | A copy of a pipeline you have; its triggers (`pipeline.on`) start as `manual`, so a copy never fires twice by accident | `mill new <name> --from pipeline:<p>` |
+| **import a .mmd** | A `.mmd` file and the `.lua` next to it (`tab` completes the path, `o` opens a file picker) | `mill import <file.mmd>` |
+| **blank** | A one-node pair that passes `mill validate` | `mill new <name>` |
 
-**CLI parity:** `mill new <name> [--scope project|user]`.
+Then the **name** (kebab-case, suggested from the source) on the bottom of the right pane. `enter` on the name writes `<name>.mmd` and `<name>.lua` into the project's pipelines directory (§7.1), opens the pipeline view (§18.7) and hands the terminal to `$EDITOR` on the `.mmd`. Nothing is written before that.
+
+**Keys.** `j`/`k` move, `enter` picks and goes on, `tab` switches panes, `/` filters the template list, `o` opens the file picker, `i` edits the name, `gx` explains an error, `?` opens the help page on these keys (§18.5.1), `esc` leaves the innermost thing and then the page.
+
+**Status line:** `NEW`, the source, and `nothing is written until create`.
+
+**Errors** stay on the page, are echoed on the last row (§18.5) and are kept in `:messages`: `M1210` bad name, `M2205` name taken, `M2309` unknown template, and for an import `M2302` newer `mill:` version, `M2303` unreadable source, `M2306` too large or binary, plus any validation error of the pair (§7.8).
+
+**CLI parity:** `mill new <name> [--from template:<id>|pipeline:<p>] [--scope project|user]`, `mill import <file.mmd> [--spec <file.lua>]` (§17.8).
 
 #### First-run setup (`mill setup`)
 
@@ -343,7 +478,7 @@ The first `mill` on a new machine runs setup right after the boot splash (§18.1
 | `c` | Run its health check now |
 | `t` | Agents view: run `mill agent test` on the selected agent |
 | `gd` | Open its manifest, or the line in `init.lua` that declares it |
-| `/` | Filter installed plugins, or search the registry in Available (typed on the last row; the overlay shows the active filter) |
+| `/` | Filter installed plugins, or search the registry in Available (typed on the last row; the popup shows the active filter) |
 
 **Rules**
 - **Permissions are explicit.** Installing shows everything the plugin asks for. An update that asks for *new* permissions shows only what changed and needs a confirm; an update that asks for nothing new applies with one key.
@@ -357,30 +492,103 @@ The first `mill` on a new machine runs setup right after the boot splash (§18.1
 
 ### 18.10 Settings
 
-`S` (or `:settings`) opens the settings page over the board. It's a view of the settings registry (§19.6), so every setting appears here automatically, with its type, default, help text and validation. Nothing is hidden in a file you have to find.
+*Influences: rex v2.* The two-pane page, section badges, search across sections, the inspector and the empty states follow rex's settings page (`rex/docs/plans/r2/R04-fullscreen-settings-help.md`, `rex/docs/tui.md` "Settings page", `rex/docs/settings.md`). The registry, the sections and the editing keys are mill's.
+
+`S` (or `:settings`) opens the settings page (§18.1.1). It's a view of the settings registry (§19.6), so every setting appears here automatically, with its type, default, help text and validation. Nothing is hidden in a file you have to find.
+
+124 columns, the Sound section:
+
+```
+ ≋ mill › settings        Sound › Soundset                                                       ~/.config/mill/settings.lua
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ SECTIONS        │ Sound
+   General       │ ▸ Soundset                                                                                  ◂ • foundry ▸
+   Runs        2 │   Volume                                                                                              0.6
+   Agents        │   Voice                                                                                                on
+   Plugins       │   Interface                                                                                            on
+   Appearance    │   Editing                                                                                              on
+ ▸ Sound       1 │   Runs                                                                                                 on
+   Gateway       │   When                                                                                             always
+   Advanced      │   Quiet hours                                                                                           –
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────────────────────────────────────────────────
+ id sound.set · default millrace · • changed · applies now · mill config set sound.set
+ sets   [foundry]   millrace   chiptune   bell   off                                          h/l cycle · p preview · K more
+ The soundset for run, interface and startup sounds (§18.11). off silences them all.
+ SETTINGS  sound.set                                                              8 sections · 3 changed · changes apply now
+ j/k move · h/l change · / search · u reset · ? more
+```
+
+80 columns, searching with `/sound`:
+
+```
+ ≋ mill › settings      /sound · 8 hits                             settings.lua
+────────────────────────────────────────────────────────────────────────────────
+ SECTIONS        │ 8 settings match “sound”
+   General       │ Sound
+   Runs        2 │ ▸ Soundset                                      ◂ • foundry ▸
+   Agents        │   Volume                                                  0.6
+   Plugins       │   Voice                                                    on
+   Appearance    │   Interface                                                on
+ ▸ Sound       1 │   Editing                                                  on
+   Gateway       │   Runs                                                     on
+   Advanced      │   When                                                 always
+                 │   Quiet hours                                               –
+                 │
+                 │
+                 │
+                 │
+─────────────────┴──────────────────────────────────────────────────────────────
+ id sound.set · default millrace · • changed · now
+ sets   [foundry]   millrace   chiptune   …                   h/l cycle · K more
+ The soundset for run, interface and startup sounds. off silences them all.
+
+ SETTINGS · SEARCH  sound.set                                8 hits in 1 section
+ /sound▌
+```
 
 **Layout**
-- **Left:** sections, navigated like the board (`j`/`k`, relative line numbers): General, Runs, Agents, Plugins, Appearance, Sound, Gateway, Advanced.
-- **Right:** one row per setting: name, current value, and a short note of the choices. The selected row's help text, default and source sit on the bottom line.
-- **Statusline:** the `SETTINGS` mode, the setting id under the cursor (`sound.set`), and the file changes are written to.
+- **Left:** the sections, `1`–`8` in order: General, Runs, Agents, Plugins, Appearance, Sound, Gateway, Advanced. A dim number after a section counts its settings that differ from the default.
+- **Right:** one row per setting of the selected section: its name, and its value flush right. A `•` before a value means it differs from the default; the cursor row shows `◂ value ▸` when `h`/`l` can change it. A value set by a higher layer is dim, with its source after it (`init.lua:9`).
+- **Inspector:** four rows under the panes (two under 30 rows) for the selected setting: its **id** (what `mill config set` takes), its **default**, whether it's changed, **when it takes effect** (`now`, or `next run` for values a running one already read), the CLI to set it; then the **options** with the current one in brackets, or the numeric range; then the help text. `K` shows the full help text when it's longer.
+- **Header:** `≋ mill › settings`, the breadcrumb (`Sound › Set`) or the search, and the file changes are written to.
+- **Status line:** the `SETTINGS` mode, the setting id under the cursor (`sound.set`), and how many settings are changed.
 
 **Editing**
 
 | Key | Action |
 |---|---|
-| `h` / `l` | Previous / next value for choices (`◂ millrace ▸`), or −/+ for numbers and sliders |
+| `j` / `k` | Next / previous setting (on the left pane: section) |
+| `tab` / `shift+tab`, `1`–`9`, `[` / `]` | Switch pane; jump to a section; previous / next section |
+| `h` / `l` | Previous / next value for choices (`◂ millrace ▸`), or −/+ for numbers and sliders. On a setting with no values to step through, nothing |
 | `enter` / `space` | Toggle on/off, or open a text value for editing |
-| `i` | Edit a text value in place; `esc` cancels, `enter` saves |
+| `i` | Edit a text value in place; `esc` cancels, `enter` saves, `ctrl+u` clears. A refused value keeps the editor open and says why |
 | `p` | Preview: plays the sound, shows the color, or renders a sample row |
 | `u` | Reset to the default |
 | `gd` | Go to where the value is set: opens `init.lua` or `.mill/mill.lua` at that line |
-| `/` | Search every setting by name or help text (typed on the last row; the overlay shows the active search) |
+| `K` | The full help text of the setting |
+| `/` | Search every setting by name, id, section or help text (typed on the last row) |
+| `?` | Help page, on these keys (§18.5.1) |
+| `esc`, `q` | Back to the board (`esc` clears a search first) |
+
+**Search.** `/` filters live across every section: the right pane lists the hits grouped by section under a match count, the header shows the query, and sections with no hit are dimmed on the left. No hit reads `no setting matches “…”`. `enter` keeps the filter and the row you picked; `esc` clears it and goes back to the row you were on; a second `esc` closes the page.
 
 **Rules**
 - Changes apply immediately and are written to the managed `settings.lua` (§19.1). There's no save button and no restart.
-- A value set in `init.lua`, a project file, an environment variable or a flag is shown with its source (`init.lua:9`) and can't be changed here, because the higher layer would override it anyway. `gd` takes you to it.
+- A value set in `init.lua`, a project file, an environment variable or a flag is shown with its source (`init.lua:9`) and can't be changed here, because the higher layer would override it anyway. `enter`, `h`/`l`, `i` and `u` refuse on the status line with the source; `gd` takes you to it.
 - Invalid values are refused with the same error format as everywhere else (§29), and the old value stays.
 - Every setting on the page is also reachable as `mill config get|set <id>`.
+
+**Appearance section.** `theme` and `density` (§19.6) among others. The page itself is drawn in the theme it sets, live. rex v2's `accent_color` row and bundled themes aren't adopted: color in mill is state only (rule 8). The proposal is open question 18.
 
 
 ### 18.11 Sound
@@ -449,7 +657,7 @@ After 5 minutes (`screensaver.after_minutes`) with no key or mouse event, the sc
 - **Same size as rex's.** The logo is one line of normal text, the mark and the name (`≋ mill`), the same size and placement as rex's `∴ rex`. It isn't a large banner or block letters. Both tools' screensavers look like a matched pair.
 - **Live counts.** Daemon events keep the counts current. `failed` shows in red while above zero; everything else stays dim. While the daemon is unreachable, the reconnect status shows under the counts.
 - **Waking is safe.** Any key or mouse event (click, wheel) brings the screen back, and that key or click does nothing else. An `enter`, `R` or `ctrl+c` that wakes mill never opens, reruns or quits anything, and a half-typed `dd` from before is dropped.
-- **Only when you're idle.** It only starts over the bare board. Popups, the pipeline view, a new pipeline's name prompt, settings, the command line and confirmations never time out, because there you're in the middle of something.
+- **Only when you're idle.** It only starts over the bare board. Popups, pages (the pipeline view, new pipeline, settings, help), the command line and confirmations never time out, because there you're in the middle of something.
 - **Burn-in safe.** Once a minute it moves a little (at most 6 columns and 2 rows from the center). With `reduce_motion` on it stays centered.
 - **Costs nothing.** No CPU while idle: spinners stop and one timer fires at most once a minute. It plays no sound. The startup voice and run sounds are separate.
 - **Keep awake (macOS).** With `screensaver.keep_awake` on (the default), mill runs `/usr/bin/caffeinate -d -w <mill pid>` while the screensaver shows, so the display doesn't sleep. It's stopped when the screensaver goes away or the TUI exits, and `-w` ends it if mill dies. On other systems the setting does nothing. If macOS turns the display off sooner than `screensaver.after_minutes`, mill doesn't turn it back on, so set the minutes below the system's display timeout.

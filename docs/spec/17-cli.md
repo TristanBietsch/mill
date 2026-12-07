@@ -6,7 +6,7 @@
 mill                                   # TUI (1.x)
 mill pipe '<expr>' [--save name] [--dry-run] [--stdin] [--each]   (1.x)
 
-mill new <name> [--scope project|user] # writes a template <name>.mmd + <name>.lua (§17.8)
+mill new <name> [--from template:<id>|pipeline:<p>] [--scope project|user]  # writes <name>.mmd + <name>.lua (§17.8)
 mill ls [--filter expr] [--group by] [--sort by] [--json]
 mill show <pipeline> [--outline]
 mill render <pipeline|file|-> [--width N]   # the diagram as box-drawing text (§17.7)
@@ -106,11 +106,12 @@ Each TUI screen has a CLI equivalent:
 | Log (in the run popup) | `mill logs <run> [-f] [--node n]` |
 | Agent screen | `mill attach <run>/<node>` (view-only) |
 | Pipeline view | `mill render <p>`, `mill edit <p>`, `mill validate <p>`, `mill show <p> --outline`, `mill refs`, `mill estimate` |
-| New pipeline | `mill new <name>` |
+| New pipeline page | `mill new <name> [--from template:<id>|pipeline:<p>]`, `mill import <file.mmd>` |
 | `:run`, `:pipe` | `mill run <p> --input k=v`, `mill pipe '…'` |
 | `:` commands | Each lists its CLI in `:help commands` |
 | Plugins | `mill plugin ls`, `mill part ls`, `mill agent ls`, `mill mcp ls` |
-| Settings | `mill config` |
+| Settings page | `mill config list`, `get`, `set`, `reset` (the inspector shows each row's `mill config set <id>`) |
+| Help page | `mill <command> --help`, `mill explain <code>` (§29.5) |
 | Stats | `mill stats` |
 
 ### 17.6 Output modes
@@ -199,7 +200,7 @@ mill fmt -w .mill/pipelines/triage.mmd
 mill validate triage && mill render triage
 ```
 
-- **`mill new <name>`** writes a template pair that passes `mill validate`, into the project's pipelines directory (or the user's with `--scope user`, §7.1). It refuses a name that isn't kebab-case (`M1210`) or is taken (`M2205`). There is no wizard and no LLM drafting.
+- **`mill new <name>`** writes a pair that passes `mill validate` (a blank one-node pair, a template with `--from template:<id>`, or a copy of a pipeline with `--from pipeline:<p>`, whose triggers start as `manual`), into the project's pipelines directory (or the user's with `--scope user`, §7.1). It refuses a name that isn't kebab-case (`M1210`) or is taken (`M2205`). There is no wizard and no LLM drafting.
 - **`mill edit <pipeline>`** opens `$EDITOR` on the `.mmd` (`--spec`: the `.lua`). While the editor runs, mill polls the file's modification time and re-renders the diagram in the terminal after every save, with the codes of any problems (§7.8) under it. No file-watching library is involved.
 - **`mill fmt`** prints the `.mmd` in canonical form (§7.6); `-w` rewrites the file. It never touches the `.lua`.
 - **`mill import <file.mmd>`** validates the pair and copies it into the pipelines directory (`--scope`, default `project`). The spec is the `.lua` next to the `.mmd`, or `--spec <file.lua>`. A pair with validation errors, or a name that is taken (`M2205`), is refused and nothing is written. The `.mmd` is written through the canonical printer.
