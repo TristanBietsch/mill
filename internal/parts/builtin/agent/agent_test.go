@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/partproto"
+	"github.com/TristanBietsch/mill/internal/partproto/conformance"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/agent"
 	"github.com/TristanBietsch/mill/internal/proc"
 )
@@ -50,18 +52,42 @@ func buildEcho(t *testing.T) {
 	t.Setenv("PATH", echoDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
-func call(with map[string]any, extra map[string]string) partproto.Call {
-	return partproto.Call{
-		RunID: "rid",
-		Node:  "think",
-		NR:    "think@1",
-		With:  with,
-		Env:   proc.StepEnv("rid", "think", extra),
-	}
+// tcall is one invocation of the agent part.
+type tcall struct {
+	With           map[string]any
+	Env            []string
+	Stdout, Stderr io.Writer
 }
 
-func run(c partproto.Call) (partproto.Result, error) {
-	return agent.New(clock.Real{}).Run(context.Background(), c)
+func call(with map[string]any, extra map[string]string) tcall {
+	return tcall{With: with, Env: proc.StepEnv("rid", "n", extra)}
+}
+
+func run(c tcall) (conformance.Result, error) {
+	ctx := context.Background()
+	rec := conformance.NewRecorder()
+	s, err := agent.New(clock.Real{}).Open(ctx, partproto.OpenRequest{
+		Context: partproto.ContextInfo{Run: "rid", Node: "n", NodeRun: "n@1", Attempt: 1},
+		With:    c.With, Env: c.Env, Stdout: c.Stdout, Stderr: c.Stderr,
+	}, rec)
+	if err != nil {
+		return conformance.Result{}, err
+	}
+	defer func() { _ = s.Close() }()
+	_ = s.EndOfInput(ctx)
+	var res conformance.Result
+	for _, e := range rec.Items() {
+		res.Items = append(res.Items, e.Item.Data)
+	}
+	d, f := rec.Outcome()
+	if f != nil {
+		res.ExitCode = f.ExitCode
+		return res, f.Err("n")
+	}
+	if d != nil {
+		res.ExitCode = d.ExitCode
+	}
+	return res, nil
 }
 
 func wantCode(t *testing.T, err error, code string) *errs.Error {
@@ -258,8 +284,20 @@ func TestAgentCancel(t *testing.T) {
 	buildEcho(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, err := agent.New(clock.Real{}).Run(ctx, call(map[string]any{"agent": "echo", "prompt": "hi"}, nil))
-	if !errors.Is(err, context.Canceled) {
-		t.Fatalf("err = %v, want context.Canceled", err)
+	c := call(map[string]any{"agent": "echo", "prompt": "hi"}, nil)
+	rec := conformance.NewRecorder()
+	s, err := agent.New(clock.Real{}).Open(ctx, partproto.OpenRequest{With: c.With, Env: c.Env}, rec)
+	if err != nil {
+		t.Fatal(err)
 	}
+	_ = s.EndOfInput(ctx)
+	if _, f := rec.Outcome(); f == nil || f.Class != errs.ClassCancelled {
+		t.Fatalf("fail = %+v, want class cancelled", f)
+	}
+}
+
+func TestConformance(t *testing.T) {
+	buildEcho(t)
+	c := call(map[string]any{"agent": "echo", "prompt": "hi"}, nil)
+	conformance.Run(t, agent.New(clock.Real{}), conformance.Case{With: c.With, Env: c.Env})
 }

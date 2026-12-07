@@ -11,7 +11,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"math"
+	"strings"
+	"sync"
 	"time"
 
 	"github.com/TristanBietsch/mill/internal/clock"
@@ -28,7 +32,6 @@ const (
 	codeInputRequired = "M1309"
 	codeExpr          = "M3101"
 	codeUnknownPart   = "M5101"
-	codePartFailed    = "M5201"
 )
 
 // PartSource finds a part by id. parthost.Registry implements it.
@@ -58,10 +61,25 @@ type Result struct {
 	Err     error
 }
 
-// nodeDone is what downstream nodes and outputs see of a finished node.
+// nodeDone is what downstream nodes see of a finished node: its items per
+// port and, in all, every item in the order the part emitted them.
 type nodeDone struct {
-	raw   []json.RawMessage
-	items []any
+	ports   map[string][]core.Item
+	all     []core.Item
+	skipped bool
+}
+
+// input returns the items ref selects: one port, or for the default port
+// "out" when the node has it and every item when it does not.
+func (d *nodeDone) input(ref pipeline.InRef) []core.Item {
+	port := ref.Port
+	if port == "" {
+		if _, ok := d.ports[partproto.PortOut]; !ok {
+			return d.all
+		}
+		port = partproto.PortOut
+	}
+	return d.ports[port]
 }
 
 type runner struct {
@@ -129,16 +147,24 @@ func (r *runner) execute(ctx context.Context) (core.State, map[string]any, error
 		if ctx.Err() != nil {
 			return core.StateCancelled, nil, ctx.Err()
 		}
-		var in []json.RawMessage
+		var in []core.Item
 		if n.Source {
 			if !stdinUsed {
-				in = r.opt.Stdin
+				for _, raw := range r.opt.Stdin {
+					in = append(in, core.Item{Data: raw})
+				}
 			}
 			stdinUsed = true
 		} else {
-			for _, up := range n.In {
-				in = append(in, r.done[up].raw...)
+			for _, ref := range n.In {
+				in = append(in, r.done[ref.Node].input(ref)...)
 			}
+		}
+		if reason := r.skipReason(n); reason != "" {
+			if err := r.skipNode(n, reason); err != nil {
+				return core.StateFailed, nil, err
+			}
+			continue
 		}
 		if state, err := r.runNode(ctx, n, in); err != nil {
 			return state, nil, err
@@ -152,22 +178,68 @@ func (r *runner) execute(ctx context.Context) (core.State, map[string]any, error
 	return core.StateDone, outs, nil
 }
 
-// runNode runs one node end to end. A non-nil error comes with the run state
-// to finish in (failed or cancelled).
-func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []json.RawMessage) (core.State, error) {
+// skipReason says why n does not run, or "" when it does (engine.md §4). A
+// node is skipped when every input it reads is closed to it: the upstream
+// node was skipped, or the input is a port of a branching part that got no
+// items. A plain part that emitted nothing does not skip its readers.
+func (r *runner) skipReason(n *pipeline.Node) string {
+	if len(n.In) == 0 {
+		return ""
+	}
+	reason := "upstream_skipped"
+	for _, ref := range n.In {
+		up := r.done[ref.Node]
+		switch {
+		case up.skipped:
+		case up.branching() && len(up.input(ref)) == 0:
+			reason = "branch_not_taken"
+		default:
+			return ""
+		}
+	}
+	return reason
+}
+
+// branching reports whether the node's part has ports besides "out".
+func (d *nodeDone) branching() bool {
+	_, out := d.ports[partproto.PortOut]
+	return len(d.ports) > 1 || !out
+}
+
+// skipNode records a node that did not run. Downstream it counts as a node
+// with no items.
+func (r *runner) skipNode(n *pipeline.Node, reason string) error {
+	if err := r.rd.Event("NodeRunFinished", n.ID+"@1", map[string]any{
+		"state": string(core.StateSkipped), "reason": reason,
+		"exit_code": 0, "duration_ms": 0, "items_out": map[string]int{},
+	}); err != nil {
+		return err
+	}
+	fmt.Fprintf(r.prog, "  – %s skipped (%s)\n", n.ID, strings.ReplaceAll(reason, "_", " "))
+	nd := &nodeDone{ports: make(map[string][]core.Item, len(n.Ports)), skipped: true}
+	for _, p := range n.Ports {
+		nd.ports[p] = nil
+	}
+	r.done[n.ID] = nd
+	r.vars[n.ID] = expr.NodeVars{State: string(core.StateSkipped)}
+	return nil
+}
+
+// runNode runs one node end to end: it opens a session on the node's part,
+// feeds it the input, and stores what the part emitted. A non-nil error
+// comes with the run state to finish in (failed or cancelled).
+func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []core.Item) (core.State, error) {
 	nr := n.ID + "@1"
 
 	items, err := decodeAll(in)
 	if err != nil {
-		return core.StateFailed, r.failNodeEarly(nr, n, partFailed(n.ID, "input item is not valid JSON: "+err.Error()))
+		return core.StateFailed, r.failNodeEarly(nr, n, errs.Internal(fmt.Errorf("node %q: input item is not valid JSON: %w", n.ID, err)))
 	}
-	var item any
+	vars := expr.Vars{Inputs: r.inputs, Items: items, Nodes: maps.Clone(r.vars), Now: r.clk.Now()}
 	if len(items) > 0 {
-		item = items[0]
+		vars.Item = items[0]
 	}
-	with, err := evalWith(n, expr.Vars{
-		Inputs: r.inputs, Items: items, Item: item, Nodes: r.vars, Now: r.clk.Now(),
-	})
+	with, err := evalWith(n, vars)
 	if err != nil {
 		return core.StateFailed, r.failNodeEarly(nr, n, err)
 	}
@@ -175,7 +247,7 @@ func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []json.RawMes
 	part, ok := r.opt.Parts.Lookup(n.Uses)
 	if !ok {
 		return core.StateFailed, r.failNodeEarly(nr, n,
-			errs.New(codeUnknownPart, "node %q uses unknown part %q", n.ID, n.Uses).InNode(string(n.ID)))
+			errs.New(codeUnknownPart, "node %q uses unknown part %q", n.ID, n.Uses).InNode(n.ID))
 	}
 
 	logOut, logErr, err := r.rd.Logs(nr)
@@ -188,39 +260,45 @@ func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []json.RawMes
 		return core.StateFailed, err
 	}
 	t0 := r.clk.Now()
-	res, runErr := part.Run(ctx, partproto.Call{
-		RunID: r.id, Node: n.ID, NR: nr, IO: n.IO,
-		With: with, Input: in,
-		Stdout: logOut, Stderr: logErr, Out: r.opt.Out,
-		Env: proc.StepEnv(string(r.id), n.ID, nil),
-	})
+	got := &collector{}
+	runErr := drive(ctx, part, partproto.OpenRequest{
+		Context: partproto.ContextInfo{Run: r.id, Node: n.ID, NodeRun: nr, Attempt: 1},
+		With:    with, IO: n.IO,
+		Env:    proc.StepEnv(string(r.id), n.ID, nil),
+		Stdout: logOut, Stderr: logErr,
+		Host: partproto.HostServices{Expr: &nodeEval{n: n, vars: vars}, Out: r.opt.Out},
+	}, in, got)
 	dur := r.clk.Now().Sub(t0)
 
-	state := core.StateDone
+	state, exit := core.StateDone, 0
 	switch {
-	case ctx.Err() != nil: // cancel is decided by the context, not the part's error text
+	case ctx.Err() != nil: // cancel is decided by the context, not by what the part said
 		state, runErr = core.StateCancelled, ctx.Err()
 	case runErr != nil:
 		state = core.StateFailed
-		var ee *errs.Error
-		if !errors.As(runErr, &ee) {
-			runErr = partFailed(n.ID, runErr.Error())
-		}
+	case got.fail != nil:
+		state, runErr, exit = core.StateFailed, got.fail.Err(n.ID), got.fail.ExitCode
+	case got.done != nil:
+		exit = got.done.ExitCode
+	default:
+		state, runErr = core.StateFailed, errs.Internal(fmt.Errorf("node %q: part %s ended without Done or Fail", n.ID, n.Uses))
 	}
 
-	var outItems []any
+	var nd *nodeDone
 	if state == core.StateDone {
-		if outItems, err = r.storeItems(nr, n, res.Items); err != nil {
+		if nd, err = r.storeItems(nr, n, in, got.items); err != nil {
 			state, runErr = core.StateFailed, err
 		}
 	}
-	itemsOut := 0
+	counts := map[string]int{}
 	if state == core.StateDone {
-		itemsOut = len(res.Items)
+		for port, its := range nd.ports {
+			counts[port] = len(its)
+		}
 	}
 	if err := r.rd.Event("NodeRunFinished", nr, map[string]any{
-		"state": string(state), "exit_code": res.ExitCode,
-		"duration_ms": dur.Milliseconds(), "items_out": itemsOut,
+		"state": string(state), "exit_code": exit,
+		"duration_ms": dur.Milliseconds(), "items_out": counts,
 	}); err != nil {
 		return core.StateFailed, err
 	}
@@ -229,15 +307,134 @@ func (r *runner) runNode(ctx context.Context, n *pipeline.Node, in []json.RawMes
 		fmt.Fprintf(r.prog, "  ✗ %s %s\n", n.ID, failLabel(state, runErr))
 		return state, runErr
 	}
-	fmt.Fprintf(r.prog, "  ✓ %s %d items %s\n", n.ID, itemsOut, fmtDur(dur))
-	nd := &nodeDone{raw: res.Items, items: outItems}
+	fmt.Fprintf(r.prog, "  ✓ %s %s %s\n", n.ID, itemsLabel(n, nd), fmtDur(dur))
 	r.done[n.ID] = nd
-	nv := expr.NodeVars{Items: outItems, State: string(core.StateDone), ExitCode: res.ExitCode}
+	outItems, err := decodeAll(nd.all)
+	if err != nil { // the guard checked every item
+		return core.StateFailed, errs.Internal(err)
+	}
+	nv := expr.NodeVars{Items: outItems, State: string(core.StateDone), ExitCode: exit}
 	if len(outItems) > 0 {
 		nv.Item = outItems[0]
 	}
 	r.vars[n.ID] = nv
 	return core.StateDone, nil
+}
+
+// drive runs one session: open, feed, end of input, close. The part's
+// answer lands in got. The returned error is a failure to run the session
+// at all; a part's own failure is got.fail.
+func drive(ctx context.Context, part partproto.Part, req partproto.OpenRequest, in []core.Item, got *collector) error {
+	s, err := part.Open(ctx, req, got)
+	if err != nil {
+		return errs.Internal(fmt.Errorf("open part %s: %w", part.Describe().ID, err))
+	}
+	defer func() { _ = s.Close() }()
+	stop := context.AfterFunc(ctx, func() { s.Cancel("run cancelled") })
+	defer stop()
+	for _, it := range in {
+		if err := s.Item(ctx, it); err != nil {
+			return errs.Internal(fmt.Errorf("part %s: item: %w", part.Describe().ID, err))
+		}
+	}
+	if err := s.EndOfInput(ctx); err != nil {
+		return errs.Internal(fmt.Errorf("part %s: end of input: %w", part.Describe().ID, err))
+	}
+	return nil
+}
+
+// emitted is one item a part sent, before the engine gives it its meta.
+type emitted struct {
+	port string
+	item core.Item
+}
+
+// collector is the engine's Emitter for one node-run.
+type collector struct {
+	mu    sync.Mutex
+	items []emitted
+	usage core.Usage
+	done  *partproto.DoneInfo
+	fail  *partproto.Failure
+}
+
+func (c *collector) Item(port string, it core.Item) error {
+	c.mu.Lock()
+	c.items = append(c.items, emitted{port, it})
+	c.mu.Unlock()
+	return nil
+}
+
+// Log drops part log lines: M1 slice F routes them to the run's log.
+func (c *collector) Log(slog.Level, string, ...slog.Attr) {}
+
+func (c *collector) Usage(u core.Usage) {
+	c.mu.Lock()
+	c.usage.TokensIn += u.TokensIn
+	c.usage.TokensOut += u.TokensOut
+	c.usage.TokensCache += u.TokensCache
+	c.usage.CostMicroUSD += u.CostMicroUSD
+	c.mu.Unlock()
+}
+
+func (c *collector) Done(d partproto.DoneInfo) {
+	c.mu.Lock()
+	if c.done == nil && c.fail == nil {
+		c.done = &d
+	}
+	c.mu.Unlock()
+}
+
+func (c *collector) Fail(f partproto.Failure) {
+	c.mu.Lock()
+	if c.done == nil && c.fail == nil {
+		c.fail = &f
+	}
+	c.mu.Unlock()
+}
+
+// nodeEval evaluates a node's per-item fields against a snapshot of the
+// run's variables taken when the node started.
+type nodeEval struct {
+	n    *pipeline.Node
+	vars expr.Vars
+}
+
+func (e *nodeEval) Eval(field string, item core.Item) (any, error) {
+	tree, ok := e.n.PerItem[field]
+	if !ok {
+		return nil, nil
+	}
+	v := e.vars
+	if len(item.Data) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(item.Data))
+		dec.UseNumber()
+		var data any
+		if err := dec.Decode(&data); err != nil {
+			return nil, errs.Internal(fmt.Errorf("node %q: item is not valid JSON: %w", e.n.ID, err))
+		}
+		v.Item = normalize(data)
+	}
+	out, err := evalTree(tree, v)
+	if err != nil {
+		return nil, withContext(err, fmt.Sprintf("node %q, %s", e.n.ID, field))
+	}
+	return out, nil
+}
+
+func (e *nodeEval) Source(field string) string { return e.n.PerItemSrc[field] }
+
+// itemsLabel is the progress text for a finished node: "3 items", or for a
+// part with named ports "true 1 · false 2".
+func itemsLabel(n *pipeline.Node, nd *nodeDone) string {
+	if len(n.Ports) == 1 && n.Ports[0] == partproto.PortOut {
+		return fmt.Sprintf("%d items", len(nd.all))
+	}
+	parts := make([]string, len(n.Ports))
+	for i, p := range n.Ports {
+		parts[i] = fmt.Sprintf("%s %d", p, len(nd.ports[p]))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // failNodeEarly records a node that failed before its part started: the
@@ -247,7 +444,7 @@ func (r *runner) failNodeEarly(nr string, n *pipeline.Node, err error) error {
 		return e
 	}
 	if e := r.rd.Event("NodeRunFinished", nr, map[string]any{
-		"state": string(core.StateFailed), "exit_code": 0, "duration_ms": 0, "items_out": 0,
+		"state": string(core.StateFailed), "exit_code": 0, "duration_ms": 0, "items_out": map[string]int{},
 	}); e != nil {
 		return e
 	}
@@ -255,25 +452,48 @@ func (r *runner) failNodeEarly(nr string, n *pipeline.Node, err error) error {
 	return err
 }
 
-// storeItems writes a node's items to the run directory and returns them
-// decoded for expressions.
-func (r *runner) storeItems(nr string, n *pipeline.Node, raw []json.RawMessage) ([]any, error) {
-	decoded, err := decodeAll(raw)
-	if err != nil {
-		return nil, partFailed(n.ID, "part returned an item that is not valid JSON: "+err.Error())
+// storeItems gives the emitted items their meta and writes them to the run
+// directory, one file per port. Every item's parents are the node-run's
+// inputs; an item with no workspace of its own inherits the one all its
+// parents share.
+func (r *runner) storeItems(nr string, n *pipeline.Node, in []core.Item, out []emitted) (*nodeDone, error) {
+	var parents []string
+	var ws *core.WorkspaceRef
+	for i, it := range in {
+		if it.Meta.ID != "" {
+			parents = append(parents, it.Meta.ID)
+		}
+		switch {
+		case i == 0:
+			ws = it.WS
+		case ws != nil && (it.WS == nil || it.WS.ID != ws.ID):
+			ws = nil
+		}
 	}
 	ts := r.clk.Now()
-	items := make([]core.Item, len(raw))
-	for i, d := range raw {
-		items[i] = core.Item{Data: d, Meta: core.ItemMeta{
-			ID:  fmt.Sprintf("%s/out/%d", nr, i),
-			Run: r.id, Node: n.ID, Port: "out", Index: i, TS: ts,
-		}}
+	nd := &nodeDone{ports: make(map[string][]core.Item, len(n.Ports))}
+	for _, p := range n.Ports {
+		nd.ports[p] = nil
 	}
-	if err := r.rd.WriteItems(nr, "out", items); err != nil {
-		return nil, err
+	for _, e := range out {
+		it := e.item
+		idx := len(nd.ports[e.port])
+		it.Meta = core.ItemMeta{
+			ID:  fmt.Sprintf("%s/%s/%d", nr, e.port, idx),
+			Run: r.id, Node: n.ID, Port: e.port, Index: idx, Parents: parents, TS: ts,
+		}
+		if it.WS == nil {
+			it.WS = ws
+		}
+		nd.ports[e.port] = append(nd.ports[e.port], it)
+		nd.all = append(nd.all, it)
 	}
-	return decoded, nil
+	for port, items := range nd.ports {
+		if err := r.rd.WriteItems(nr, port, items); err != nil {
+			return nil, err
+		}
+	}
+	return nd, nil
 }
 
 func (r *runner) evalOutputs() (map[string]any, error) {
@@ -324,7 +544,7 @@ func resolveInputs(g *pipeline.Graph, given map[string]any) (map[string]any, err
 	for _, d := range g.Inputs {
 		switch v, ok := given[d.Name]; {
 		case ok:
-			out[d.Name] = normalize(v)
+			out[d.Name] = normalize(asDeclared(d.Type, v))
 		case d.HasDefault:
 			out[d.Name] = normalize(d.Default)
 		default:
@@ -333,6 +553,30 @@ func resolveInputs(g *pipeline.Graph, given map[string]any) (map[string]any, err
 		}
 	}
 	return out, nil
+}
+
+// asDeclared keeps a value given for a `type: string` input as text. The
+// command line reads `--input x=true` and `x=42` as JSON, which is right
+// for other types and wrong for a string: the text the user typed is what
+// the pipeline should see.
+func asDeclared(typ string, v any) any {
+	if typ != "string" {
+		return v
+	}
+	switch x := v.(type) {
+	case string:
+		return x
+	case json.Number:
+		return x.String()
+	case bool, int, int64, float64:
+		return fmt.Sprint(x)
+	case nil:
+		return "null"
+	}
+	if b, err := json.Marshal(v); err == nil {
+		return string(b)
+	}
+	return v
 }
 
 // evalWith evaluates a node's with-tree into the map a part receives.
@@ -390,15 +634,11 @@ func withContext(err error, ctxt string) error {
 	return errs.New(codeExpr, "%s: %v", ctxt, err)
 }
 
-func partFailed(node, msg string) *errs.Error {
-	return errs.New(codePartFailed, "node %q failed: %s", node, msg).InNode(node)
-}
-
 // decodeAll decodes item JSON for expressions.
-func decodeAll(raw []json.RawMessage) ([]any, error) {
-	out := make([]any, len(raw))
-	for i, r := range raw {
-		dec := json.NewDecoder(bytes.NewReader(r))
+func decodeAll(items []core.Item) ([]any, error) {
+	out := make([]any, len(items))
+	for i, it := range items {
+		dec := json.NewDecoder(bytes.NewReader(it.Data))
 		dec.UseNumber()
 		var v any
 		if err := dec.Decode(&v); err != nil {

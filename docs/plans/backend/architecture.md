@@ -205,6 +205,8 @@ type Usage struct {
 
 ### 4.2 Parts (`partproto`)
 
+**As built (M1 slice B):** the contract is the subset in `internal/partproto/part.go`: `Describe() Manifest` (constant, no context), `Session{Item, EndOfInput, Cancel, Close}`, `Emitter{Item, Log, Usage, Done, Fail}`, and `HostServices{Expr, Out}`. `Resume`, `Checkpoint`, `Artifact`, `Progress`, the runner, workspace and sub-run services are added with the first part that needs each. The sketch below is the full target.
+
 The engine is a microkernel and parts are its plug-ins [FSA ch. 12]; this contract is a published language [DDD ch. 14]. One interface for every node, trigger, sink and runner part. Built-ins implement it in Go; the stdio transport implements it by speaking JSONL to a process; the Lua host implements it with a Lua state.
 
 ```go

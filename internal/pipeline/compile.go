@@ -3,6 +3,7 @@ package pipeline
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"regexp"
 	"sort"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/partproto"
 )
 
 const open = "${{"
@@ -23,6 +25,7 @@ const (
 	codeUnknownIn   = "M3013"
 	codeExpr        = "M3101"
 	codeUnknownPart = "M3010"
+	codeUnknownPort = "M3011"
 )
 
 // Compile validates s and builds the Graph. Every string leaf of `with` and
@@ -47,27 +50,61 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 	nodes := make([]*Node, n)
 	refIdx := make([][]int, n) // nodes referenced from with, file order
 	deps := make([][]int, n)   // refs plus explicit in, file order
+	ins := make([][]InRef, n)  // explicit in, as written
+	manifests := make([]partproto.Manifest, n)
 	for i := range s.Nodes {
 		ns := &s.Nodes[i]
-		if !parts.Known(ns.Uses) {
+		m, ok := parts.Manifest(ns.Uses)
+		if !ok {
 			p := posOr(ns.usesPos, ns.Pos)
-			return nil, s.errAt(codeUnknownPart,
-				"unknown part "+strconv.Quote(ns.Uses)+" (M0 has sh, agent, stdout)",
-				p.Line, p.Col, "use uses: sh, agent or stdout")
+			e := s.errAt(codeUnknownPart, "unknown part "+strconv.Quote(ns.Uses), p.Line, p.Col, "")
+			if near := errs.Nearest(ns.Uses, parts.IDs()); len(near) > 0 {
+				return nil, e.Suggest(near...)
+			}
+			return nil, e.WithHelp("parts: " + strings.Join(parts.IDs(), ", "))
 		}
+		manifests[i] = m
+	}
+	for i := range s.Nodes {
+		ns := &s.Nodes[i]
 		refs := map[string]bool{}
-		with, err := c.compileTree(ns, ns.With, "", refs)
+		batch, perItem, perItemSrc := splitPerItem(ns.With, manifests[i].PerItem)
+		with, err := c.compileTree(ns, batch, "", refs)
 		if err != nil {
 			return nil, err
 		}
+		compiledPerItem := make(map[string]any, len(perItem))
+		for _, k := range manifests[i].PerItem {
+			v, set := perItem[k]
+			if !set {
+				continue
+			}
+			if compiledPerItem[k], err = c.compileTree(ns, v, k, refs); err != nil {
+				return nil, err
+			}
+		}
 		inSet := map[int]bool{}
-		for k, id := range ns.In {
+		for k, ref := range ns.In {
+			id, port, _ := strings.Cut(ref, ".")
+			p := posOr(at(ns.inPos, k), ns.Pos)
 			j, ok := c.nodeIdx[id]
 			if !ok {
-				p := posOr(at(ns.inPos, k), ns.Pos)
 				return nil, c.unknownNode(id, p.Line, p.Col, "")
 			}
+			up := manifests[j]
+			if port == "" && !up.HasPort(partproto.PortOut) || port != "" && !up.HasPort(port) {
+				msg := "node " + strconv.Quote(id) + " (" + up.ID + ") has no port " + strconv.Quote(port)
+				if port == "" {
+					msg = "node " + strconv.Quote(id) + " (" + up.ID + ") has no \"out\" port; name one"
+				}
+				var choices []string
+				for _, pt := range up.Ports() {
+					choices = append(choices, id+"."+pt)
+				}
+				return nil, s.errAt(codeUnknownPort, msg, p.Line, p.Col, "in: "+strings.Join(choices, "  ·  in: "))
+			}
 			inSet[j] = true
+			ins[i] = append(ins[i], InRef{Node: id, Port: port})
 		}
 		refIdx[i] = c.idxOf(refs)
 		set := map[string]bool{}
@@ -78,7 +115,10 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 			set[s.Nodes[j].ID] = true
 		}
 		deps[i] = c.idxOf(set)
-		nodes[i] = &Node{ID: ns.ID, Uses: ns.Uses, IO: ns.IO, With: with, Pos: ns.Pos}
+		nodes[i] = &Node{
+			ID: ns.ID, Uses: ns.Uses, IO: ns.IO, With: with, Pos: ns.Pos,
+			PerItem: compiledPerItem, PerItemSrc: perItemSrc, Ports: manifests[i].Ports(),
+		}
 	}
 
 	outs := make([]Output, 0, len(s.Outputs))
@@ -122,7 +162,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		}
 		switch {
 		case ns.In != nil:
-			nd.In = append([]string{}, ns.In...)
+			nd.In = append([]InRef{}, ins[i]...)
 		case len(refIdx[i]) == 0:
 			nd.Source = true
 		default:
@@ -148,7 +188,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 					"node "+strconv.Quote(ns.ID)+" references independent nodes ("+strings.Join(names, ", ")+") and has no single input",
 					ns.Pos.Line, ns.Pos.Col, "in: ["+strings.Join(names, ", ")+"]")
 			}
-			nd.In = []string{s.Nodes[maximal[0]].ID}
+			nd.In = []InRef{{Node: s.Nodes[maximal[0]].ID}}
 		}
 	}
 
@@ -162,6 +202,34 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		g.Nodes = append(g.Nodes, nodes[i])
 	}
 	return g, nil
+}
+
+// splitPerItem separates the fields named in perItem from with. It also
+// returns each such field's text as written: the string itself, or compact
+// JSON for a list or mapping.
+func splitPerItem(with map[string]any, perItem []string) (batch, item map[string]any, src map[string]string) {
+	if len(perItem) == 0 {
+		return with, nil, nil
+	}
+	batch = make(map[string]any, len(with))
+	for k, v := range with {
+		batch[k] = v
+	}
+	item, src = map[string]any{}, map[string]string{}
+	for _, k := range perItem {
+		v, ok := with[k]
+		if !ok {
+			continue
+		}
+		delete(batch, k)
+		item[k] = v
+		if str, isStr := v.(string); isStr {
+			src[k] = str
+		} else if b, err := json.Marshal(v); err == nil {
+			src[k] = string(b)
+		}
+	}
+	return batch, item, src
 }
 
 type compiler struct {

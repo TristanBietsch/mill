@@ -1,6 +1,6 @@
 # M1: Engine core, local mode
 
-Status: in progress (slice A built 2026-11-13, awaiting PR review). Date: 2026-11-13.
+Status: in progress (slice A built 2026-11-13, awaiting PR review; slice B built 2026-11-13 on `feat/M1b-parts`, awaiting PR review). Date: 2026-11-13.
 Spec: [milestones.md § M1](milestones.md#m1--engine-core-local-mode), scope trimmed by [../headless-1.0.md](../headless-1.0.md) §2. Slice A: spec [§29](../../spec/29-errors.md), [§17.2](../../spec/17-cli.md#172-exit-codes), [errors.md](errors.md), [layers.md](layers.md) §3, §8.
 
 > **For agentic workers:** work through this plan task by task (subagent-driven or inline). Steps use checkboxes (`- [ ]`).
@@ -158,4 +158,153 @@ Also as built: `errors.md` §2 gains L7 for `M2xxx` (the CLI reads files the use
 
 - [x] `CHANGELOG.md` (`### Added`: `mill explain`, JSON errors; `### Changed`: exit codes follow the error class), `docs/agents/HANDOFF.md` §2 and §5, `docs/plans/README.md` row for this plan, `docs/plans/backend/errors.md` (A1, A2 and the `New`/`Wrap` signatures as built).
 - [x] **Commit** `docs: M1 slice A state`.
+- [ ] Push, PR, independent code review (needs the user's go-ahead to push).
+
+## Slice B: parts
+
+**Goal:** the part contract in its final Go shape (Open, Session, Emitter), driven by the engine, with named output ports and per-item expressions; then the small built-ins that the dogfood pipelines branch and filter with.
+
+**Architecture:** `partproto` (L1) holds the contract and the `Batch`/`Each` adapters that make a built-in a few lines. `partproto/conformance` is the behaviour suite every part must pass. `parthost` (L5) turns a part's `Fail` into an `*errs.Error` (translation point T4) and catches contract violations. `engine` (L4) opens one session per node-run, feeds it, collects items per port and stores them. `pipeline` (L2) learns `in: node.port`. Built-ins live in `parts/builtin/<id>`.
+
+**Spec:** [§6](../../spec/06-data-model.md), [§7](../../spec/07-pipeline-format.md), [§9.3](../../spec/09-parts-and-plugins.md), [§10](../../spec/10-builtin-parts.md), [§18.7.8](../../spec/18-tui.md) (ports per part); [architecture.md §4.2](architecture.md#42-parts-partproto), [protocols.md §3](protocols.md#3-parts-protocol). **Start condition:** slice A (`feat/M1a-errors`); branch `feat/M1b-parts` stacks on it.
+
+**Not in slice B:** the JSONL stdio transport and `partproto/loopback` (B1); `each` mode, `when`, `on_error`, skipped propagation (slice C, which owns the scheduler; B keeps M0's sequential loop); `jq` (B3); `Resume`, `Checkpoint`, `Artifact`, `Progress` on the contract (added with the first part that needs them); `M3030` unconnected-port warning (slice F, with `mill lint`); expression access to named ports (`nodes.x.ports.false.items`; `in: x.false` is the way in for now).
+
+### Review focus
+
+1. **Exactly one `Done` or `Fail` per session** (protocols.md §3.3 rule 1). A part that returns from `EndOfInput` without either, sends both, or emits an item after `Done` fails the node with `M5202`, never hangs and never loses the violation. Tests: `conformance` cases `OneTerminal`, `NothingAfterTerminal`; `TestHost_NoTerminalIsM5202`.
+2. **Cancel.** Cancelling the run context mid-node ends the session with the node `cancelled`, kills the child process group (`sh`, `exec`, `check`, `agent`) and leaves no goroutine behind. Tests: `conformance.Cancel`, `run_signal.txtar` still passes, goleak in `engine` and `parthost` `TestMain`.
+3. **Per-item fields are not evaluated up front.** `map` over zero items must not fail on `item.x`; with three items the expression sees each one. Tests: `TestMap_ZeroItems`, `TestMap_EachItem`, `TestEngine_PerItemFieldSkippedAtOpen`.
+4. **Ports.** `in: check.false` gets only the `false` items; `in: check` gets `out` (empty for `if` and `check`, which have no `out`); an unknown port is a compile error `M3011` with the part's ports as help. Items are stored per port (`items/<nr>/<port>.jsonl`). Tests: `TestCompile_PortRefs`, `ports.txtar`.
+5. **A failed part keeps its class and code.** `Fail{Class: rate_limited, Code: "M6201"}` surfaces as that code and class; a `Fail` with no code becomes `M5201` with the part's message as cause. Test: `TestHost_FailureTranslation`.
+
+### Decisions
+
+| # | Decision | Default (recommended first) | Alternatives | Answer |
+|---|---|---|---|---|
+| B1 | Stdio transport and loopback in M1 | Cut to 1.x with plugins (M9). External parts are out of 1.0 ([../headless-1.0.md](../headless-1.0.md)); the Go contract keeps protocol-shaped structs so the transport is additive | Build loopback now as milestones.md lists (about 1 day, and a JSONL codec nothing in 1.0 calls) | default, agent's call (2026-11-13) |
+| B2 | Contract size | `Part{Describe, Open}`, `Session{Item, EndOfInput, Cancel, Close}`, `Emitter{Item, Log, Usage, Done, Fail}` | The full architecture.md §4.2 set now | default |
+| B3 | `jq` built-in | Cut to 1.x: `sh` with the `jq` binary covers it, and it adds the `gojq` dependency | Keep (about half a day) | default, agent's call (2026-11-13) |
+| B4 | `with` keys the spec does not name | `map {expr}` · `filter {where}` · `take {n}` · `split {field}` · `fail {message}` · `exec {argv, dir, ok_codes}`; from the spec: `if {cond}` · `assert {that, else}` · `check {sh \| argv, ok_codes}` | Other names | default; spec §10 gets these in the slice's doc commit |
+| B5 | Unknown port code | `M3011` unknown port (free in the spec's lint table) | Reuse `M3012` | default |
+| B6 | Who evaluates per-item fields | The part's manifest lists them (`PerItem: ["expr"]`); the engine leaves those templates unevaluated at open and gives the part `Host.Expr.Eval(field, item)` | The engine evaluates every field per item (wrong for batch parts) | default |
+
+### Independent review (2026-11-13): changes to the tasks below
+
+A separate agent reviewed slice B before any code. Where a task below disagrees with this table, the table wins.
+
+| Finding | Change |
+|---|---|
+| `parthost.Run` and `Outcome` are L5; the engine (L4) cannot name them | The engine keeps the session loop (slice C needs it for `each`). `parthost.Guard(part)` wraps a part's session and emitter: it applies T4, the terminal rule (`M5202`) and the output-JSON check. `PartSource.Lookup` returns guarded parts. No `Outcome` |
+| Emitting bare data loses `ws`, `files` and lineage | `Emitter.Item(port, core.Item)`. The engine fills `meta`; parents are every input of the call (one for a per-item call); `ws` is carried when all parents share it. `NodeCtx.EmitItem` lets routing parts (`if`, `assert`, `filter`) pass the input item through unchanged |
+| Item after `Done`: the plan failed the node, protocols.md §3.3 says drop and log | The guard drops and logs. The conformance suite stays strict for built-ins |
+| Cancel accepted a late `Done` | After `Cancel` the part must `Fail{cancelled}`; `Done` counts only if sent before. The adapter's function runs on the `EndOfInput` context, cancelled by `Cancel`. `Cancel` is safe while `Item` or `EndOfInput` blocks. `EndOfInput`'s returned error is for the transport only |
+| `nodes.x.items` is empty for `if` and `check` if it reads only `out` | `nodes.x.items` is the items of every port in emit order (spec patch in B-6). A bare `in: x` on a part with no `out` port is `M3011`, with the ports as help |
+| There is no node id rule, so `a.b` is a legal id today | B-3 adds it: letters, digits, `-` and `_`; a dot is refused (`M1210`, retitled "bad name") |
+| Explain pages scheduled after the commit that registers the code; B-1 alone breaks the build | Each code lands with its page and golden. B-1 and B-2 are one commit |
+| The engine still creates `M5201` for bad item JSON | Both JSON checks move into the guard; the `engine M5201` exception line goes |
+| `Evaluator` too small | `Eval(field, item)` evaluates the field's whole subtree; `Source(field)` returns the expression text for messages. It reads a snapshot of node vars |
+| B6 simpler: resolve at compile time | `pipeline.PartSet` returns the part's `Manifest`. The compiler splits `PerItem` fields off into `Node.PerItem`; the engine never asks at run time |
+| `check` needs `dir` | Added |
+| `items_out` becomes a per-port map | `NodeRunFinished.items_out` is `{port: n}`; the two engine tests that assert a number change |
+| The conformance kit is non-test L1 code | It uses `clock.Real{}`, no third-party imports and no code literals |
+| `Failure` drops cause and help | `Failure` gains `Help []string` and `Cause error`; a round-trip test covers the agent's `M6300` |
+| Messages hardcode "sh, agent, stdout" | They list the registry |
+| Stale docs | B-6 also updates layers.md (loopback invariant), milestones.md § M1 and architecture.md §4.2 |
+
+| # | Decision | Answer |
+|---|---|---|
+| B7 | Cut `stdin`, `take`, `split` and `io: envelope` too: no dogfood pipeline uses them, and `stdin` needs engine special-casing | Cut to 1.x, agent's call (2026-11-13). `exec` stays: templating an issue title into `sh` is an injection risk. B-4 is `exec` and `check`; B-5 is `map`, `filter`, `if`, `assert`, `fail`, `noop` |
+| B8 | `nodes.x.items` means every port | Yes, agent's call (2026-11-13); spec §8 patch in B-6 |
+
+### As built (2026-11-13)
+
+Differences from the tasks below, beyond the review table:
+
+- **Skipping moved in from slice C.** The first end-to-end test showed a branch not taken still ran its nodes: a `fail` (or an agent) after `check.true` ran with zero items. The engine now skips a node when every input it reads is closed: a branch port with no items (`branch_not_taken`) or a skipped node (`upstream_skipped`), per engine.md §4. A plain part that emits nothing skips no one. `NodeRunFinished` carries `state: skipped` and the reason. `when`, `on_error` and `upstream_failed` stay in slice C.
+- **Two packages, not one per part.** `parts/builtin/cmd` holds `exec` and `check`; `parts/builtin/data` holds `map`, `filter`, `if`, `assert`, `fail`, `noop` (`if` and `exec` cannot be Go package names). `sh` keeps its own package; the shared command handling is `parts/builtin/internal/cmdio`.
+- **`assert` always declares the `else` port.** The manifest is static, so `in: x.else` compiles also when the node says `else: fail`; the port is then always empty and its reader is skipped.
+- **String inputs keep their text.** `--input test=true` for a `type: string` input gave the boolean `true` (the command line reads values as JSON). The engine now keeps the typed text for string inputs. Found by the new example; recorded in `m0-findings.md`.
+- **Unknown part** lists or suggests from the registry instead of naming three parts.
+- B-1, B-2 and B-3 are one commit; B-4 and B-5 another.
+
+### Task B-1: the contract
+
+- [x] **Files:** rewrite `internal/partproto/part.go`; create `internal/partproto/adapt.go`, `internal/partproto/conformance/conformance.go`, tests.
+- [x] **Interfaces produced:**
+  ```go
+  type Part interface {
+      Describe() Manifest
+      Open(ctx context.Context, req OpenRequest, out Emitter) (Session, error)
+  }
+  type Manifest struct {
+      ID      string
+      Out     []string // output ports; empty means ["out"]
+      PerItem []string // with fields evaluated per item by the part (B6)
+      Flags   Flags    // Idempotent, Destructive, Agent
+  }
+  type Session interface {
+      Item(ctx context.Context, it core.Item) error
+      EndOfInput(ctx context.Context) error // returns when the part has sent Done or Fail
+      Cancel(reason string)
+      Close() error
+  }
+  type Emitter interface {
+      Item(port string, data json.RawMessage) error
+      Log(level slog.Level, msg string, attrs ...slog.Attr)
+      Usage(u core.Usage)
+      Done(d DoneInfo)   // DoneInfo{ExitCode int}
+      Fail(f Failure)    // Failure{Class, Code, Message, Retryable, RetryAfter, ExitCode, StderrTail, Help}
+  }
+  type OpenRequest struct {
+      Context ContextInfo // Run, Node, NodeRun, Attempt
+      With    map[string]any
+      IO      string
+      Env     []string
+      Stdout, Stderr io.Writer // the node-run's logs
+      Host    HostServices     // Expr Evaluator, Clock clock.Clock, Out io.Writer (mill's stdout, the stdout part only)
+  }
+  type Evaluator interface{ Eval(field string, item core.Item) (any, error) }
+  func Batch(m Manifest, fn func(ctx context.Context, c *NodeCtx, in []core.Item) error) Part
+  func Each(m Manifest, fn func(ctx context.Context, c *NodeCtx, it core.Item) error) Part
+  // NodeCtx: Req OpenRequest; Emit(data any) error; EmitTo(port string, data any) error; Failf(...) error
+  ```
+  `Batch` and `Each` own the session mechanics: buffering or per-item calls, `Cancel` cancelling the function's context, a returned error becoming `Fail` (an `*errs.Error` keeps its code and class), a nil return becoming `Done`.
+- [x] **Conformance** (`conformance.Run(t, part, Case{With, In, WantOut, …})`): `OneTerminal`, `NothingAfterTerminal`, `Cancel` (cancel after open → `Fail{cancelled}` or `Done` within 2 s), `DeclaredPortsOnly`, `ZeroItems`, `CloseTwice`.
+- [x] **Tests (first):** adapters against a recording emitter: `TestBatch_DoneOnNil`, `TestBatch_ErrorBecomesFail`, `TestBatch_CodedErrorKeepsCodeAndClass`, `TestEach_PerItem`, `TestAdapter_CancelStopsFn`; the conformance suite run on a good fake and on four bad fakes (each must be caught).
+- [x] **Commit** `feat(partproto): Open/Session/Emitter contract, adapters, conformance suite`.
+
+### Task B-2: host and engine drive sessions
+
+- [x] **Files:** `internal/parthost/run.go` (new), `internal/engine/engine.go`, `internal/store/rundir.go` (items per port), `internal/parts/builtin/{sh,agent,stdout}` moved to the contract, `internal/surface/cli/local/local.go`.
+- [x] **Interfaces produced:** `parthost.Run(ctx, part, req, in []core.Item) (Outcome, error)` with `Outcome{Ports map[string][]json.RawMessage; ExitCode int; Usage core.Usage}`: opens, feeds, ends input, collects, enforces the terminal rule (`M5202`), translates `Fail` (T4), and on context cancel calls `Cancel` then waits a grace of 5 s on the injected clock. The engine calls it through its `PartSource` port.
+- [x] Engine: skips `PerItem` fields when evaluating `with`; implements `Evaluator` over the node's compiled templates; stores every port; `NodeRunFinished` gains `items_out` per port.
+- [x] Registry codes: `M5202` part broke the contract (`internal`). Remove the `engine M5201` line from `errscheck/exceptions.txt` if `parthost` now creates it.
+- [x] **Tests (first):** `TestHost_NoTerminalIsM5202`, `TestHost_ItemAfterDoneIsM5202`, `TestHost_FailureTranslation`, `TestHost_CancelGrace`, `TestEngine_PerItemFieldSkippedAtOpen`; every M0 engine, `sh`, `agent` and testscript test still passes; `sh`, `agent`, `stdout` pass `conformance.Run`.
+- [x] **Commit** `feat(engine): run parts through sessions, items per port`.
+
+### Task B-3: ports in the pipeline
+
+- [x] **Files:** `internal/pipeline/{parse,compile,spec}.go`, `internal/parthost/registry.go` (`Ports(id) []string`), `internal/engine/engine.go`.
+- [x] `in:` entries are `node` or `node.port`. `Node.In` becomes `[]InRef{Node, Port string}`. `PartSet` gains `Ports(id string) []string`; an unknown port is `M3011` at the `in:` position with `help: ports of <part>: …`. A node id containing a dot is already refused by the id rule (check; add the rule if not).
+- [x] **Tests (first):** `TestCompile_PortRefs` (known, unknown, default), `ports.txtar` (`if` routing to two `sh` nodes, each printing what it got).
+- [x] **Commit** `feat(pipeline): in: node.port`.
+
+### Task B-4: `exec`, `check`, `io: envelope`
+
+- [x] `exec`: `argv` (list, required), `dir`, `ok_codes`; same `io` handling as `sh`, shared in `internal/parts/builtin/internal/cmdio` (moved out of `sh`). `check`: `sh` or `argv`, `ok_codes` (default `[0]`); emits one item `{passed, exit_code, output}` (last 64 KiB of combined output) on `true` or `false`; a command that cannot start fails the node. `io: envelope` on `sh` and `exec`: full `core.Item` JSON per line in; out lines are envelopes or bare data (protocols.md §3.2).
+- [x] **Tests (first):** per part: happy path, non-zero exit, `ok_codes`, cannot start, cancel kills the group, conformance. `TestSh_Envelope`.
+- [x] **Commit** `feat(parts): exec, check, io: envelope`.
+
+### Task B-5: data and control parts
+
+- [x] `map`, `filter`, `take`, `split`, `if`, `assert`, `fail`, `noop`, `stdin` (B4 keys). `if` and `assert` use `PerItem`. `assert else: fail` fails with `M5203` assertion failed (`user`), naming the item index and the expression's source text. `stdin` emits the run's `--stdin` items, so a pipeline can place them anywhere; the "first source gets stdin" rule stays for pipelines without it.
+- [x] **Tests (first):** table tests per part, `TestMap_ZeroItems`, `TestMap_EachItem`, `TestAssert_Route`, `TestAssert_FailMessage`; conformance for each; `data_parts.txtar` end to end.
+- [x] Explain pages and golden samples for `M3011`, `M5202`, `M5203`.
+- [x] **Commit** `feat(parts): map, filter, take, split, if, assert, fail, noop, stdin`.
+
+### Task B-6: docs
+
+- [x] `docs/spec/10-builtin-parts.md` (B4 keys, as a proposed spec patch in its own commit), `examples/` (one pipeline using `check` and `if`), `CHANGELOG.md`, `docs/agents/HANDOFF.md`, this file's checkboxes, `protocols.md` §3.5 (B1).
+- [x] **Commit** `docs: M1 slice B state`.
 - [ ] Push, PR, independent code review (needs the user's go-ahead to push).

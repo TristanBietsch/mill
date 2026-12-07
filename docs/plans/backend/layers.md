@@ -108,8 +108,8 @@ Test support (`testutil/**`) is outside the stack: any test may import it, no pr
 | `core/event` (new, D31) | The event catalog as Go structs (`RunCreated`, `NodeRunStarting`, …), `log_v`, the event envelope; decoders for every shipped `log_v` |
 | `core/fold` (new, D31) | `Apply(RunState, Event) (RunState, error)`: the pure reducer used live, on recovery and by index rebuild; budget ledger fold |
 | `partproto` | Parts protocol messages; `Part`, `Session`, `Emitter`, `OpenRequest`, `Manifest`, `Failure`; `HostServices` with the runner contract (`Runner`, `ProcSpec`, `Proc`, moved here from `runner`, D33) |
-| `partproto/loopback` | In-process `Part` over a pipe pair and the real codec |
-| `partproto/conformance` | Test kit: runs any `Part` through direct and loopback paths and compares |
+| `partproto/loopback` | In-process `Part` over a pipe pair and the real codec. Not built in 1.0 (arrives with plugins; M1 slice B, decision B1) |
+| `partproto/conformance` | Test kit: checks any `Part` against the session rules in process (and through loopback once that exists) |
 | `wire/protocol` | Daemon intents and events as structs, protocol error codes, `Hello`/`Snapshot` |
 
 - **Public interfaces:** the types above; `core.CanTransition`; `fold.Apply`; `partproto.Part`; `wire/protocol` message structs. These are mill's **published languages** [DDD ch. 14]: the event log, the parts protocol and the wire protocol are what other programs and older versions read.

@@ -19,6 +19,8 @@ Status: **draft, collecting.** What dogfooding the M0 prototype taught. Filled i
 
 ## `${{ }}` in shell strings
 
+- **`--input` values read as JSON even for string inputs.** `--input test=true` gave a `type: string` input the boolean `true`, and `sh: ${{ inputs.test }}` then failed as "not a string". Fixed in M1 slice B: a string input keeps the typed text.
+
 ## What the vuln sweep needed that M0 lacked
 
 - **`when` to skip the agent on zero findings.** Run 0: `scan` emitted 0 items and `triage` still called `claude/haiku` (5.1s, one paid call) to write `No findings.`. With `when: ${{ size(nodes.scan.items) > 0 }}` the run would finish in the scan's time; the report step would then need a fallback line.

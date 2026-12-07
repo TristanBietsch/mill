@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,26 +18,26 @@ import (
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/partproto"
+	"github.com/TristanBietsch/mill/internal/partproto/conformance"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/sh"
 	"github.com/TristanBietsch/mill/internal/proc"
 )
 
-func call(io, run string, input ...string) partproto.Call {
-	c := partproto.Call{
-		RunID: "rid",
-		Node:  "step",
-		NR:    "step@1",
-		IO:    io,
-		With:  map[string]any{"run": run},
-		Env:   proc.StepEnv("rid", "step", nil),
-	}
-	for _, s := range input {
-		c.Input = append(c.Input, json.RawMessage(s))
-	}
-	return c
+// tcall is one invocation of the part under test.
+type tcall struct {
+	IO     string
+	With   map[string]any
+	Env    []string
+	Input  []string
+	Stdout io.Writer
+	Stderr io.Writer
 }
 
-func items(res partproto.Result) []string {
+func call(mode, run string, input ...string) tcall {
+	return tcall{IO: mode, With: map[string]any{"run": run}, Env: proc.StepEnv("rid", "n", nil), Input: input}
+}
+
+func items(res conformance.Result) []string {
 	var out []string
 	for _, it := range res.Items {
 		out = append(out, string(it))
@@ -44,12 +45,45 @@ func items(res partproto.Result) []string {
 	return out
 }
 
-func run(t *testing.T, c partproto.Call) (partproto.Result, error) {
+func run(t *testing.T, c tcall) (conformance.Result, error) {
 	t.Helper()
-	return sh.New(clock.Real{}).Run(context.Background(), c)
+	return runCtx(context.Background(), c)
 }
 
-func wantItems(t *testing.T, res partproto.Result, want ...string) {
+func runCtx(ctx context.Context, c tcall) (conformance.Result, error) {
+	rec := conformance.NewRecorder()
+	p := sh.New(clock.Real{})
+	s, err := p.Open(ctx, partproto.OpenRequest{
+		Context: partproto.ContextInfo{Run: "rid", Node: "n", NodeRun: "n@1", Attempt: 1},
+		With:    c.With, IO: c.IO, Env: c.Env, Stdout: c.Stdout, Stderr: c.Stderr,
+	}, rec)
+	if err != nil {
+		return conformance.Result{}, err
+	}
+	defer func() { _ = s.Close() }()
+	for _, it := range conformance.Items(c.Input...) {
+		_ = s.Item(ctx, it)
+	}
+	_ = s.EndOfInput(ctx)
+	var res conformance.Result
+	for _, e := range rec.Items() {
+		res.Items = append(res.Items, e.Item.Data)
+	}
+	d, f := rec.Outcome()
+	if f != nil {
+		res.ExitCode = f.ExitCode
+		if f.Class == errs.ClassCancelled && ctx.Err() != nil {
+			return res, ctx.Err()
+		}
+		return res, f.Err("n")
+	}
+	if d != nil {
+		res.ExitCode = d.ExitCode
+	}
+	return res, nil
+}
+
+func wantItems(t *testing.T, res conformance.Result, want ...string) {
 	t.Helper()
 	got := items(res)
 	if strings.Join(got, "|") != strings.Join(want, "|") {
@@ -123,7 +157,7 @@ func TestShLongLine(t *testing.T) {
 func TestShNonJSON(t *testing.T) {
 	_, err := run(t, call("plain", "echo hello"))
 	e := wantM5201(t, err)
-	for _, want := range []string{"line 1", "hello", "step"} {
+	for _, want := range []string{"line 1", "hello", `"n"`} {
 		if !strings.Contains(e.Message, want) {
 			t.Errorf("message %q missing %q", e.Message, want)
 		}
@@ -204,7 +238,7 @@ func TestShDirTildeUsesStepEnvHome(t *testing.T) {
 	stepHome := t.TempDir()
 	t.Setenv("HOME", t.TempDir()) // a different process HOME
 	c := call("text", "pwd")
-	c.Env = proc.StepEnv("rid", "step", map[string]string{"HOME": stepHome})
+	c.Env = proc.StepEnv("rid", "n", map[string]string{"HOME": stepHome})
 	c.With["dir"] = "~"
 	res, err := run(t, c)
 	if err != nil {
@@ -252,7 +286,7 @@ func TestShEnvAllowlist(t *testing.T) {
 	if strings.Contains(out, "SECRET_X") {
 		t.Fatalf("env leaked SECRET_X:\n%s", out)
 	}
-	if !strings.Contains(out, "MILL_NODE_ID=step") {
+	if !strings.Contains(out, "MILL_NODE_ID=n") {
 		t.Fatalf("env missing MILL_NODE_ID:\n%s", out)
 	}
 }
@@ -295,7 +329,7 @@ func TestShCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	go func() { time.Sleep(100 * time.Millisecond); cancel() }()
 	start := time.Now()
-	_, err := sh.New(clock.Real{}).Run(ctx, call("plain", "sleep 307 & sleep 307"))
+	_, err := runCtx(ctx, call("plain", "sleep 307 & sleep 307"))
 	if err == nil {
 		t.Fatal("want error on cancel")
 	}
@@ -308,4 +342,11 @@ func TestShCancel(t *testing.T) {
 	if out, _ := exec.Command("pgrep", "-f", "sleep 307").Output(); len(bytes.TrimSpace(out)) != 0 {
 		t.Fatalf("orphan sleep 307 left: %s", out)
 	}
+}
+
+func TestConformance(t *testing.T) {
+	conformance.Run(t, sh.New(clock.Real{}), conformance.Case{
+		With: map[string]any{"run": "cat"}, Env: proc.StepEnv("rid", "n", nil),
+		In: conformance.Items(`{"a":1}`, `2`),
+	})
 }

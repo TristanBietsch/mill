@@ -79,6 +79,7 @@ TUI work (spec v0.2–v0.3) runs in parallel from M5 on, against the M2 protocol
 - Runner `local` with process groups on macOS/Linux and Job Objects on Windows (`proc`).
 - Agents: Lua-free registry in Go (`builtin` entries), headless output parsing, usage, error normalization, structured output (MILL_OUTPUT + schema + retry-once; extraction later).
 - Config: Lua `init.lua` with `mill.setup` and `mill.agent`, settings registry, layered precedence, `config get --why` ([configuration.md](configuration.md)).
+- (1.0 trim, [M1-engine-core.md](M1-engine-core.md) B1, B3, B7: `take`, `split`, `jq`, `stdin`, `io: envelope` and `partproto/loopback` move to 1.x.)
 - Parts: `sh`, `exec`, `check`, `map`, `filter`, `take`, `split`, `jq`, `if`, `assert`, `fail`, `noop`, `agent`, `stdin`, `stdout`; full `partproto` (Open/Session/Emitter) with loopback and conformance.
 - Observability basics: `mlog` with fields, `metrics` registry with the L3/L4 instruments ([observability.md](observability.md) §5).
 - CLI: `mill run --local` (+ `--stdin`, `--each`, `--json`, `--dry-run` skeleton), `mill lint`, `mill explain`, `mill runs --store`.

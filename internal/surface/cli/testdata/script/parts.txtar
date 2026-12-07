@@ -1,0 +1,164 @@
+# if routes items by a per-item expression; in: node.port picks a side
+exec mill run route.mill.yaml
+stdout '^\{"big":\[\{"n":2\},\{"n":3\}\],"count":3,"small":\[\{"n":1\}\]\}$'
+stderr '✓ size true 2 · false 1 '
+
+# map and filter, with a per-item expression over zero items too
+exec mill run shape.mill.yaml
+stdout '^\{"empty":0,"out":\[\{"double":4\},\{"double":6\}\]\}$'
+
+# check turns an exit code into a branch; the run does not fail, and the
+# branch not taken is skipped along with what follows it
+exec mill run check.mill.yaml
+stdout '^\{"said":"tests failed with 2"\}$'
+stderr '✓ test true 0 · false 1 '
+stderr '– celebrate skipped \(branch not taken\)'
+stderr '– after-party skipped \(upstream skipped\)'
+
+# exec passes arguments without a shell
+exec mill run exec.mill.yaml --input 'title=fix; rm -rf $HOME && `id`'
+stdout '^\{"got":"fix; rm -rf \$HOME && `id`"\}$'
+
+# assert: else: route sends the item on; the default fails with M5203
+exec mill run assert.mill.yaml --input mode=route
+stdout '^\{"refused":\[\{"risk":"high"\}\]\}$'
+! exec mill run assert.mill.yaml --input mode=fail
+stderr 'error\[M5203\]: node "scope": assertion failed: \$\{\{ item.risk != "high" \}\}'
+stderr 'caused by: item: \{"risk":"high"\}'
+stderr 'mill explain M5203'
+
+# an unknown port is a compile error that lists the real ones
+! exec mill run badport.mill.yaml
+stderr 'error\[M3011\]: node "size" \(if\) has no port "yes"'
+stderr 'help: in: size.true  ·  in: size.false'
+
+# a bare reference to a part with no out port
+! exec mill run bare.mill.yaml
+stderr 'error\[M3011\]: node "size" \(if\) has no "out" port; name one'
+
+# unknown part: did-you-mean from the registry
+! exec mill run typo.mill.yaml
+stderr 'error\[M3010\]: unknown part "fliter"'
+stderr 'did you mean  filter'
+
+# fail
+! exec mill run fail.mill.yaml
+stderr 'error\[M5201\]: node "stop": plan is out of scope'
+
+-- route.mill.yaml --
+mill: 1
+name: route
+nodes:
+  src:
+    uses: sh
+    with: {run: "printf '{\"n\":1}\\n{\"n\":2}\\n{\"n\":3}\\n'"}
+  size:
+    uses: if
+    in: src
+    with: {cond: "${{ item.n > 1 }}"}
+  big: {uses: noop, in: size.true}
+  small: {uses: noop, in: size.false}
+outputs:
+  big: ${{ nodes.big.items }}
+  small: ${{ nodes.small.items }}
+  count: ${{ size(nodes.size.items) }}
+-- shape.mill.yaml --
+mill: 1
+name: shape
+nodes:
+  src:
+    uses: sh
+    with: {run: "printf '{\"n\":1}\\n{\"n\":2}\\n{\"n\":3}\\n'"}
+  keep:
+    uses: filter
+    in: src
+    with: {where: "${{ item.n >= 2 }}"}
+  double:
+    uses: map
+    in: keep
+    with:
+      expr: {double: "${{ item.n * 2 }}"}
+  none:
+    uses: filter
+    in: src
+    with: {where: "${{ item.n > 99 }}"}
+  still-fine:
+    uses: map
+    in: none
+    with: {expr: "${{ item.missing.field }}"}
+outputs:
+  out: ${{ nodes.double.items }}
+  empty: ${{ size(nodes["still-fine"].items) }}
+-- check.mill.yaml --
+mill: 1
+name: check
+nodes:
+  test:
+    uses: check
+    with: {sh: "echo FAIL; exit 2"}
+  report:
+    uses: map
+    in: test.false
+    with: {expr: "tests failed with ${{ item.exit_code }}"}
+  celebrate:
+    uses: fail
+    in: test.true
+    with: {message: "the true branch ran"}
+  after-party: {uses: noop, in: celebrate}
+outputs:
+  said: ${{ nodes.report.item }}
+-- exec.mill.yaml --
+mill: 1
+name: exec
+inputs:
+  title: {type: string}
+nodes:
+  show:
+    uses: exec
+    io: text
+    with:
+      argv: [printf, "%s\n", "${{ inputs.title }}"]
+outputs:
+  got: ${{ nodes.show.item }}
+-- assert.mill.yaml --
+mill: 1
+name: assert
+inputs:
+  mode: {type: string}
+nodes:
+  plan:
+    uses: sh
+    with: {run: "echo '{\"risk\":\"high\"}'"}
+  scope:
+    uses: assert
+    in: plan
+    with:
+      that: ${{ item.risk != "high" }}
+      else: ${{ inputs.mode }}
+  hand-back: {uses: noop, in: scope.else}
+outputs:
+  refused: ${{ nodes["hand-back"].items }}
+-- badport.mill.yaml --
+mill: 1
+name: badport
+nodes:
+  src: {uses: sh, with: {run: "echo 1"}}
+  size: {uses: if, in: src, with: {cond: "${{ item > 0 }}"}}
+  next: {uses: noop, in: size.yes}
+-- bare.mill.yaml --
+mill: 1
+name: bare
+nodes:
+  src: {uses: sh, with: {run: "echo 1"}}
+  size: {uses: if, in: src, with: {cond: "${{ item > 0 }}"}}
+  next: {uses: noop, in: size}
+-- typo.mill.yaml --
+mill: 1
+name: typo
+nodes:
+  a: {uses: fliter}
+-- fail.mill.yaml --
+mill: 1
+name: fail
+nodes:
+  stop: {uses: fail, with: {message: plan is out of scope}}

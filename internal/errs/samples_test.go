@@ -39,6 +39,8 @@ func samples() []*errs.Error {
 		errs.New("M3001", `unknown key "retries" in node "scan"`).At(file, 9, 5).
 			Src("    retries: 3").WithHelp("allowed keys: uses, with, in, io"),
 		errs.New("M3002", `node "scan" is missing "uses"`).At(file, 8, 3).Src("  scan:"),
+		errs.New("M3011", `node "test" (check) has no port "fail"`).At(file, 22, 9).
+			Src("    in: test.fail").WithHelp("in: test.true  ·  in: test.false"),
 		errs.New("M3012", `unknown node "scann" in expression`).At(file, 14, 21).
 			Src("      prompt: ${{ nodes.scann.items }}").Suggest("nodes.scan"),
 		errs.New("M3013", `unknown input "rpo" in expression`).At(file, 10, 17).
@@ -52,6 +54,10 @@ func samples() []*errs.Error {
 		errs.New("M3010", `unknown part "sj"`).At(file, 9, 11).Src("    uses: sj").Suggest("sh"),
 		errs.New("M5101", `node "scan" uses unknown part "sj"`).InNode("scan"),
 		errs.New("M5201", `node "scan" failed: exit status 2`).InNode("scan"),
+		errs.Wrap(errors.New(`item: {"risk":"high","files":12}`), "M5203",
+			`node "scope": assertion failed: ${{ item.risk != "high" }}`).InNode("scope").
+			WithHelp("to keep going, add `else: route` (items go to the else port) or `else: drop`"),
+		errs.New("M5202", "part sh ended without Done or Fail").InNode("scan"),
 
 		errs.New("M6101", "claude not found on PATH").InNode("triage").
 			WithHelp("set PATH in your crontab (PATH=/opt/homebrew/bin:/usr/bin:/bin) or in the step environment"),

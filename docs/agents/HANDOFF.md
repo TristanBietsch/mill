@@ -1,6 +1,6 @@
 # Handoff: start here
 
-For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slice A (errors, `mill explain`) is built on `feat/M1a-errors` (worktree `../mill-M1`), stacked on the M0 branch.
+For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slices A (errors, `mill explain`) and B (parts contract, ports, eight new parts) are built on `feat/M1a-errors` (worktree `../mill-M1`) and `feat/M1b-parts` (worktree `../mill-M1b`), each stacked on the one before.
 
 ## 1. Onboarding order
 
@@ -64,7 +64,7 @@ If several worktrees lint at once, golangci-lint can fail on its lock. rex's fix
 | Backend layered refinement (`layers.md`, `references.md`, topic files) | accepted | 2026-11-12; D31–D41 decided (ADR-054) | Read `layers.md` before writing any package |
 | Mockups `mockups/` | done | v2 matches v2.2 (2026-11-12) | Read only; v1 is frozen |
 | M0 weekend prototype ([../plans/backend/M0-weekend-prototype.md](../plans/backend/M0-weekend-prototype.md)) | branch `feat/M0-weekend-prototype` | Tasks 1–10 done; first real run of `nightly-vuln-sweep-lite` passed 2026-11-13. Task 11 (3 nightly cron runs, `m0-findings.md`, PR) open | M1 branches stack on this one until it merges. Collect findings for `m0-findings.md` as you go |
-| M1 engine core ([../plans/backend/M1-engine-core.md](../plans/backend/M1-engine-core.md)) | branch `feat/M1a-errors` | Slice A (errors) built, `make check` green, PR not opened. Next: slice B (parts protocol), tasks to be written into the plan first | Errors are built with `errs.New`/`errs.Wrap` only; a new code needs a registry line, an explain page and a golden sample or `make errors-check` fails |
+| M1 engine core ([../plans/backend/M1-engine-core.md](../plans/backend/M1-engine-core.md)) | branch `feat/M1a-errors` | Slices A (errors) and B (parts) built, `make check` green on both, PRs not opened. Next: slice C (engine: run actor, scheduler, `each`, `when`, `on_error`), tasks to be written into the plan and reviewed first | Errors are built with `errs.New`/`errs.Wrap` only; a new code needs a registry line, an explain page and a golden sample or `make errors-check` fails. A new part is a `partproto.Batch` or `Each` function, registered in `surface/cli/local`, and must pass `conformance.Run` |
 
 ## 6. Next milestone: M0, the weekend prototype
 

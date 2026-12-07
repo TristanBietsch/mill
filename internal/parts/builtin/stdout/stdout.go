@@ -5,33 +5,37 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"strconv"
 
+	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/partproto"
 )
 
-type part struct{}
-
 // New returns the stdout part: one compact JSON line per input item on
-// Call.Out; the items pass through unchanged.
-func New() partproto.Part { return part{} }
+// mill's stdout; the items pass through unchanged.
+func New() partproto.Part {
+	return partproto.Batch(partproto.Manifest{ID: "stdout", Flags: partproto.Flags{Idempotent: true}}, run)
+}
 
-func (part) Run(_ context.Context, c partproto.Call) (partproto.Result, error) {
-	if c.Out == nil {
-		return partproto.Result{}, &errs.Error{Code: "M5201", Message: "node " + quote(c.Node) + ": stdout part has no output stream"}
+func run(_ context.Context, c *partproto.NodeCtx, in []core.Item) error {
+	node := c.Req.Context.Node
+	if c.Req.Host.Out == nil {
+		return errs.New("M5201", "node %q: stdout part has no output stream", node).InNode(node)
 	}
 	var buf bytes.Buffer
-	for i, it := range c.Input {
-		if err := json.Compact(&buf, it); err != nil {
-			return partproto.Result{}, &errs.Error{Code: "M5201", Message: "node " + quote(c.Node) + ": item " + strconv.Itoa(i+1) + " is not valid JSON"}
+	for i, it := range in {
+		if err := json.Compact(&buf, it.Data); err != nil {
+			return errs.New("M5201", "node %q: item %d is not valid JSON", node, i+1).InNode(node)
 		}
 		buf.WriteByte('\n')
 	}
-	if _, err := c.Out.Write(buf.Bytes()); err != nil {
-		return partproto.Result{}, err
+	if _, err := c.Req.Host.Out.Write(buf.Bytes()); err != nil {
+		return errs.Wrap(err, "M5201", "node %q: cannot write to stdout", node).InNode(node)
 	}
-	return partproto.Result{Items: c.Input}, nil
+	for _, it := range in {
+		if err := c.EmitItem(partproto.PortOut, it); err != nil {
+			return err
+		}
+	}
+	return nil
 }
-
-func quote(s string) string { return `"` + s + `"` }

@@ -16,7 +16,7 @@ var codes = []Info{
 	{"M0001", ClassInternal, "unexpected internal error"},
 
 	{"M1201", ClassNotFound, "pipeline not found"},
-	{"M1210", ClassUser, "bad pipeline name"},
+	{"M1210", ClassUser, "bad name"},
 	{"M1301", ClassUser, "unknown flag"},
 	{"M1302", ClassUser, "an input isn't key=value"},
 	{"M1303", ClassUser, "no such input"},
@@ -33,6 +33,7 @@ var codes = []Info{
 	{"M3001", ClassUser, "unknown key"},
 	{"M3002", ClassUser, "required key missing"},
 	{"M3010", ClassUser, "unknown part"},
+	{"M3011", ClassUser, "unknown port"},
 	{"M3012", ClassUser, "unknown node in expression"},
 	{"M3013", ClassUser, "unknown input in expression"},
 	{"M3020", ClassUser, "cycle outside a loop"},
@@ -41,6 +42,8 @@ var codes = []Info{
 
 	{"M5101", ClassNotFound, "plugin or part not found"},
 	{"M5201", ClassUser, "part failed"},
+	{"M5202", ClassInternal, "part broke the parts contract"},
+	{"M5203", ClassUser, "assertion failed"},
 
 	{"M6101", ClassNotFound, "agent CLI not installed"},
 	{"M6300", ClassAgent, "agent failed"},

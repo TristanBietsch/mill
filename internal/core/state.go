@@ -10,12 +10,13 @@ const (
 	StateDone      State = "done"
 	StateFailed    State = "failed"
 	StateCancelled State = "cancelled"
+	StateSkipped   State = "skipped"
 )
 
 // Terminal reports whether s is a final state.
 func (s State) Terminal() bool {
 	switch s {
-	case StateDone, StateFailed, StateCancelled:
+	case StateDone, StateFailed, StateCancelled, StateSkipped:
 		return true
 	default:
 		return false
