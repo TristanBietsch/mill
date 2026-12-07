@@ -22,7 +22,7 @@ A small cell-grid renderer inside Bubble Tea for the pipeline graph: boxes, edge
 
 ## Spec
 
-- [§18.7 Editor](../../spec/18-tui.md#187-editor)
+- [§18.7 Editor](../../spec/18-tui.md#187-pipeline-view)
 - [§27.1 (why a custom canvas)](../../spec/27-tech-stack.md#271-language-go)
 
 When code exists, rewrite this file from the source: entry points, public surface, internal structure, side effects, tests, gotchas.

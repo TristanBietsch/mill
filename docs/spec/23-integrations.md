@@ -21,7 +21,7 @@
 
 ### 23.4 Other exports
 
-- `--to mermaid`: a diagram for READMEs and PR descriptions.
+- Mermaid needs no export: a pipeline's `.mmd` is already a diagram that renders in READMEs and PR descriptions (§7).
 - `--to gha`: a GitHub Actions workflow for pipelines that only use `sh`, `exec`, `check` and data parts. Lets a pipeline built locally run in CI unchanged.
 
 ### 23.5 External session managers

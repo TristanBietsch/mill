@@ -32,7 +32,7 @@ Contract summary. Reference: **[spec §7](../../spec/07-pipeline-format.md#7-pip
 
 ## Edges
 
-Every reference orders; the input is `in:`, else explicit `edges:`, else the primary upstream (the referenced node every other referenced node is upstream of). No primary upstream is lint error `M3021`. Write `edges:` only to name a non-default port (`check.false -> fix`) or order unrelated nodes (prefer `needs:`). Chains: `- a -> b -> c`. See [§7.4](../../spec/07-pipeline-format.md#74-edge-inference).
+Every reference orders; the input is `in:`, else explicit `edges:`, else the primary upstream (the referenced node every other referenced node is upstream of). No primary upstream is lint error `M3021`. Write `edges:` only to name a non-default port (`check.false -> fix`) or order unrelated nodes (prefer `needs:`). Chains: `- a -> b -> c`. See [§7.4](../../spec/07-pipeline-format.md#74-the-diagram).
 
 
 ## Expressions
@@ -41,7 +41,7 @@ Every reference orders; the input is `in:`, else explicit `edges:`, else the pri
 
 ## Validation (`mill lint`)
 
-Schema; unknown parts or versions; unbound references; cycles outside `loop`; type mismatches between `output` and consumers; undeclared secrets; policy violations (unlisted destructive parts); unreachable nodes; disallowed runners. Diagnostics with file:line:column, text or `--json`. See [§7.7](../../spec/07-pipeline-format.md#77-validation-mill-lint).
+Schema; unknown parts or versions; unbound references; cycles outside `loop`; type mismatches between `output` and consumers; undeclared secrets; policy violations (unlisted destructive parts); unreachable nodes; disallowed runners. Diagnostics with file:line:column, text or `--json`. See [§7.7](../../spec/07-pipeline-format.md#77-validation-mill-validate).
 
 ## Versioning
 

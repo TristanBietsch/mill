@@ -5,9 +5,9 @@ All built-ins use the public parts protocol (§9.3) and can be replaced.
 ### 10.1 Execution
 | Part | What it does |
 |---|---|
-| `sh` | Run a shell command. stdin = input items (per `io`), stdout = output items. Non-zero exit fails the node unless `ok_codes` includes it. Unix runs `/bin/sh -c`; `shell: bash` (or any argv prefix) changes it. On Windows it uses `sh.exe` from Git for Windows, and fails with a clear error suggesting `exec` or `shell: pwsh` when that's missing. |
+| `sh` | Run a shell command. stdin = input items (per `io`), stdout = output items. Non-zero exit fails the node unless `ok_codes` includes it. Unix runs `/bin/sh -c`; `shell = "bash"` (or any argv prefix) changes it. On Windows it uses `sh.exe` from Git for Windows, and fails with a clear error suggesting `exec` or `shell = "pwsh"` when that's missing. |
 | `exec` | Like `sh` but with an argv list (`with.argv`) and no shell. Safer for templated arguments. Takes `dir` and `ok_codes` like `sh`. |
-| `check` | Run a command as a pass/fail test: `with.sh` (a shell command) or `with.argv`, plus `dir` and `ok_codes`. Output: one item `{passed, exit_code, output}` (the last 64 KiB of combined output) on the `true` or `false` port. A command that fails is a result, not a node failure; only a command that cannot start fails the node. |
+| `check` | Run a command as a pass/fail test: `with.sh` (a shell command) or `with.argv`, plus `dir` and `ok_codes`. Output: one item `{passed, exit_code, output}` (the last 64 KiB of combined output) on the `true` or `false` port. A command that fails is a result, not a node failure; only a command that cannot start fails the node. Drawn as a diamond. |
 | `lua` | Sandboxed Lua transform over items. |
 
 ### 10.2 Data
@@ -26,29 +26,43 @@ All built-ins use the public parts protocol (§9.3) and can be replaced.
 ### 10.3 Control flow
 | Part | What it does |
 |---|---|
-| `if` | Route each item to the `true` or `false` port by `with.cond`. It has no `out` port. |
-| `switch` | Route by expression to `case.<name>` ports, with `default`. |
-| `loop` | Re-run its body until a condition holds or `max_iters` is reached. The body is a list of node ids in the same pipeline (`with.body`); `until` and `max_iters` (required) sit next to it. The last try's output leaves on `out` when `until` held, or on `exhausted` when it didn't. |
-| `assert` | Check an expression on each item. `else: fail` (default) fails the node and shows the expression and its values in the error; `else: route` sends the item to the `else` port; `else: drop` discards it. |
+| `if` | Route each item to the `true` or `false` port by `with.cond`. It has no `out` port. Drawn as a diamond. |
+| `switch` | Route by expression to `case.<name>` ports, with `default`. Drawn as a diamond. Comes later. |
+| `loop` | Re-run its body until a condition holds or `max_iters` (required, `M3040`) is reached. The last try's output leaves on `out` when `until` held, or on `exhausted` when it didn't. 1.x: every cycle in a diagram is an error (`M3020`), so how a loop names its body is decided when the part is built (ADR-057). Until then, repeating work lives inside one node (`agent.loop`, §10.4). |
+| `assert` | Check an expression on each item. `["else"] = "fail"` (default) fails the node and shows the expression and its values in the error; `"route"` sends the item to the `else` port; `"drop"` discards it. Drawn as a diamond. |
 | `handoff` | Pass work to a person or another tool through any part (`gh.comment`, `mcp:slack/send_message`, `linear.issue.create`, an external session manager…), record where it went as the node's output, and end that branch. mill never waits for the answer. |
 | `wait` | Sleep, or wait until a given time. |
-| `pipeline` | Run another pipeline as a sub-pipeline. Its `outputs` become items. |
+| `pipeline` | Run another pipeline as a sub-pipeline. Its `outputs` become items. Drawn as a Mermaid subgraph (§7.4). Not built yet: `mill validate` warns and `mill run` refuses a pipeline with a subgraph (`M3065`). |
 | `fail`, `noop` | Explicit failure (`with.message`); placeholder that passes items through. |
 
-A loop names its body; the body's first node reads from the loop's `body` port, and everything downstream reads from the loop:
+**Branches are diamonds.** A node whose part has branch ports (`check`, `if`, `assert`, later `switch`) is drawn as a diamond, and every edge out of it is labeled with one of its ports (`M3062`, `M3063`, §7.4). A port with no edge drops its items, with a warning unless the node lists it in `discard` (`M3030`).
 
-```yaml
-retry:
-  uses: loop
-  in: found.true
-  with:
-    body: [patch, test]
-    until: ${{ nodes.test.item.passed }}
-    max_iters: 3
-patch: { uses: agent, in: retry.body, with: { prompt: "Fix it. Last try: ${{ loop.prev }}" } }
-test:  { uses: check, in: patch, with: { sh: make check } }
-pr:    { uses: gh.pr, in: retry }                      # after a passing try
-give-up: { uses: handoff, in: retry.exhausted, with: { to: gh.issue } }
+A fix-until-green step with a branch on the result. The repeat happens inside `fix`; the diagram has no edge back:
+
+```
+%% mill: 1
+flowchart LR
+    ws[worktree]
+    fix[fix until green]
+    test{tests pass?}
+    pr[draft PR]
+    give-up[open an issue]
+    ws --> fix --> test
+    test -->|true| pr
+    test -->|false| give-up
+```
+
+```lua
+return {
+  pipeline = { policy = { allow_destructive = { "gh.pr", "gh.issue" } } },
+  nodes = {
+    ws          = { uses = "git.worktree", with = { repo = "." } },
+    fix         = { uses = "agent.loop", with = { prompt = "Fix the failing test.", ["until"] = { sh = "make check" }, max_iters = 3 } },
+    test        = { uses = "check", with = { sh = "make check" } },
+    pr          = { uses = "gh.pr", with = { draft = true } },
+    ["give-up"] = { uses = "handoff", with = { to = "gh.issue" } },
+  },
+}
 ```
 
 ### 10.4 Agents (see §11)

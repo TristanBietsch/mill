@@ -1,6 +1,6 @@
 ## 18. TUI reference
 
-The TUI starts when you run `mill` with no subcommand. It boots in front of you (the boot splash, §18.13), connects to the daemon and shows **the board**: every pipeline, one line each, sorted by what deserves a look. Everything else (a run, the editor, the wizard, plugins, settings) opens over the board and closes back to it. There are no tabs.
+The TUI starts when you run `mill` with no subcommand. It boots in front of you (the boot splash, §18.13), connects to the daemon and shows **the board**: every pipeline, one line each, sorted by what deserves a look. Everything else (a run, the pipeline view, a new pipeline, plugins, settings) opens over the board and closes back to it. The TUI arrives in 1.x; 1.0 is headless, and every screen here has a CLI command (§17.5). There are no tabs.
 
 ### 18.1 Design rules
 
@@ -15,11 +15,26 @@ These rules come from rex and apply to every mill screen. A change that breaks o
 | 5 | **Five keys in the help bar.** | `enter open · n new · e edit · R run · ? more`. Everything else lives under `?`. |
 | 6 | **Rows fill the width exactly and never wrap.** | On narrow terminals, columns give way in a fixed order (§18.3); the text column shrinks last. |
 | 7 | **Long sections fold.** | READY with more than 5 rows folds into its title line: `READY  12 hidden · 3 show`. |
-| 8 | **Color is state, and only state.** | Red failed · amber retrying, running long, or a health warning (`disk low`, `restart needed`, `stalled`) · blue running · green ok · grey everything else. At most one colored word per row. |
+| 8 | **Color is state, and only state.** | rex's state colors: blue `#6EA8FE` working, queued and pending · green `#4E9E6E` done · red `#F26B6B` failed · amber `#F5B94A` retrying, running long, or a health warning (`disk low`, `restart needed`, `stalled`) · grey `#8B91A1` skipped, cancelled and everything else. The glyph comes first and carries the meaning with no color. At most one colored word per row. |
 | 9 | **Numbers are compact and aligned.** | `12m`, `812K`, `$4.10`, right-aligned in their column. Relative times on screen, absolute times in JSON. |
 | 10 | **Overlays are square, sized to fit, and swallow the mouse.** | Width `clamp(w-8, 60, 110)`. A click never changes the selection behind an overlay. |
 | 11 | **Nothing moves unless it's running.** | Spinners only on running work. `reduce_motion` stops them, and the screensaver's drift. |
 | 12 | **Every screen has a command.** | Each popup and overlay maps to a CLI command (§17.5). Nothing needs the TUI. |
+
+**Rule 8 and rex.** mill's node and run states take rex's state tokens and colors (rex `docs/themes.md`, `docs/cli.md`):
+
+| mill state | rex token | Color |
+|---|---|---|
+| `working` | `working` | blue `#6EA8FE` |
+| `pending`, `queued` | `queued` | blue `#6EA8FE` |
+| `done`, `cached` | `done` | green `#4E9E6E` |
+| `failed`, `crashed`, `cancelled` by a budget | `failed` | red `#F26B6B` |
+| `skipped`, `cancelled` by a person or a policy | `crashed` | grey `#8B91A1` |
+| `retrying` | `warn` | amber `#F5B94A` |
+
+- **Glyphs differ from rex.** mill keeps its own state glyphs (§4). In rex `⊘` is crashed and `◌` is queued; in mill `⊘` is disabled, `◌` is not trusted, and `↯` is crashed. A crashed run counts as failed on the board, so it is red, where rex draws crashed grey. rex's READY state has no mill counterpart, because mill never waits on a person.
+- **Glyph before color.** Every state has a glyph, and the glyph alone carries the meaning, so nothing is lost with no color or for a reader with a color-vision deficiency.
+- **When color is on.** Only on a terminal, with `NO_COLOR` unset or empty, `TERM` not `dumb` and no `--no-color`. `CLICOLOR_FORCE=1` forces it in a pipe. stdout and stderr decide on their own, so a redirected stream never gets ANSI codes. The same rule covers the TUI, `mill render`, the live diagram of `mill run` and the CLI's pretty output (§17.6).
 
 **Simple surface, deep engine.** The board stays one line per pipeline however much happens underneath. Scheduling, retries, budgets, plugins, MCP and crash recovery all happen in `milld` and only reach the screen as a state, a word of text, or a square in the run history.
 
@@ -87,7 +102,7 @@ By default a row shows five things: **state, name, text, runs, age**.
   | never run | `never run · R for a dry run` |
   | disabled | `disabled · :enable to turn its triggers back on` |
   | not trusted | `not trusted · triggers off · mill trust .` (a fresh clone's pipelines, §22) |
-  | saved with lint errors | `lint errors · e to fix` (its triggers stay off, §18.7.9) |
+  | has validation errors | `2 validation errors · e to see them` (its triggers stay off, §7.8) |
 
 - **runs** is the last 10 runs as squares, oldest to newest: `■` green ok, `✗` red failed, `↯` red crashed, `⊗` red cancelled by a budget or dim cancelled by a person, `↻` amber retrying, `■` blue running. `·` fills the strip when there are fewer than 10 runs.
 - **age** is the time since the pipeline's last event, right-aligned against the edge. `-` means never.
@@ -122,20 +137,20 @@ By default a row shows five things: **state, name, text, runs, age**.
 |---|---|---|
 | Boot | launching `mill` | hands off to the board (or setup on first launch); `q`, `esc`, `ctrl+c` quit |
 | Board | default | |
-| Search | `/` (board, log, plugins, settings, wizard lists, editor) | `enter` keeps it, `esc` clears it |
+| Search | `/` (board, log, plugins, settings) | `enter` keeps it, `esc` clears it |
 | Command | `:` from any screen or mode except a text field or a pending confirm, or a click on the last row | `esc` (back to exactly where you were), or after the command runs |
 | Run | `enter` on a pipeline | `esc` |
 | Log | `L` in a run | `L` or `esc` |
 | Agent screen | `enter` on an agent node in a run | `esc`, `qq`, `ctrl+]` |
-| Editor | `e` | `esc` unwinds one layer, then asks to save if changed; `:w`, `:q`. Inside: `NORMAL`, `VISUAL`, `CONNECT`, `INSERT` (§18.7.4) |
-| Wizard | `n` or `:new` | `esc` cancels, `enter` on review creates |
+| Pipeline view | `e` | `esc` |
+| New pipeline | `n` or `:new` | `esc` cancels, `enter` on the name creates |
 | Plugins | `:plugins` | `esc` |
 | Settings | `S` or `:settings` | `esc` |
 | Stats | `:stats` | `esc` |
 | Help | `?` | `esc`, `?` |
 | Confirm | `dd`, `:disable`, `:q` | `y` / `n` (`esc` is `n`). It takes nothing else: `:` and a click on the last row do nothing until it is answered, as in nvim's `confirm()` |
 
-The mode name shows the way vim shows `-- INSERT --`: at the left of the status line on screens that have one (popups, overlays, the editor, the wizard: `RUN`, `LOG`, `NORMAL`, `NEW · INSERT`), and at the left of the help bar on the board, which has no status line (the default board mode shows no name). The last row belongs to the help bar, the echo of the last command, or the command line and `/` search while you type, always starting at column 0.
+The mode name shows the way vim shows `-- INSERT --`: at the left of the status line on screens that have one (popups, overlays, the pipeline view: `RUN`, `LOG`, `VIEW`, `NEW`), and at the left of the help bar on the board, which has no status line (the default board mode shows no name). The last row belongs to the help bar, the echo of the last command, or the command line and `/` search while you type, always starting at column 0.
 
 ### 18.5 Keys and mouse
 
@@ -150,8 +165,8 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 | `enter` | Open the latest run (§18.6) |
 | `R` | Run now (a dry run if it has never run) |
 | `F` | Rerun the latest failed run from the node that failed |
-| `e` | Open in the editor (§18.7) |
-| `n` | New pipeline wizard (§18.8) |
+| `e` | Open the pipeline view (§18.7) |
+| `n` | New pipeline (§18.8) |
 | `v` | Simple / detailed rows |
 | `t` | Cycle the tag filter |
 | `/` | Search |
@@ -159,7 +174,7 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 | `V` | Cycle saved views |
 | `p` | Toggle the preview line under the selected row: description, trigger, budget, last outputs |
 | `x` | Disable / enable the selected pipeline's triggers (confirm) |
-| `dd` | Delete the selected pipeline (confirm; the file goes to `.mill/trash/`) |
+| `dd` | Delete the selected pipeline (confirm; both files go to `.mill/trash/`) |
 | `:` | Command line on the last row (below) |
 | `?` | Help |
 | `S` | Settings |
@@ -167,15 +182,15 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 
 **Mouse.** With `mouse_enabled` on (the default): click a row to select it, double-click to open its run, scroll to move the selection, click a filter chip to set the filter. Overlays swallow mouse events, except a click on the last row, which opens the command line (not while a confirm waits). Hold Option (iTerm2, Terminal.app) or Shift (Ghostty, kitty) to select text natively, or turn `mouse_enabled` off.
 
-**Command line.** `:` opens one command line, vim-style, on the terminal's last row with `:` in the bottom-left corner. It works from every screen except a pending y/n confirm: the boot screen, the board, every popup and overlay, the editor's NORMAL, VISUAL and CONNECT, the wizard. In INSERT and other text fields (the wizard's fields, the inspector, the prompt and YAML editors, the palette's query, any `/` search, the settings value editor) `:` types a colon. A confirm takes only `y`, `n` and `esc`, as nvim's `confirm()` does. Overlays don't move; the line draws below them.
+**Command line.** `:` opens one command line, vim-style, on the terminal's last row with `:` in the bottom-left corner. It works from every screen except a pending y/n confirm: the boot screen, the board, every popup and overlay, the pipeline view. In text fields (the new pipeline's name, any `/` search, the settings value editor) `:` types a colon. A confirm takes only `y`, `n` and `esc`, as nvim's `confirm()` does. Overlays don't move; the line draws below them.
 
-- Commands are `:[count]name[!] [args]`. Unique prefixes and vim's short forms work (`:q :w :wq :x :e! :mes :se`); an ambiguous prefix is `M1304`, and abbreviations never resolve by context. `!` forces (`:q!`, `:w!`, `:e!`, `:new!`). A number alone jumps to that row, node, step or line; before a command it repeats it (`:3undo`).
+- Commands are `:[count]name[!] [args]`. Unique prefixes and vim's short forms work (`:q :mes :se`); an ambiguous prefix is `M1304`, and abbreviations never resolve by context. `!` forces (`:q!`). A number alone jumps to that row, node, step or line; before a command it repeats it (`:3undo`).
 - `tab` completes commands (this screen's first, then global ones, alphabetical within each), pipelines, node ids, settings keys and values, `k=v` inputs and paths; several matches open a one-row wildmenu above the line (`<` `>` scroll it). `↑`/`↓` walk the history entries that start with what's typed (200 lines per user, `~/.local/state/mill/cmdline_history`, shared by every screen); `ctrl+r` searches it. `esc` cancels, `enter` runs.
 - The result or error echoes on the same row in the usual shape (`error[M1305]: unknown sort "bogus" · help: …`) until the next key (12 s at most), and goes to `:messages`. A command from another screen echoes `M1307` naming where it works; global commands work everywhere.
 - `:help commands` lists every command with its CLI equivalent; `:help <command>` and `:help <code>` explain one. `/` is search only, on the same row; no command starts with `/`.
 - Codes: `M1302` an input isn't `key=value` · `M1303` no such input · `M1304` ambiguous abbreviation · `M1305` an argument isn't one of its values · `M1306` unknown command (with `did you mean`) · `M1307` the command works on another screen · `M1308` the command needs an argument.
 
-**Help overlay.** `?` opens a square panel. At 96+ columns it has two columns: Navigation, Actions, Mouse, Modes on the left; Commands, Run, Editor, Badges on the right. Narrower terminals get one column. If it doesn't fit, the badges and then the mouse groups are dropped with a dim `(truncated, enlarge terminal)` note. It lists every `:` command.
+**Help overlay.** `?` opens a square panel. At 96+ columns it has two columns: Navigation, Actions, Mouse, Modes on the left; Commands, Run, Pipeline view, Badges on the right. Narrower terminals get one column. If it doesn't fit, the badges and then the mouse groups are dropped with a dim `(truncated, enlarge terminal)` note. It lists every `:` command.
 
 ### 18.6 Run
 
@@ -203,7 +218,7 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 - **Columns:** state, node, what it did (or is doing), a timeline bar on the run's own clock (`░` is time an attempt spent waiting to retry), and duration. Nodes in `each` mode show `3/5` and expand with `za`.
 - **Title:** run, state, elapsed time, tokens, and cost against the budget. The budget turns amber over 80%.
 - **`enter` on an agent node** shows its screen, view-only, repainted by the daemon so it appears at once. `esc`, `qq` or `ctrl+]` goes back.
-- **`L`** turns the popup into the log (below). **`gi`** shows the selected node's input and output items (as in the editor; `i` stays as a quiet alias for one release). **`F`** reruns from the selected node, reusing earlier outputs. **`c`** cancels the run (confirm).
+- **`L`** turns the popup into the log (below). **`gi`** shows the selected node's input and output items (`i` stays as a quiet alias for one release). **`F`** reruns from the selected node, reusing earlier outputs. **`c`** cancels the run (confirm).
 - **Branches** show as indented rows under the node that split (`├─ true`, `└─ else`), never as top-level rows: in the drawing, `hand-back` sits under `scope` on its `else` branch. Skipped branches are dim with the reason.
 - **Retries** are new attempts (§4). The node's row shows the current attempt (`try 2`, with `░` while it waits out its backoff). Each failed attempt stays `failed` as its own sub-row under it (`└ try 1 ✗` with its code), and `enter` on that sub-row shows its cause.
 - **Live:** the popup follows the run. When it finishes, the title turns green or red and the result line (`draft PR #1293`) appears at the bottom.
@@ -214,683 +229,89 @@ The mode name shows the way vim shows `-- INSERT --`: at the left of the status 
 - `/` searches and highlights. `n` and `N` jump between hits. `f` follows new lines. `o` shows only the selected node. `gx` explains an error code on the line.
 - `L` or `esc` goes back to the run.
 
-### 18.7 Editor
+### 18.7 Pipeline view
 
-`e` on the board opens the selected pipeline in the editor, a full-screen focus mode. It is where pipelines are made: you add parts, connect their ports, branch, loop, fix what lint finds, fill in prompts and expressions, and try the result with a dry run, without leaving the terminal and without ever writing YAML by hand (though you always can). `esc` unwinds one layer at a time and finally returns to the board, asking to save if anything changed.
+`e` on the board opens the selected pipeline's diagram, full screen. The view is read-only: the TUI has no graph editor, palette or inspector. The diagram is the `.mmd` file (§7), drawn by the same renderer as `mill render` (§17.7), so the TUI, `mill render` and the live diagram of `mill run` always draw a pipeline the same way.
 
-The editor is the TUI face of the same edit operations the CLI exposes (§17.8, §18.7.16). Every action has a command.
-
-#### 18.7.1 Rules
-
-| Rule | In practice |
+| Key | Action |
 |---|---|
-| **Files are the truth.** | Every editor action is a change to the pipeline YAML, or to the layout sidecar for positions (§7.6). There is no hidden editor-only state. View preferences (zoom, pane widths, the minimap, the last selection) are saved in `tui-state.json` and never change behavior. Pinned samples (§18.7.12) are files too. |
-| **The buffer is YAML.** | The editor holds the pipeline as a YAML document (the `go.yaml.in/yaml/v4` node tree), not as a separate model. Edits are applied as text splices on the file, so lines an edit doesn't touch keep their exact bytes (§27.2). The graph, the inspector, lint and the layout are all derived from it on every change. That's what keeps comments, key order and formatting intact, and what makes the YAML pane (`Y`) and the graph two views of one thing. |
-| **One edit, one undo step.** | Each action (add, connect, rename, a quick fix, a field edit) is one entry on the undo stack, with the description shown in the status line (`undo: connect check.true → judge`). |
-| **Hands-off.** | The palette has no approval, question or "wait for a person" parts, and lint refuses any that a plugin offers (`M3206`). Where a person is needed, the editor offers a `handoff`, which ends the branch (§10.3). |
-| **Same operations as the CLI.** | The TUI and `mill node`, `mill edge`, `mill wrap`, `mill lint --fix` call the same package (`internal/pipeline/edit`). A change you can make with a key you can make with a command, and both produce the same YAML. |
-| **Never silently lossy.** | When an action would drop something (deleting a node that others reference, disconnecting an edge that comes from an expression), the status line says exactly what will change, and lint shows what broke. Nothing is removed from the file that you didn't remove. |
+| `h j k l`, arrows | Pan, when the diagram is larger than the screen |
+| `e` | Open the `.mmd` in `$EDITOR` (`mill edit <p>`) |
+| `E` | Open the `.lua` spec in `$EDITOR` (`mill edit <p> --spec`) |
+| `gx` | Explain the code of the first problem listed |
+| `esc` | Back to the board |
 
-**Design rules bent here** (§18.1 asks for the reason next to each):
+- **Editing is `$EDITOR`.** `e` hands the terminal to `$EDITOR` and the view comes back when it exits. The view polls both files' modification times and re-renders whenever one is saved, from `$EDITOR`, `git checkout` or anywhere else.
+- **Live states.** While the pipeline has a live run, each node shows its state from that run and changes as the run goes (rule 8). `enter` opens the run popup (§18.6).
+- **Problems.** Validation runs on every re-render. A node with a problem gets a badge in its title (`✗` error, `!` warning), and the problems are listed under the diagram with their codes from §7.8 (`✗ M3060 summarize: no spec`). A pipeline with errors keeps its triggers disarmed (§7.8).
 
-| Rule | Bend | Reason |
-|---|---|---|
-| 1 `esc` returns to the board | `esc` unwinds one layer: completion list → field → inspector → panel → canvas → board | The editor nests (a field inside the inspector inside the editor). One `esc` per layer is predictable; a single `esc` that threw away a half-typed expression would not be. |
-| 5 Five keys in the help bar | Still five, but the five change with the mode and focus (canvas, inspector, connect, palette, panel) | Each mode has different first actions. The bar never shows more than five. |
-| 8 Color is state, and only state | Colors on the graph mean lint state (red error, amber warning) or, during a dry run, run state. The diff view uses green and red for added and removed lines. Selection is a background, never a color. | Lint and dry-run results *are* the states of an editor. Diff colors are a convention people read without thinking. |
-| 10 Overlays are square and centered | The completion list and pickers are square, but anchored next to the field or node they belong to | They must stay beside the text being typed or the port being chosen. |
+#### How the diagram is drawn
 
-#### 18.7.2 Screen
+**Layout.** Layered, Sugiyama-style. The diagram flows in the file's direction: top to bottom for `TD`, left to right for `LR`. Each node sits one layer past its furthest upstream node. Within a layer, nodes are ordered to reduce edge crossings. The layout comes from the `.mmd` alone, with no manual positions and no layout file, so the same file at the same width always draws the same way.
 
-```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⊢ gate · assert ────────────────┐
-│                                                                                       ││ WITH                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ that*       ${{ nodes.judge.ite…│
-│ ┌ ⧉ fanout ─────┐      ┌ ⊨ check ────!─┐      ┌ ◭ judge ──────┐      ┌ ⊢ gate ─────✗─┐││   ✗ M3014 no field "scroe" on … │
-│▶│agent.fanout   ├─────▶│check each true├─────▶│agent.judge    ├─────▶│assert         ├││ else        ◂ route ▸           │
-│ │×3 opus·gpt-5·…│┐     │make che… false│◌     │rubric.md      │      │judge.scr… else├││ NODE                            │
-│ └───────────────┘│  ·  └───────────────┘·   · └───────────────┘ ·   ·└───────────────┘││ id          gate                │
-│  └───────────────┘                                                                    ││ uses        assert              │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ in          judge ⋯             │
-│                                                                                       ││ mode        batch default       │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ when        –                   │
-│                                                                                       ││ needs       –                   │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ runner      local (setting)     │
-│                                                                                       ││ workspace   inherit default     │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ retry.max   –                   │
-◂                                                                                       ▸│ timeout     –                   │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ cache       false default       │
-│                                                                                       ││ on_error    fail default        │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ discard     –                   │
-│                                                                                       ││ output      –                   │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ LINT                            │
-│                                                                                       ││ ✗ M3014 with.that uses judge.s… │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││   ga use score (+1)             │
-│                                                                                       ││ TEST                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ in   1 item · no sample         │
-│                                                                                       ││ out  –                          │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ est  ≈ 2s                       │
-│                                                                                       ││                                 │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││                                 │
-│                                                                                       ││                                 │
-└───────────────────────────────────────────────────────────────────────────────────────┘└─────────────────────────────────┘
- NORMAL  best-of-3 · 7 nodes · 6 edges   2 lint errors · ]e walks through them, ga fixes the one selected   gate  cards 5,0
- a add · c connect · enter inspect · ga fix · ? more
-```
+**Width.** The diagram fits 80 columns by default, or the terminal's width. Long labels are cut with `…`. When cards don't fit, nodes draw compact, one line each (`[◆ plan ✗]`). When that doesn't fit either, the diagram keeps its size and the view pans.
 
-| Area | What it shows |
-|---|---|
-| **Header** | The file, `[+]` when the buffer differs from the file on disk, then on the right the estimated cost per run against the budget (§18.7.12) and the lint summary (`✗ 2  ! 2`, or `✓ lint`). During a dry run the right side shows its progress instead. |
-| **Canvas** | The graph (§18.7.3). Scrolls to keep the selection visible; `zh zj zk zl` pan by a quarter screen. |
-| **Right pane** | One of three, never more: the **inspector** for the selected node (§18.7.10), the **pipeline panel** (`gp`, §18.7.11), or the **YAML pane** (`Y`, §18.7.13). |
-| **Bottom panel** | Opens over the lower part of the canvas when asked for: **problems** (`!`), **items** (`gi`), **references** (`gr`). One at a time, eight rows. |
-| **Status line** | The mode (`NORMAL`, `VISUAL`, `CONNECT`, `INSERT`), the pipeline and its size, a context line (the focused edge and its schema, the connect check, a what-if, the last undo), and on the right the selected node, the zoom and the slot. |
-| **Help bar** | Five keys for the current mode and focus (rule 5 above). |
-
-**Narrow terminals.** Below 110 columns the right pane narrows to 28 columns. Below 96 it hides, and `enter` shows the inspector as a square overlay over the canvas instead. Below 80 columns the canvas starts at the compact zoom. The editor needs at least 80×24.
-
-#### 18.7.3 How the graph is drawn
-
-**Layout.** The graph flows left to right in layers: triggers in the first column, every node one column to the right of its furthest upstream node. Within a column, a node takes the row of its first upstream when that row is free, so the main path stays on one line and branches drop below it. Each node sits in a **slot** (column, row). The layout is deterministic: the same file always draws the same way, which is also what `mill render` prints.
-
-**Manual positions.** `H J K L` move the selected nodes one slot and pin them there. Pins are saved in the layout sidecar (§7.6), never in the pipeline. A node can't be moved left of its upstream or right of its downstream: edges always point right, which keeps routing readable in a cell grid. `g=` unpins the selection and `:layout reset` unpins everything.
-
-**Nodes.** At the default zoom each node is a card, 17 cells wide:
+**Nodes.** Each node is a card, 17 cells wide:
 
 ```
-┌ ◭ judge ────✗┐      title: glyph, id, and a lint badge (✗ error, ! warning)
-│agent.judge    │      line 1: the part and its key setting
-│claude/opus    ├──▶   line 2: badges (below), or a second key setting
+┌ ◭ judge ─────✗┐      title: part glyph, node ID, and a badge (state during a run, else a problem)
+│pick a winner  │      line 1: the label from the .mmd
+│agent.judge    │      line 2: the part from the spec (uses)
 └───────────────┘
 ```
 
-| Badge | Meaning |
+| Shape | Drawn as |
 |---|---|
-| `each×4` | `mode: each` with `concurrency: 4` (`each` without a limit); `stream` for stream mode |
-| `?` | Has a `when`; the inspector shows the expression |
-| `↻2` | `retry.max` is 2 |
-| `⌛10m` | `timeout` |
-| `⊙` | `cache` is on |
-| `⇢err` | `on_error: route` (the node grows an `error` port) |
-| `$0.94` | Estimated cost per run (§18.7.12), when estimates are on (`ze`) |
+| rect `id[Label]` | A card with square corners `┌┐└┘` |
+| rounded `id(Label)` | A card with round corners `╭╮╰╯` |
+| diamond `id{Label}` | A card with `◇` before the label; each edge out of it carries its port label |
+| stadium `id([Label])` | A one-line terminal, `( start )`, with no card |
+| subgraph | A dashed box `┌┄┐` around its nodes, with its title on the top border |
 
-**Glyphs.** Each part has a glyph. Built-ins: `⌁` trigger, `$` sh, exec · `⊨` check · `≡` data parts · `?` if · `⋔` switch · `⋈` merge · `↻` loop, agent.loop · `⊢` assert · `↪` handoff · `◷` wait · `▣` pipeline · `◆` agent · `⧉` agent.fanout · `◭` agent.judge · `◇` agent.review · `⊙` agent.extract · `⑂` git parts · `⇡` gh parts · `⇄` http, openapi · `◎` mcp · `▤` file parts · `♪` notify. Plugins set their own (`glyph` in the part manifest, §9.7).
-
-**Special nodes.**
-
-| Node | Drawn as |
-|---|---|
-| Trigger | Rounded card (`╭╮╰╯`) in the first column, one per entry under `on:`. Every entry node (a node with no inputs) is connected from the triggers. With no `on:`, a dim `⌁ manual` card stands in for the implicit manual trigger; it isn't in the file. |
-| `handoff`, `fail` | A card with a double right side (`╖ ║ ╜`) and no output port: the branch ends here. |
-| `agent.fanout` | A card with a second card drawn behind it, and `×3` with the candidates' agents on line 2. `zo` lists each candidate under it (read-only, from `with.agents`). |
-| `loop` | A dashed container (`┌┄┐`) around its body. The container *is* the loop node: its title row (`↻ retry · until test.passed · ≤3`) is what you select. Edges into the loop enter its first body node through the left wall; `out` leaves through the right wall (`┼`) and `exhausted` through the bottom border, labeled there. The bottom border reads `↺ next try`. The last body node's ports feed the loop, so they're never flagged as unconnected. `zc` folds the container into one card. |
-| `pipeline` | A card with `▣`; `zo` draws the sub-pipeline inside a dashed container, read-only, and `enter` on it opens that pipeline in the editor (`ctrl+o` comes back). |
-
-**Ports.** The input port is on the left side, output ports are on the right, one row each: `out` first (unlabeled), then the named ones (`true`, `false`, `case.<name>`, `default`, `else`, `exhausted`, `error`) labeled inside the card. A card grows taller when it has more than two output ports. An output port with nothing connected is drawn as `◌` after its label in amber, because items sent there are dropped (`M3030`). A port listed in the node's `discard` (§7.3) is drawn as `⌀`: dropped on purpose.
+**Glyphs.** Each part has a glyph. Built-ins: `$` sh, exec · `⊨` check · `≡` data parts · `?` if · `⋔` switch · `⋈` merge · `↻` loop, agent.loop · `⊢` assert · `↪` handoff · `◷` wait · `▣` pipeline · `◆` agent · `⧉` agent.fanout · `◭` agent.judge · `◇` agent.review · `⊙` agent.extract · `⑂` git parts · `⇡` gh parts · `⇄` http, openapi · `◎` mcp · `▤` file parts · `♪` notify. Plugins set their own (`glyph` in the part manifest, §9.7). State glyphs are those of §4.
 
 **Edges.**
 
-| Edge | Drawn as | Comes from |
-|---|---|---|
-| Data | `──▶` solid | `in:`, explicit `edges:`, or inferred from a `${{ nodes.x… }}` reference (§7.4) |
-| Inferred | `──▶` solid; marked `⋯` in the inspector's `in` row and in the status line when focused | The node's **primary upstream** (§7.4), when it has no `in:`: of the nodes it references, the one every other referenced node is upstream of. Its other references draw as ordering edges. When the references run in parallel there's no primary upstream, no data edge is drawn, and lint reports `M3021` with `in:` fixes. Removing an inferred edge means removing the reference or writing an explicit `in:` (§18.7.7). |
-| Ordering | `┄┄▷` dotted | `needs:`, or a reference to a node that isn't already upstream through the node's input (explicit `in:` or primary upstream, §7.4) |
-| From a trigger | `──▶` dim | Implicit: every entry node starts when the run starts |
-| Branch | `─ false ─▶` | A named port; the label sits on the first straight run of the edge |
-
-Edges route in right angles through the gaps between cards and merge into trunks (`├`, `┬`) where one port feeds several nodes. During a dry run, an edge that carried items shows the count before its arrow (`─ 3 ─▶`).
-
-**Zoom.** `+` and `-` step through three levels; `=` fits the whole graph at the largest level that fits.
-
-| Level | Node | Use |
-|---|---|---|
-| cards | 17×4 card with badges and port labels | Editing; the default |
-| compact | One line: `[◆ plan    ✗]` | Seeing a whole pipeline of 20–40 nodes |
-| dots | The glyph only; the id shows for the selected node | The shape of very large graphs |
-
-**Minimap and outline.** `M` shows a minimap in the canvas corner: every node as `▪`, the selection as `■`, and the visible area as a box. `O` replaces the canvas with the outline (the same tree `mill show --outline` prints, §17.7); `enter` on a line goes back to the canvas on that node.
-
-#### 18.7.4 Modes and focus
-
-| Mode | Enter | Does | Leave |
-|---|---|---|---|
-| `NORMAL` | default | Move, select, every one-key action | |
-| `VISUAL` | `v` | Multi-select: `hjkl` moves the cursor, `space` adds or removes a node, `V` adds everything downstream. Actions (`y`, `dd`, `H J K L`, `gl`, `gP`, alignment) apply to the whole selection. | `esc` |
-| `CONNECT` | `c`, `C` | Draws a pending edge from a port; `hjkl` chooses the target (§18.7.7) | `enter` connects, `esc` cancels |
-| `INSERT` | `enter` or `i` on a field, typing in the palette, the YAML pane | Text entry with completion | `enter` (single line) or `esc` |
-
-Focus is on the **canvas**, the **right pane** or the **bottom panel**. `enter` on a node moves focus to the inspector; `esc` moves it back. The mode and focus show at the left of the status line.
-
-#### 18.7.5 Moving around
-
-| Key | Action |
+| Edge | Drawn as |
 |---|---|
-| `h j k l`, arrows | Move to the nearest node in that direction that shares its row or column, or nowhere |
-| `w` / `b` | Next / previous node in run order (topological) |
-| `gg` / `G` | First trigger / last node |
-| `/` | Jump to a node: fuzzy search over ids, parts and settings; `enter` selects |
-| `tab` / `shift+tab` | Focus the selected node's edges one at a time (inputs, then outputs) |
-| `gd` | Go to definition: on the canvas, the selected node's upstream (repeat to cycle); in the inspector, the node named in the expression under the cursor |
-| `gr` | Find references: every field, `when`, output and edge that uses the selected node, in the references panel |
-| `ctrl+o` | Back to where you were before the last jump |
-| `zz` | Center the view on the selection |
-| `zh zj zk zl` | Pan a quarter screen |
-| `+` `-` `=` | Zoom in, out, fit |
-| `M` / `O` | Minimap / outline |
+| `a --> b` | `──▶` solid (`▼` at the end in `TD`) |
+| `a -->\|port\| b` | Solid, with the port label on the first straight run: `─ false ─▶` |
+| `a -.-> b` | `┄┄▷` dotted: order only, no items |
 
-#### 18.7.6 Making nodes
+Edges route in right angles through the gaps between cards and merge into trunks (`├`, `┬`) where one node feeds several. During a run, an edge that carried items shows the count before its arrow (`─ 3 ─▶`).
 
-**The palette.** `a` opens a searchable palette over the canvas:
+A `TD` diagram with a stadium start and a diamond, at 80 columns:
 
 ```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ◭ judge · agent.judge ──────────┐
-│                                                                                       ││ WITH                            │
-│ ·┌ a insert after judge ────────────────────────────────────────────────────────────┐ ││ rubric*     @prompts/rubric.md  │
-│ ┌│ all  exec  data  control  agents  git/gh  io  mcp  plugins  triggers  patterns   │┐││ agent       claude/opus         │
-│▶││ > rev▌                                                                           │├││ NODE                            │
-│ ││──────────────────────────────────────────────────────────────────────────────────│├││ id          judge               │
-│ └│ ⁂ review → PR              independent review, ap…   │ ⁂ review → PR             │┘││ uses        agent.judge         │
-│  │ ◇ agent.review             independent review of …   │ pattern                   │ ││ in          check.true          │
-│ ·│                                                      │                           │ ││ mode        batch default       │
-│  │                                                      │ independent review,       │ ││ when        –                   │
-│ ·│                                                      │ approved → draft PR, else │ ││ needs       –                   │
-│  │                                                      │ a comment                 │ ││ runner      local (setting)     │
-│ ·│                                                      │                           │ ││ workspace   inherit default     │
-│  │                                                      │ inserts review → approved │ ││ retry.max   –                   │
-│ ·│                                                      │ → pr → review-notes       │ ││ timeout     –                   │
-◂  │                                                      │                           │ ▸│ cache       false default       │
-│ ·│                                                      │                           │ ││ on_error    fail default        │
-│  │                                                      │                           │ ││ output      { winner: string, s…│
-│ ·│                                                      │                           │ ││ TEST                            │
-│  │                                                      │                           │ ││ in   3 items · pinned sample    │
-│ ·│                                                      │                           │ ││ out  {"winner":"claude/opus","… │
-│  │                                                      │                           │ ││ est  ≈ $0.28 · 1m00s            │
-│ ·│                                                      │                           │ ││                                 │
-│  │                                                      │                           │ ││                                 │
-│ ·│                                                      │                           │ ││                                 │
-│  │                                                      │ insert after judge        │ ││                                 │
-│ ·│                                                                                  │ ││                                 │
-│  └─ type search · tab category · enter insert · esc close ──────────────────────────┘ ││                                 │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││                                 │
-   ⋮
- INSERT  best-of-3 · 7 nodes · 6 edges   2 lint errors · ]e walks through them, ga fixes the one selected  judge  cards 4,0
- type search · tab category · enter insert · esc close
+               ( start )
+                   │
+                   ▼
+           ┌ ⊨ test ───────┐
+           │◇ tests pass?  │
+           │check          │
+           └──┬─────────┬──┘
+         true │         │ false
+        ┌─────┘         └─────┐
+        ▼                     ▼
+┌ $ passed ─────┐     ┌ $ failed ─────┐
+│tests passed   │     │tests failed   │
+│sh             │     │sh             │
+└───────────────┘     └───────────────┘
 ```
 
-- **Categories:** `all`, `exec`, `data`, `control`, `agents`, `git/gh`, `io`, `mcp`, `plugins`, `triggers`, `patterns`. `tab` and `shift+tab` move between them. Typing filters with fuzzy matching over the part id, its description and its plugin. MCP tools appear as `mcp:<server>/<tool>`, plugin parts with their plugin's name on the right.
-- **Each row:** glyph, part id, a short description, flags (`destructive` in muted amber; `needs ws` when the part works on a workspace), and where it comes from (`built-in`, a plugin, an MCP server).
-- **The side column** shows the selected part's ports, required settings and what will happen: `insert between scope.out and build`.
-- **Parts that wait for a person** (a plugin part whose manifest says `interactive`) are listed greyed with `waits for a person · M3206`, and can't be inserted. Use a `handoff` instead.
-- The palette remembers the last category and query for this session.
-
-**Where the new node goes.** The action that opened the palette decides it, and the side column says it before you press `enter`:
-
-| Key | Inserts | YAML change |
-|---|---|---|
-| `a` | After the selected port. If that port already feeds nodes, the new node goes in between. | New node with `in: <node>[.<port>]`; the old consumers' `in` now names the new node |
-| `i` | Before the selected node, between it and its upstream | New node takes the old `in`; the selected node gets `in: <new>` |
-| `o` | A new branch from the selected port, next to whatever it already feeds | New node with `in: <node>[.<port>]`; nothing else changes |
-| `a` with an edge focused | On that edge only | As `a`, for one consumer |
-| `gt` | A trigger (palette opens on `triggers`) | New entry under `on:` |
-
-New nodes get an id from the part (`gh.pr` → `pr`, then `pr-2`), the part's required settings filled with placeholders (`‹prompt›`), and focus moves to the first placeholder in the inspector. Unfilled placeholders are lint errors (`M3003`), so `]e` walks you through what still needs an answer.
-
-**Copy, duplicate, delete, rename.**
-
-| Key | Action |
-|---|---|
-| `yy` | Yank the selected nodes (with `VISUAL`, the subgraph and the edges inside it) |
-| `p` / `P` | Paste after the selected port, connected / paste unconnected below the selection. Ids get a suffix (`check-2`) and references inside the pasted nodes are rewritten to the copies. |
-| `dd` | Delete. A node with one input and one output is healed over (its upstream connects to its downstream). Otherwise its edges go with it and lint shows what's now unconnected. The status line names every reference that now points nowhere. |
-| `r` | Rename the id. The prompt shows how many references will change (`4 references in 3 nodes and outputs`); every `in`, `needs`, loop `body`, `${{ nodes.<id>… }}`, output, layout pin and sample moves with it. |
-
-**Patterns.** The `patterns` category inserts small, pre-wired groups of nodes after the selected port. Their placeholders are lint errors until filled. Patterns are YAML files: built-ins ship embedded, plugins can ship more (`provides.patterns`), and `:pattern save <name>` saves the current selection to `~/.config/mill/patterns/<name>.mill.yaml`.
-
-| Pattern | Inserts |
-|---|---|
-| plan → check → handoff | `plan` (agent with an output schema: plan, files, risk) → `scope` (assert on risk and size, `else: route`) → `hand-back` (handoff on `scope.else`). Continues from `scope`. |
-| best of N | `fanout` (agent.fanout, three agents) → `check` (`each`, `make check`, `false` discarded) → `judge` (agent.judge on `check.true`) |
-| fix until green | A `loop` with `fix` (agent) → `test` (check) in its body, `until: ${{ nodes.test.item.passed }}`, `max_iters: 3`, and a handoff on `exhausted` |
-| review → PR | `review` (agent.review of the upstream diff) → `approved` (assert verdict, `else: route`) → `pr` (gh.pr, draft) and a handoff comment on `approved.else` |
-| triage with switch | `classify` (agent.extract with an enum field) → `route` (switch with one case per value, `default` discarded) |
-| each with a limit | `split` → `work` (agent, `each`, `concurrency: 2`) → `gather` (merge `all`) |
-| failure → handoff | Sets `on_error: route` on the selected node and adds a handoff on its `error` port |
-
-**Wrap and extract.**
-
-| Key | Action | YAML change |
-|---|---|---|
-| `gl` | Wrap the selection in a loop. The selection must be a connected chain with one way in and one way out. | New `loop` node with `with.body` listing the selection, `until: ‹until›`, `max_iters: 3`; the first body node reads `in: <loop>.body`; downstream reads from the loop |
-| `gP` | Extract the selection to a sub-pipeline | A new file `<name>.mill.yaml` with the selection; references across the cut become its `inputs` and `outputs`; the selection is replaced by one `pipeline` node. A confirmation lists both files' changes first. |
-| `gU` | Unwrap a loop, or inline a `pipeline` node | The inverse of the two above |
-
-#### 18.7.7 Connecting
-
-`c` starts a connection from the selected node. If it has more than one output port and none is focused, a **port picker** opens next to the node:
-
-```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⊨ check · check ────────────────┐
-│                                                                                       ││ WITH                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ sh*         make check          │
-│ ┌ ⧉ fanout ─────┐      ┌ ⊨ check ────!─┐  ┌ connect which port of check? ──┐e ─────✗─┐││ ok_codes    –                   │
-│▶│agent.fanout   ├─────▶│check each true├──│ 1   true               → judge │         ├││ NODE                            │
-│ │×3 opus·gpt-5·…│┐     │make che… false│◌ │ 2   false      ◌ not connected │scr… else├││ id          check               │
-│ └───────────────┘│  ·  └───────────────┘· │                                │─────────┘││ uses        check               │
-│  └───────────────┘                        └─ j/k · enter · esc ────────────┘          ││ in          fanout              │
-   ⋮
- NORMAL  best-of-3 · 7 nodes · 6 edges   2 lint errors · ]e walks through them, ga fixes the one selected  check  cards 3,0
- j/k choose · enter ok · esc cancel
-```
-
-After `2` (the unconnected `false` port), `CONNECT` mode with `judge` as the first target; `hjkl` moves the target:
-
-```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⊨ check · check ────────────────┐
-│                                                                                       ││ WITH                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ sh*         make check          │
-│ ┌ ⧉ fanout ─────┐      ┌ ⊨ check ────!─┐      ┌ ◭ judge ──────┐      ┌ ⊢ gate ─────✗─┐││ ok_codes    –                   │
-│▶│agent.fanout   ├─────▶│check each true├───╌╌▶│agent.judge    ├─────▶│assert         ├││ NODE                            │
-│ │×3 opus·gpt-5·…│┐     │make che… false│╌╌╌┆  │rubric.md      │      │judge.scr… else├││ id          check               │
-│ └───────────────┘│  ·  └───────────────┘·   · └───────────────┘ ·   ·└───────────────┘││ uses        check               │
- CONNECT  best-of-3 · 7 nodes · 6 edges   check.false → judge ✓                                            check  cards 3,0
- hjkl target · enter connect · a new node · n needs · esc cancel
-```
-
-1. Pick the port (`j`/`k` and `enter`, or its number). Ports already connected are marked; connecting one again adds a second consumer.
-2. `CONNECT` mode draws a pending dashed edge. `h j k l` move the target between nodes. Targets that would make a cycle outside a loop are dim and refused (`M3020`); handoffs and triggers can't be targets.
-3. **The check runs as you move.** The status line compares what the source produces with what the target uses: `judge.out {winner, score, reason} → gate · uses item.score ✓`. A mismatch shows the code and the field (`✗ M3014 gate uses item.scroe; judge.out has winner, score, reason`). Parts that need a workspace say so (`✗ M3103 gh.pr needs items with a workspace; none upstream`).
-4. `enter` connects. `a` instead opens the palette and connects to a new node there. `n` toggles between a data edge and an ordering edge (`needs`). `esc` cancels.
-
-`C` starts an ordering (`needs`) connection directly.
-
-**What connecting writes.**
-
-| Connection | YAML change |
-|---|---|
-| `a.out → b`, `b` has no `in` and no inferred input | `in: a` on `b` |
-| `a.out → b`, `b`'s input is inferred from `x` | `in: [x, a]`, so the inferred input isn't lost |
-| `a.out → b`, `b` already has `in: x` | `in: [x, a]` (items from both) |
-| `a.<port> → b` | `in: a.<port>` (or added to the list) |
-| ordering `a ┄▷ b` | `needs: [a]` on `b` |
-| Any, in a file that uses `edges:` | The edge is added to `edges:` instead, to keep the file's style |
-
-**Edges, focused.** `tab` focuses the selected node's edges one at a time. With an edge focused:
-
-| Key | Action |
-|---|---|
-| `x` | Remove it. For an inferred edge, the editor explains where it comes from (`from ${{ nodes.plan.item.plan }} in build.with.prompt`) and offers `gd` to the reference or `ga` to set an explicit `in:` instead. |
-| `c` | Reroute: keep the source, choose a new target |
-| `a` | Insert a node on it |
-| `gi` | The items on it from the last dry run or the pinned sample |
-
-`x` with no edge focused opens an edge picker for the selected node.
-
-#### 18.7.8 Branches, loops and errors
-
-| Part | Ports | In the editor |
-|---|---|---|
-| `if` | `true`, `false` | `cond` is an expression field with preview. Both ports are drawn; an unconnected one is `◌` (`M3030`). |
-| `switch` | `case.<name>`…, `default` | `on` is the expression; `cases` is a list in the inspector: `+` adds a case (and a port), `r` renames it (updating edges), `J`/`K` reorder, `dd` removes. Each case is `name: expression` or `name: value`. |
-| `assert` | `out`, plus `else` when `else: route` | `that` with preview; `else` cycles `fail · route · drop`. With `fail` the card's badge is `✗fails`, with `drop` it's `⌀drops`, so what happens to a failing item is visible without opening it. |
-| `check` | `true`, `false` | The command and `ok_codes`. In `each` mode after a fanout it checks every candidate. |
-| `merge` | `in` (many), `out` | `mode` cycles `all · any · zip · concat`. For `zip` and `concat` the input order matters, so the inputs are numbered on the canvas (`1▶ 2▶`) and `J`/`K` in the inspector reorder `in`. |
-| `loop` | `body` (inside), `out`, `exhausted` | A container (§18.7.3). `until` (an expression, or `{ sh: … }` as a check), `max_iters` (required: `M3040`), and `loop.iter`, `loop.max` and `loop.prev` available in the body's expressions (§8). `exhausted` gets the last item when `max_iters` ran out: route it to a handoff. |
-| `agent.loop` | `out`, `exhausted` | One card with `↻ ×3 · until make check`; no container, because the loop is inside the part. |
-| `agent.fanout` → `agent.judge` | `out` | Fanout is drawn stacked (§18.7.3); its output is one item per candidate. The judge's inspector shows the rubric and the candidate fields it compares. |
-| `handoff` | none | Its `to` part and that part's settings; the card is closed on the right. Anything connected after it is `M3031`. |
-| any node, `on_error: route` | adds `error` | Error items (`class`, `message`, `node`, `exit_code`, `stderr_tail`, §15.8) leave from `error`. `on_error: continue` shows `⇢` on the card. |
-| any node, `when` | | `?` on the card; the expression and its preview in the inspector. |
-| any node, `discard` | | Ports listed in `discard` are drawn `⌀`: items there are dropped on purpose, and `M3030` stays quiet. |
-
-A loop, with the what-if for `retry = exhausted` showing what gets skipped:
-
-```
- ≋ nightly-sweep.mill.yaml                                                                ≈ $0.51–$1.53 of $6.00  ·  ✓ lint
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ↻ retry · loop ─────────────────┐
-│                                                                                       ││ WITH                            │
-│  ·   ·   ·   ·   ·   ┌┄ ↻ retry · until test.passed · ≤3 ┄┄┄┄┄┄┄┐·   ·   ·   ·   ·   ·││ body*       patch, test         │
-│ ┌ ? found ──────┐    ┆ ┌ ◆ patch ──────┐      ┌ ⊨ test ───────┐ ┆    ┌ ⇡ pr ───────–─┐││ until*      ${{ nodes.test.item…│
-│▶│if         true├─────▶│agent          ├─────▶│check      true├─┼───▶│gh.pr          │││   = true                        │
-│ │size(ite… false│⌀   ┆ │sonnet         │      │make che… false│ ┆    │draft · main   │││ max_iters*  3                   │
-│ └───────────────┘·   ┆ └───────────────┘ ·   ·└───────────────┘ ┆·   └───────────────┘││ NODE                            │
-│                      └┄ ↺ next try ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄exhausted┄┬┄┄┘                     ││ id          retry               │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   │   ·   ·   ·   ·   ·   ·││ uses        loop                │
-│                                                              │       ┌ ↪ file-issue ─╖││ in          found.true          │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   └──────▶│handoff        ║││ mode        batch default       │
-│                                                                      │→ gh.issue     ║││ when        –                   │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   └───────────────╜││ needs       –                   │
-│                                                                                       ││ runner      local (setting)     │
-   ⋮
- NORMAL  nightly-sweep · 8 nodes · 7 edges   what if retry = exhausted: 1 skipped (pr)                     retry  cards 4,0
- a add · c connect · enter inspect · R dry run · ? more
-```
-
-**What-if.** `zs` on a branching node (`if`, `switch`, `assert`, `check`, a loop, or a node with a `when`) cycles through its outcomes: `found = true`, `found = false`, … For each one, every node that would be `skipped` is dimmed with `–`, using the real propagation rule (§15.2: a node whose inputs are all skipped is skipped, unless it's a `merge` with `any`). The status line says `what if found = false: 4 skipped (fix, test, pr, file-issue)`. `esc` ends it. It changes nothing in the file.
-
-#### 18.7.9 Lint
-
-Lint runs on every change, as you type.
-
-- **Two passes.** The client checks what it can on its own, at once: structure, the graph, references, expressions, part schemas, policy and budget. The daemon's `Lint` intent (§16.3) is sent with the buffer 300 ms after the last change for what needs the machine: secrets set, plugins installed, agents available, runners configured. Results merge into one list.
-- **Where problems show.** A badge in the node's title (`✗` red, `!` amber); the card's border takes the same color; problem edges too. The header counts them. The inspector lists the selected node's problems with their fixes. `!` opens the problems panel:
-
-```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⊢ gate · assert ────────────────┐
-│                                                                                       ││ WITH                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   · ││ that*       ${{ nodes.judge.ite…│
-│ ┌ ⧉ fanout ─────┐      ┌ ⊨ check ────!─┐      ┌ ◭ judge ──────┐      ┌ ⊢ gate ─────✗─┐││   ✗ M3014 no field "scroe" on … │
-│▶│agent.fanout   ├─────▶│check each true├─────▶│agent.judge    ├─────▶│assert         ├││ else        ◂ route ▸           │
-│ │×3 opus·gpt-5·…│┐     │make che… false│◌     │rubric.md      │      │judge.scr… else├││ NODE                            │
-│ └───────────────┘│  ·  └───────────────┘·   · └───────────────┘ ·   ·└───────────────┘││ id          gate                │
-   ⋮
-│                                                                                       ││ output      –                   │
-└───────────────────────────────────────────────────────────────────────────────────────┘│ LINT                            │
-┌ problems · 4 ─────────────────────────────────────────────────────────────────────────┐│ ✗ M3014 with.that uses judge.s… │
-│ ✗ M3014  gate       with.that uses judge.scroe; judge.ou…                ga use score ││   ga use score (+1)             │
-│ ✗ M3204  pr         gh.pr is destructive and isn't in po…     ga allow gh.pr (policy) ││ TEST                            │
-│ ! M3201  pipeline   this pipeline runs agents but has no…   ga add the medium budget… ││ in   1 item · no sample         │
-│ ! M3030  check      check.false isn't connected · items …   ga add a handoff on false ││ out  –                          │
-│                                                                                       ││ est  ≈ 2s                       │
-│                                                                                       ││                                 │
-│                                                                                       ││                                 │
-│                                                                                       ││                                 │
-└───────────────────────────────────────────────────────────────────────────────────────┘└─────────────────────────────────┘
- NORMAL PROBLEMS  best-of-3 · 7 nodes · 6 edges   2 lint errors · ]e walks through them, ga fixes the one s gate  cards 5,0
- j/k move · enter go · ga fix · gA fix all safe · esc close
-```
-
-| Key | Action |
-|---|---|
-| `]e` / `[e` | Next / previous problem (selects the node and its field) |
-| `!` | Problems panel (`:copen` works too) |
-| `ga` | Apply the fix for the problem at the selection. With more than one fix, a picker opens. |
-| `gA` | Apply every **safe** fix in the pipeline |
-| `gx` | Explain the code (`mill explain`) |
-
-**Safe and policy fixes.** A fix is safe when it only completes what you already wrote (a typo with one close match, a missing `max_iters`, a budget preset, declaring a secret you reference). A fix that **widens what the pipeline may do** (adding a part to `policy.allow_destructive`, allowing a runner) is never part of `gA` or `mill lint --fix`: you apply it one at a time with `ga`, and the status line says what it allows.
-
-**Saving with problems.** `:w` refuses while there are errors (`M2203 2 lint errors, not saved · :w! saves anyway`). `:w!` saves; a pipeline saved with lint errors keeps its triggers disarmed and can't be run until lint passes, and the board shows `lint errors · e to fix` as its text. Warnings never block.
-
-**Checks.**
-
-| Code | Severity | Check | Quick fix |
-|---|---|---|---|
-| `M3001` | error | Unknown key in a node or its `with` | Rename to the closest key · remove it |
-| `M3002` | error | Required setting missing | Add it with a placeholder and focus it |
-| `M3003` | error | Placeholder `‹…›` not filled | Focus the field |
-| `M3010` | error | Unknown part or version | Closest part id · `mill plugin add` for a known plugin |
-| `M3012` | error | Unknown node in an expression | Closest node id |
-| `M3013` | error | Unknown input `inputs.<name>` | Declare the input |
-| `M3014` | error · warning | Unknown field on a node's output: error when the producer declares `output`, warning when it doesn't | Closest field · add the field to the producer's `output` |
-| `M3020` | error | Cycle outside a loop | Remove the closing edge · wrap the cycle in a loop |
-| `M3021` | error | Ambiguous input: the node has no `in:` and the nodes it references run in parallel, so there's no primary upstream (§7.4) | `in: [a, b]` (items from both) · `in: <one of them>` · insert a `merge` |
-| `M3022` | warning | Orphan: no inputs and nothing references it, so it runs at the start of every run | Connect after the nearest node · delete |
-| `M3023` | warning | A data part's result is used by nothing and isn't in `outputs` | Add to `outputs` |
-| `M3024` | error | Unreachable: only fed by a handoff, a `fail`, or a port that never emits | Reconnect to the nearest upstream |
-| `M3030` | warning | Branch port not connected (`false`, `else`, `case.*`, `default`, `exhausted`, `error`): items there are dropped | Add a handoff · connect to an existing node · add the port to `discard` |
-| `M3031` | error | Edge out of a `handoff` or `fail` | Move the edge to the handoff's upstream |
-| `M3032` | warning | `merge` with fewer than two inputs | Replace with a direct edge |
-| `M3033` | hint | `needs` on a node that's already upstream | Remove it |
-| `M3040` | error | `loop` without `max_iters` | Add `max_iters: 3` |
-| `M3041` | error | Edge crosses a loop's border other than through `in`, `out` or `exhausted` | Route it through the loop's port |
-| `M3042` | warning | `until` doesn't depend on anything in the loop's body, so it never changes | Focus `until` |
-| `M3050` | error | A trigger setting is invalid: a cron schedule without 5 fields (or `@every`), a webhook path without a leading `/` | Focus the trigger |
-| `M3101` | error | Expression type mismatch (§29.4) | |
-| `M3102` | error | The target needs fields the source doesn't produce (for example `agent.judge` gets items with no candidates) | Show both schemas |
-| `M3103` | error | A part that needs a workspace (`gh.pr`, `git.commit`, `git.push`, `git.diff`, a code-changing agent) gets items with none upstream | Insert `git.worktree` before the first node that needs it |
-| `M3110` | warning | Fields of an agent's result are used, but the agent declares no `output` | Declare `output` from the fields used |
-| `M3111` | error | Agent prompt empty | Focus `prompt` |
-| `M3112` | warning | Agent in `each` mode with no `concurrency` and no `budget.max_agents` | Set `concurrency: 2` |
-| `M3201` | error · warning | The pipeline runs agents but has no `budget`: error when it has any automatic trigger (anything but `manual`), warning when it only runs by hand | Add the medium budget (§18.8) |
-| `M3202` | warning | `budget.max_agents` is lower than a fanout's width, so candidates run one after another | Raise `max_agents` |
-| `M3203` | error | Runner not allowed by `policy.allowed_runners` | Use an allowed runner · allow it (policy fix) |
-| `M3204` | error | Destructive part not in `policy.allow_destructive`, including a handoff's `to` part | Allow it (policy fix) |
-| `M3205` | hint | `allow_destructive` lists a part no node uses | Remove it |
-| `M3206` | error | The part waits for a person (hands-off, §2) | Replace with a `handoff` |
-| `M3207` | warning | A code-changing node runs with `workspace: none` (writes the main checkout; needs a confirmation on first run, §22) | `workspace: git` |
-| `M3208` | warning | The estimated worst case per run is over `budget.max_cost_usd` or `max_wall`, so the run will be cancelled before it finishes | Raise the budget · lower `max_iters` or the fanout |
-| `M3301` | warning | A trigger binds an event field its event doesn't have | Closest field |
-| `M3302` | error | A required input has no default and no trigger fills it (a cron run couldn't start) | Add a default |
-| `M9201` | error | Secret used but not declared | Declare it |
-| `M9202` | warning | Secret declared but not set on this machine | `help: mill secrets set <NAME>` |
-| `M9203` | hint | Secret declared but never used | Remove it |
-| `M9208` | warning | A pinned sample (§18.7.12) looks like it holds a secret (a registered secret value, or a known token format such as `ghp_`, `sk-`, `xoxb-`) | Open the sample (`:sample edit`) · unpin it |
-
-`mill lint` runs the same checks with the same codes; `mill lint --fix` applies the safe fixes and `mill lint --fix --code M3204 --node pr` applies one fix explicitly (§17.1).
-
-#### 18.7.10 Inspector
-
-The inspector is a form generated from the part's schema (§9.3: the manifest's config schema), followed by the node's own settings, its problems, and its test data:
-
-The selected node is `gate`, with its expression being edited and completion open:
-
-```
- ≋ best-of-3.mill.yaml                                                             ≈ $1.94 per run · no budget  ·  ✗ 2  ! 2
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⊢ gate · assert ────────────────┐
-│                                                                                       ││ WITH                            │
-│ ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·  ┌ ${{ ─────────────────────────────┐│ that*       }} && ${{ nodes.ju  │
-│ ┌ ⧉ fanout ─────┐      ┌ ⊨ check ────!─┐      ┌ ◭ j│ judge              agent.judge   ││   ✗ M3014 no field "scroe" on … │
-│▶│agent.fanout   ├─────▶│check each true├─────▶│agen└──────────────────────────────────┘│ else        ◂ route ▸           │
-│ │×3 opus·gpt-5·…│┐     │make che… false│◌     │rubric.md      │      │judge.scr… else├││ NODE                            │
-│ └───────────────┘│  ·  └───────────────┘·   · └───────────────┘ ·   ·└───────────────┘││ id          gate                │
-│  └───────────────┘                                                                    ││ uses        assert              │
-   ⋮
- INSERT INSPECTOR  best-of-3 · 7 nodes · 6 edges   connect cancelled                                        gate  cards 5,0
- type edit · tab complete · enter done · esc keep · ctrl+c discard
-```
-
-**Sections.** `with` (the part's settings, required ones marked `*`), `node` (the node keys from §7.3), `lint` (this node's problems and fixes), `test` (pinned sample, last dry-run output, estimate). `zc`/`zo` fold a section.
-
-**Fields.**
-
-| Type | Shown as | Edit |
-|---|---|---|
-| text | the value, `…` when cut | `enter` edits in place; `E` opens `$EDITOR` |
-| expression | `${{ … }}` with the delimiters dim, and a preview line under it | `enter` with completion (below) |
-| prompt (multi-line) | the first line and `+12 lines · ≈ 410 tk` | `enter` opens the prompt editor; `E` opens `$EDITOR`; `gf` opens the `@file` it points to |
-| choice | `◂ value ▸` | `h`/`l` |
-| on/off | `● on` / `○ off` | `space` |
-| number, duration | `3`, `10m` | `h`/`l` step, `enter` types |
-| list | `a, b, c` | `enter` edits as text; `+` adds an item |
-| part reference (`handoff.to`, `agent`) | `gh.issue`, `claude/opus` | `enter` opens a picker of parts or agents and models from the registry (§11.1) |
-| dynamic choice | the value | Filled by the part through `PartCall` (§9.3): Slack channels, Linear teams |
-| inherited | dim, with its source: `↻ 2 (defaults)` | Editing it writes the key on the node; `u` removes it again and the default shows |
-
-`u` on a field resets it (removes the key, so the part's or pipeline's default applies). `gd` on an expression goes to the node it names.
-
-**Node settings.** `uses` (`enter` opens the palette to replace the part, keeping settings that still apply), `id` (`r`), `in` (read-only: the edges; `gd` goes upstream), `mode`, `concurrency`, `when`, `needs`, `runner` (choices from config, filtered by policy), `workspace`, `retry` (`max`, `on`), `timeout`, `cache`, `on_error`, `discard`, `output`. For agent nodes also `agent` (id and model, from the registry), `effort`, and the prompt.
-
-**Expressions.** Typing `${{` opens completion, anchored under the cursor. It knows the scope:
-
-| Prefix | Offers |
-|---|---|
-| (start) | `inputs`, `nodes`, `event`, `item`, `items`, `run`, `env`, `secrets`, `loop` (in a loop body), `now`, and the helper functions (§8) |
-| `inputs.` | Declared inputs, with type and default |
-| `nodes.` | Upstream nodes first. A node that isn't upstream is marked `+ edge`: choosing it adds an inferred edge, and one that's downstream is refused (`M3020`). |
-| `nodes.<id>.` | `item`, `items`, `state`, `exit_code`, `files`, `ws`, `diff` |
-| `nodes.<id>.item.` | The fields of that node's `output` schema, with types |
-| `event.` | The fields of the triggers' event schemas (from the trigger part manifests) |
-| `secrets.` | Declared secrets only (opaque handles, §21) |
-
-**Preview.** Under every expression field, a line shows its value against the node's input: the pinned sample if there is one, otherwise the last dry run's items. `= "medium"`, `= true`, `= 3 items`. An error shows its code in place (`✗ M3014 no field "scroe" on judge.out · did you mean score`). Without any data the line says `no sample · m pins one after a dry run`.
-
-**Prompt editor.** `enter` on a prompt opens a multi-line editor over the canvas with line numbers, completion inside `${{ }}`, and a running token estimate. Typing `${{` closes it for you (`${{ ▌ }}`). `esc` keeps the text and closes; `ctrl+e` hands it to `$EDITOR` and reads it back; `ctrl+c` throws the edit away. `:prompt file` moves an inline prompt to `prompts/<pipeline>-<node>.md` and writes `@prompts/…` in its place; `:prompt inline` does the opposite.
-
-**Output schema.** `enter` on `output` opens a small table: field, type (`string`, `number`, `bool`, `[string]`, `object`, `enum`), required. `+` adds, `dd` removes, `h`/`l` change the type, `I` infers the fields from the pinned sample. For agents, this is the schema mill asks the agent to write (§11.3), so lint and completion downstream know the fields.
-
-#### 18.7.11 Pipeline panel
-
-`gp` shows the pipeline's own settings in the right pane (`esc` returns to the inspector):
-
-| Section | Edits |
-|---|---|
-| about | `description`, `tags` |
-| triggers | One row per entry under `on:`; `enter` selects its card on the canvas; `gt` adds one; `on.concurrency` and `dedupe` |
-| inputs | One row per input: name, type, default, `from` (a trigger binding); `+` adds, `dd` removes (lint shows where it was used) |
-| outputs | `name: expression` with completion and preview; `+` adds |
-| secrets | Declared names with `set` / `missing` on this machine (`M9202`); `+` adds |
-| budget | A preset (`small`, `medium`, `large`, as in the wizard §18.8) or each limit: `max_tokens`, `max_cost_usd`, `max_wall`, `max_nodes`, `max_agents`. The estimate (§18.7.12) is shown next to it. |
-| policy | `allow_destructive` as a checklist of the destructive parts this pipeline uses (`● gh.pr`), plus any listed but unused; `allowed_runners`; network rules |
-| defaults | `runner`, `retry`, `timeout`, `workspace`, `agent` (id, model, effort): what every node inherits |
-| env | `KEY: value` rows |
-
-#### 18.7.12 Testing while you build
-
-| Key | Action |
-|---|---|
-| `R` | **Dry run** the buffer (saved or not) with `--dry-run`: `sh` and `exec` run unless marked `destructive`, agents return stubs that match their `output`, and destructive parts report what they would have done (§17.10). Node states paint on the graph as they change, edges count their items, and the header shows progress. The run is a normal run in the store (`best-of-3#3 · dry run`). Editing during a dry run is allowed; the painted states are then marked `stale`. `R` refuses while there are lint errors and says which. |
-| `.` | **Run this node alone** against its input: the pinned sample, else the last dry run's recorded input (`mill node run`, the same thing as `mill replay` for a node). Agent nodes ask first, with the estimate: `run judge alone? ≈ 60K tk · $0.30 · y/n`. The output appears in the items panel. |
-| `gi` | **Items panel** for the selected node (input and output) or the focused edge: one item per row as JSON; `enter` expands one; `y` copies it. |
-| `m` | **Pin** the items on the selected node's input as its sample. Samples live in `.mill/samples/<pipeline>/<node>.jsonl` (the trigger's event in `_event.json`), are plain files you can edit and are committed with the pipeline, and are what previews and `.` use. Pinning goes through the redactor, and lint warns when a sample still looks like it holds a secret (`M9208`). `:sample edit` opens the file; `m` again unpins. |
-| `ze` | Show estimates on the cards |
-
-A dry run in progress, after `gA` and `ga` cleaned up lint (states paint the borders: blue working, green done, grey skipped):
-
-```
- ≋ best-of-3.mill.yaml [+]                                                                          ⠋ dry run #4 · 2/7 · 4s
-┌ cards ────────────────────────────────────────────────────────────────────────────────┐┌ ⇡ pr · gh.pr ───────────────────┐
-│                                                                                       ││ WITH                            │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·││ title*      feat: ${{ inputs.ta…│
-│ ┌ ⊨ check ────⠋─┐      ┌ ◭ judge ──────┐      ┌ ⊢ gate ───────┐      ┌ ⇡ pr ─────────┐││   = "feat: add retry with back… │
-│▶│check each true├─────▶│agent.judge    ├─────▶│assert         ├─────▶│gh.pr          │││ body        @prompts/pr.md      │
-│ │make che… false│⌀     │rubric.md      │      │judge.sco… else├─┐    │draft · main   │││ draft       ● on                │
-│ └───────────────┘·   · └───────────────┘ ·   ·└───────────────┘ │·   └───────────────┘││ base        main default        │
-│                                                                 │                     ││ NODE                            │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·  │·   ·   ·   ·   ·   ·││ id          pr                  │
-│                                                                 │    ┌ ↪ no-winner ──╖││ uses        gh.pr  (mill/github)│
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·  └───▶│handoff        ║││ in          gate                │
-│                                                                      │→ gh.issue     ║││ mode        batch default       │
-│  ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   ·   └───────────────╜││ when        –                   │
-│                                                                                       ││ needs       –                   │
-   ⋮
- NORMAL  best-of-3 · 7 nodes · 6 edges   dry run #4 of the unsaved buffer · destructive steps only repor…     pr  cards 6,0
- a add · c connect · enter inspect · R dry run · ? more
-```
-
-**Estimates.** Each node's cost and time come from its own history when it has some (p50 of its last runs), otherwise from the part (agents: the model's `price` in the registry × a typical token count for the part; other parts: seconds). Fanouts multiply by their width, `each` by the sample's item count, loops give a range from one try to `max_iters`. The header shows the range per run against the budget: `≈ $2.40–$6.10 of $15`; the worst case over the budget is `M3208`. The pipeline panel and `mill estimate <pipeline>` show the breakdown. Estimates are labeled `≈` everywhere and never block anything.
-
-#### 18.7.13 Safety net
-
-- **Undo and redo:** `u` and `ctrl+r`, unlimited for the session, one step per action, each step named.
-- **Diff:** `D` shows the buffer against the file on disk as a unified diff (green added, red removed), with the layout sidecar's changes summarized at the end (`layout: 2 nodes moved`).
-- **YAML pane:** `Y` shows the YAML in the right pane, scrolled to the selected node with its block highlighted. Selecting another node scrolls it. `i` edits the YAML in place; on `esc` it's parsed, and the graph, lint and inspector update. A parse error (`M2101`, with line and column) keeps you in the pane and the graph keeps its last good state.
-- **`$EDITOR`:** `E` opens the file in `$EDITOR` at the selected node (or field). When the editor exits, mill reloads the file and keeps the undo history, so a whole `$EDITOR` session is one undo step.
-- **Rename** (`r`) rewrites every reference (§18.7.6), and `gr` shows them beforehand.
-- **Changed underneath you.** If the file changes on disk while the editor is open (git checkout, another editor, `mill node` from a script), a line under the header says `M2201 best-of-3.mill.yaml changed on disk · :e reload · D diff · :w! overwrite`. Saving goes through `SavePipeline` with the base hash (§16.3), so nothing is overwritten by accident.
-- **Unsaved buffers survive.** The buffer is written to `~/.local/state/mill/swap/<pipeline>.yaml` after each change. If the TUI or the terminal dies, the next `e` on that pipeline offers `recover · discard · diff`.
-- **Lua-defined pipelines** (§19.7) open read-only: everything can be inspected, linted, dry-run and diffed; `E` opens the Lua source.
-
-#### 18.7.14 Keys
-
-**Canvas (`NORMAL`)**
-
-| Key | Action |
-|---|---|
-| `h j k l`, `w b`, `gg G`, `/`, `tab`, `gd`, `gr`, `ctrl+o` | Move and jump (§18.7.5) |
-| `enter` | Inspector for the selected node (or the items of the focused edge) |
-| `space` | Action menu: every action that applies to the selection, with its key |
-| `a` / `i` / `o` | Add after / before / as a new branch (§18.7.6) |
-| `gt` | Add a trigger |
-| `yy` / `p` / `P` | Yank / paste connected / paste unconnected |
-| `dd` / `r` | Delete / rename |
-| `c` / `C` / `x` | Connect / connect ordering-only / disconnect (§18.7.7) |
-| `v` / `V` | Visual mode / select everything downstream |
-| `H J K L` / `g=` | Move a slot and pin / unpin |
-| `gl` / `gP` / `gU` | Wrap in a loop / extract to a sub-pipeline / unwrap or inline |
-| `]e` `[e` / `!` / `ga` / `gA` / `gx` | Lint (§18.7.9) |
-| `zs` / `zo` `zc` / `ze` | What-if / open or fold a container / estimates |
-| `R` / `.` / `gi` / `m` | Dry run / run this node / items / pin a sample |
-| `gp` / `Y` / `D` / `E` | Pipeline panel / YAML pane / diff / `$EDITOR` |
-| `+ - =` / `zz` / `zh zj zk zl` / `M` / `O` | Zoom / center / pan / minimap / outline |
-| `u` / `ctrl+r` | Undo / redo |
-| `:` | Command line (§18.5): `:w`, `:w!`, `:q`, `:q!`, `:wq`, `:x`, `:e!` (revert), `:lint`, `:copen`, `:cclose`, `:goto <node>`, `:refs`, `:wrap loop`, `:extract <name>`, `:layout reset`, `:pattern save <name>`, `:prompt file\|inline`, `:sample edit`, `:dry`, `:estimate`, `:[n]undo`, `:[n]redo`, `:<n>` (n-th node in run order). Editor commands complete first. `r` (rename), `gP` (extract) and `/` (jump) edit on the same last row |
-| `?` | Editor help (every key above) |
-| `esc` | Leave the editor (asks to save if changed) |
-
-**Inspector**
-
-| Key | Action |
-|---|---|
-| `j` / `k` | Next / previous field |
-| `enter`, `i` | Edit the field (`INSERT`) |
-| `h` / `l`, `space` | Change a choice, step a number, toggle |
-| `+` / `dd` / `J` `K` | Add / remove / reorder list items and switch cases |
-| `u` | Reset to the default |
-| `gd` | Go to the node an expression names |
-| `E` | Edit this field in `$EDITOR` |
-| `esc` | Back to the canvas |
-
-**`INSERT`** (a field, the palette, the prompt editor): `tab` accepts a completion, `ctrl+n`/`ctrl+p` move in the list, `enter` finishes a single-line field, `esc` keeps the text and leaves (in a field, `ctrl+c` throws the edit away).
-
-**Help bars.** Canvas: `a add · c connect · enter inspect · R dry run · ? more`, with `ga fix` in place of `R dry run` while the selected node has a fixable problem. Edge focused: `a insert · c reroute · x remove · gi items · esc back`. `CONNECT`: `hjkl target · enter connect · a new node · n needs · esc cancel`. `VISUAL`: `hjkl move · space pick · gl loop · yy yank · esc done`. Inspector: `j/k field · enter edit · h/l change · gd go to · esc canvas`. Panel: `j/k move · enter go · ga fix · gA fix all safe · esc close`. Palette: `type search · tab category · enter insert · esc close`. Field: `type edit · tab complete · enter done · esc keep · ctrl+c discard`.
-
-#### 18.7.15 Mouse
-
-- Click a node to select it; double-click opens the inspector. Click an edge to focus it. Shift-click adds to the selection.
-- Drag a node to move it to another slot (a pin, as with `H J K L`). Drag from an output port to a node to connect.
-- Drag the empty canvas, or scroll, to pan.
-- Click a field in the inspector to select it, again to edit. Click a problem to jump to it.
-- Overlays swallow the mouse (§18.1 rule 10).
-
-#### 18.7.16 CLI parity
-
-| Editor | CLI |
-|---|---|
-| `a`, `i`, `o`, palette | `mill node add <p> <id> --uses <part> [--after n[.port] \| --before n \| --branch n.port] [--with k=v]...` |
-| `gt` | `mill trigger add <p> <kind> [--with k=v]...` · `mill trigger rm <p> <kind>` |
-| inspector edits | `mill node set <p>/<n> <key>=<value>...` · `mill node unset <p>/<n> <key>...` |
-| pipeline panel | `mill pipeline set <p> <key>=<value>...` (`budget.max_cost_usd=15`, `policy.allow_destructive+=gh.pr`) |
-| `dd` | `mill node rm <p>/<n> [--heal]` |
-| `r` | `mill node mv <p>/<old> <new>` |
-| `yy` `p` | `mill node cp <p>/<n> [<new>] [--after n[.port]]` |
-| `c`, `C`, `x`, reroute | `mill edge add <p> <from>[.port] <to> [--needs]` · `mill edge rm <p> <from>[.port] <to>` |
-| patterns | `mill pattern ls` · `mill pattern add <p> <pattern> --after <n>[.port]` · `mill pattern save <p> <n>... --as <name>` |
-| `gl`, `gP`, `gU` | `mill wrap <p> loop <n>... [--until expr] [--max n]` · `mill extract <p> <n>... --as <name>` · `mill unwrap <p>/<n>` |
-| lint, `ga`, `gA` | `mill lint <p> [--json] [--fix] [--code M… --node n]` |
-| `gr` | `mill refs <p>/<n>` |
-| `R`, `.`, `m` | `mill run <p> --dry-run` · `mill node run <p>/<n> [--sample \| --from-run <run>]` · `mill node pin <p>/<n> --from-run <run> \| --file items.jsonl` |
-| estimates | `mill estimate <p> [--json]` |
-| `H J K L`, `g=` | `mill layout <p> pin <n> <col>,<row>` · `mill layout <p> reset [<n>...]` |
-| `O`, canvas | `mill show <p> --outline` · `mill render <p>` |
-| `Y`, `E` | `mill show <p> --yaml` · `mill edit <p>` |
-
-Every command edits through the daemon with the file's hash, keeps comments and formatting, lints, and refuses to save errors without `--force` (§17.8).
-
-**Implementation.** `internal/pipeline/edit` holds every operation (add, insert, connect, rename, wrap, extract, the quick fixes) as functions over the YAML node tree, applied as text splices by `internal/pipeline/yamledit`, tested once and used by the CLI, the daemon's `EditPipeline` and the TUI. `internal/pipeline/layout` computes slots and routes edges into a cell grid shared by the editor, the run popup and `mill render`. `internal/surface/tui/editor` is the Bubble Tea model: canvas, right pane, panels, palette and the key map from `keymap.bind` (§18.13). The browser prototype in `mockups/v2/index.html` follows these keys; the screens in this section are its output.
+**Implementation.** `internal/render` lays out the graph on a grid of cells and draws it, with a separate style layer, so a state change repaints colors without a new layout. `mill render`, the live diagram of `mill run` and this view all use it.
 
 ### 18.8 Wizards
 
 #### New pipeline (`n`)
 
-`n` on the board, `:new`, or `mill new` (the same steps as terminal prompts, or flags) opens a square overlay with four steps and a breadcrumb: `1 start › 2 shape › 3 run › 4 review`. Every field has a default, so `enter` goes all the way through. Nothing is written until review.
+`n` on the board, or `:new <name>`, does what `mill new <name>` does (§17.8): it writes a template `<name>.mmd` + `<name>.lua` pair into the project's pipelines directory, then opens the new pipeline's view (§18.7) and the `.mmd` in `$EDITOR`. `n` asks for the name on the last row; `esc` cancels and writes nothing. Triggers, inputs, budget and policy are keys in the `.lua` (§7.2), set in `$EDITOR` like everything else.
 
-| Step | You choose | Notes |
-|---|---|---|
-| **1 start** | Where it comes from: **describe it** (a sentence), **template** (built-ins, plugin templates and the editor's patterns, in a gallery), **duplicate** (a pipeline you have), **import a file**, or **blank** | A sentence goes to the drafter (below), which proposes the steps, trigger and agent, each with the words that caused it. A copy's triggers start as `manual`, so a copy never fires twice by accident (step 3 offers `as in <original>`). Import takes a path (`tab` completes; `o` opens a file picker; a path pasted by dropping a file on the terminal also works), a URL, `gh:owner/repo/path`, or a pipe expression; it detects n8n workflows, `.millpkg` bundles, mill pipelines and pipe expressions, and previews what it would create before anything is written. |
-| **2 shape** | What it does: the steps (`space` toggles), the agent and effort, a `refine` sentence that redrafts | A live graph beside it, `Y` for the YAML. A copy or an import shows its nodes instead of the checklist. |
-| **3 run** | Trigger (and its one setting), budget preset (`medium` by default), what happens on failure (nothing, a GitHub issue, a rex session; a GitHub issue by default when `mill/github` is installed) | `▸ advanced` folds max agents, the destructive steps it may run, and scope. The run never waits on you, so its limits are set here. |
-| **4 review** | The name (suggested from the source), then **dry run, then edit** (the default) or **open the editor** | Shows the files it writes, the estimate against the budget, and live lint. `enter` (or `:w`) creates, runs a dry run (once lint is clean; a dry run never runs destructive steps, §18.7.12) and opens the editor on the new pipeline; lint errors don't block create (§18.7.9). |
+There is no step-by-step wizard and no LLM drafting.
 
-**Modes and keys.** The editor's model (§18.7.4): `NORMAL` moves with `hjkl` (`j`/`k` rows, `h`/`l` change a `◂ value ▸` or move between the source list and its pane), `enter` uses the selection and goes on, `tab`/`shift+tab` and `1`–`4` change step, `space` toggles, `Y` switches the preview, `o` opens the file picker, `/` filters (on the last row), `gx` explains an error, `:` opens the command line, `?` lists every key, `esc` leaves the pane and then cancels (nothing written; `n` resumes the draft, `:new!` starts over). `i` (or `enter` on a text field) enters `INSERT`: `tab` completes paths, names and cron presets, `enter` finishes (and drafts, loads or checks), `esc` keeps the text, `ctrl+c` drops it, and `:` types a colon. The status line shows `NEW · NORMAL` or `NEW · INSERT` and the step.
+**Errors** are echoed on the last row (§18.5) and kept in `:messages`: `M1210` bad name, `M2205` name taken.
 
-**Drafter.** *describe it* and `mill new --describe` send the sentence to milld, which drafts with `drafter.backend` (§19.6):
-
-- **`ollama`** (default): a local model through Ollama's HTTP API (`drafter.base_url`, `drafter.model`, `drafter.timeout`), free and offline. The model is resolved against the pulled ones the way rex's summarizer does: the configured model if it is pulled, else the first pulled model from a short list of small models, never an arbitrary one. milld checks Ollama at start and every 30 s.
-- **`agent`** (opt-in): a headless registry agent (`drafter.agent`, the cheapest signed-in model by default), run as a normal one-node run with its cost shown and counted in today's spend.
-- **`off`**: local keyword rules only.
-
-The sentence is untrusted input: it is put in a delimited block whose delimiter is defused, and it never reaches a shell. The reply is untrusted too: milld parses it into the fixed proposal shape (steps from the step catalog, trigger, agent and effort, name, description, a reason per choice), validates it against the pipeline schema and runs lint before the wizard shows it; anything that doesn't parse or validate is dropped. Optional never blocks (§2 principle 10): when Ollama is unreachable, has no usable model or times out, or the reply fails validation, the keyword rules draft instead and the wizard says so in one line (`M2212` drafter unavailable, `M2213` proposal invalid; both warnings, both in `:messages`). The pane names the drafter (`drafting with ollama · llama3.2:3b…`). The settings page has a **Drafter** section (§18.10) and `mill doctor` reports it (§29.10).
-
-**Import.** n8n workflows map as in §23.3; unmapped nodes become `n8n.call` stubs that run on your n8n (`M2304`, needs `N8N_URL`) and a node that waited for a person becomes a `handoff` that ends its branch (`M2307`). mill pipelines open as-is; a `.millpkg` shows the §9.10 summary and which of its pipelines to open. Imports are read by milld, capped at 5 MB, and refused with a code: `M2301` unknown kind, `M2302` newer `mill:` version, `M2303` unreadable source, `M2305` not a valid `.millpkg`, `M2306` too large or binary, `M2308` `-` outside a shell. A created import is trusted (§22). `mill import <src>` (§9.10) keeps its own summary and confirm for bundles; `mill new --from <src>` goes through the wizard's choices. In the TUI, files come from a path, the picker or a pasted path (terminals can't receive uploads).
-
-**Errors** show inline and are echoed on the last row (§18.5), then kept in `:messages`: `M1210` bad name, `M2205` name taken, `M2211` no steps on, `M2212` drafter unavailable, `M2213` drafter proposal invalid, `M2309` unknown template, `M3050` invalid trigger setting, `M6101` agent CLI missing.
-
-**CLI parity:** `mill new [<name>] --from template:<id>|pattern:<id>|pipeline:<p>|describe:"…"|<file>|<url>|gh:…|- --agent claude/sonnet --effort medium --steps ws,work,check,pr --trigger "cron 0 3 * * *" --budget medium --on-failure gh.issue --allow gh.pr --scope project --then dry-run`. `--dry-run` prints the YAML, lint and estimate and writes nothing.
+**CLI parity:** `mill new <name> [--scope project|user]`.
 
 #### First-run setup (`mill setup`)
 
@@ -901,7 +322,7 @@ The first `mill` on a new machine runs setup right after the boot splash (§18.1
 3. **Shell:** offers completion and the `≋` prompt segment for your shell, showing the exact lines before adding them.
 4. **Trusted folders:** asks where agents may skip folder-trust prompts. Refuses `/`, your home folder, relative paths and `..`.
 5. **Starter plugins:** offers `mill/github` and `mill/slack`, and `mill/rex` if rex is installed.
-6. **Example:** writes `.mill/pipelines/hello.mill.yaml`, a two-step pipeline you can dry-run at once.
+6. **Example:** writes `.mill/pipelines/hello.mmd` and `hello.lua`, a two-step pipeline you can dry-run at once.
 7. **Daemon:** starts `milld`.
 
 `--yes` accepts every default, `--preview` prints what it would do and changes nothing, and `--force` overwrites an existing `init.lua` (after backing it up).
@@ -939,7 +360,7 @@ The first `mill` on a new machine runs setup right after the boot splash (§18.1
 `S` (or `:settings`) opens the settings page over the board. It's a view of the settings registry (§19.6), so every setting appears here automatically, with its type, default, help text and validation. Nothing is hidden in a file you have to find.
 
 **Layout**
-- **Left:** sections, navigated like the board (`j`/`k`, relative line numbers): General, Runs, Agents, Drafter, Plugins, Appearance, Sound, Gateway, Advanced.
+- **Left:** sections, navigated like the board (`j`/`k`, relative line numbers): General, Runs, Agents, Plugins, Appearance, Sound, Gateway, Advanced.
 - **Right:** one row per setting: name, current value, and a short note of the choices. The selected row's help text, default and source sit on the bottom line.
 - **Statusline:** the `SETTINGS` mode, the setting id under the cursor (`sound.set`), and the file changes are written to.
 
@@ -960,8 +381,6 @@ The first `mill` on a new machine runs setup right after the boot splash (§18.1
 - A value set in `init.lua`, a project file, an environment variable or a flag is shown with its source (`init.lua:9`) and can't be changed here, because the higher layer would override it anyway. `gd` takes you to it.
 - Invalid values are refused with the same error format as everywhere else (§29), and the old value stays.
 - Every setting on the page is also reachable as `mill config get|set <id>`.
-
-**Drafter section.** The `drafter.*` settings (§19.6) with a status row on top: `ollama ✓ 127.0.0.1:11434 · llama3.2:3b · 3 models pulled`, or why it is unavailable (`✗ unreachable · describe uses keywords`, `M2212`). `enter` on `drafter.model` opens a picker of the models Ollama reports as pulled (`/api/tags`), with their size; `h`/`l` cycles them. `c` checks Ollama again now. With `drafter.backend` set to `agent`, `drafter.agent` picks the registry agent and model; with `off`, the other rows are dim.
 
 
 ### 18.11 Sound
@@ -988,10 +407,8 @@ mill makes small sounds as you use it and as runs progress, so you can follow wh
 | | `open`, `back` | Opening a screen, pipeline or run; going back |
 | | `toggle` | Switching a setting, folding, changing a filter |
 | | `error` | Any error shown in the statusline |
-| Editing | `place` | Adding a node on the canvas |
-| | `connect`, `disconnect` | Making or removing an edge |
-| | `save` | A pipeline was saved |
-| | `lint_ok`, `lint_fail` | Lint passed / found problems |
+| Pipelines | `save` | A pipeline file was saved and the view re-rendered (§18.7) |
+| | `lint_ok`, `lint_fail` | Validation passed / found problems |
 | Runs | `run_start` | A run started (by you or a trigger) |
 | | `node_done` | A node finished |
 | | `retry` | A node is retrying |
@@ -1032,7 +449,7 @@ After 5 minutes (`screensaver.after_minutes`) with no key or mouse event, the sc
 - **Same size as rex's.** The logo is one line of normal text, the mark and the name (`≋ mill`), the same size and placement as rex's `∴ rex`. It isn't a large banner or block letters. Both tools' screensavers look like a matched pair.
 - **Live counts.** Daemon events keep the counts current. `failed` shows in red while above zero; everything else stays dim. While the daemon is unreachable, the reconnect status shows under the counts.
 - **Waking is safe.** Any key or mouse event (click, wheel) brings the screen back, and that key or click does nothing else. An `enter`, `R` or `ctrl+c` that wakes mill never opens, reruns or quits anything, and a half-typed `dd` from before is dropped.
-- **Only when you're idle.** It only starts over the bare board. Popups, the editor, the wizard, settings, the command line and confirmations never time out, because there you're in the middle of something.
+- **Only when you're idle.** It only starts over the bare board. Popups, the pipeline view, a new pipeline's name prompt, settings, the command line and confirmations never time out, because there you're in the middle of something.
 - **Burn-in safe.** Once a minute it moves a little (at most 6 columns and 2 rows from the center). With `reduce_motion` on it stays centered.
 - **Costs nothing.** No CPU while idle: spinners stop and one timer fires at most once a minute. It plays no sound. The startup voice and run sounds are separate.
 - **Keep awake (macOS).** With `screensaver.keep_awake` on (the default), mill runs `/usr/bin/caffeinate -d -w <mill pid>` while the screensaver shows, so the display doesn't sleep. It's stopped when the screensaver goes away or the TUI exits, and `-w` ends it if mill dies. On other systems the setting does nothing. If macOS turns the display off sooner than `screensaver.after_minutes`, mill doesn't turn it back on, so set the minutes below the system's display timeout.
@@ -1075,7 +492,7 @@ Only a bare `mill` shows it. Subcommands, pipes, `--json` and anything not attac
   [  OK  ] parts.load          · 部品 · 41 built-in · 23 from plugins
   [ WARN ] plugins.verify      · 8 plugins · lock ok · notion: auth expired (M6202)
   [  OK  ] agents.probe        · claude · codex · gemini · ollama
-  [  OK  ] keymap.bind         · board + editor + wizard bindings ready
+  [  OK  ] keymap.bind         · board + view bindings ready
   [  OK  ] socket.resolve      · ~/.cache/mill/milld.sock
   [  OK  ] daemon              · already running · pid 48213
   [  OK  ] client.dial         · connected · 2ms
@@ -1117,7 +534,7 @@ The bracket characters are always grey; only the word inside is colored.
 | 1 | `log.init` | Opens the TUI log | the log path | WARN `logging to stderr` |
 | 2 | `paths.ensure` | Config and state folders exist and are private (0700) (§20) | `config + state dirs ok` | FAIL can't create or tighten them |
 | 3 | `tty.probe` | Size, color depth and locale | `124x34 · truecolor · en_US.UTF-8` | WARN non-UTF-8 locale (ASCII fallback) |
-| 4 | `config.load` | Loads `init.lua` and `settings.lua` (§19) | the files loaded | SKIP no `init.lua` yet (defaults) · WARN a Lua error such as `M8001` (defaults, shown under the board's header) |
+| 4 | `config.load` | Loads `init.lua` and `settings.lua` (§19). Lua config returns at M2, read by `milld`; before that, settings come from `MILL_*` variables only | the files loaded | SKIP no `init.lua` yet (defaults) · WARN a Lua error such as `M8001` (defaults, shown under the board's header) |
 | 5 | `project.trust` | Finds `.mill/` above the current folder and checks trust (§22) | `~/code/app · trusted` | SKIP no project here · WARN not trusted: config loaded data-only, pipelines disarmed (`M9101` · `mill trust .`) |
 | 6 | `theme.apply` | The color scheme | its name | SKIP default |
 | 7 | `audio.init` | Opens the audio device with the soundset, volume and voice settings | `soundset=millrace · vol=0.60 · voice=true` | SKIP muted, `off`, quiet hours or no audio device |
@@ -1125,14 +542,14 @@ The bracket characters are always grey; only the word inside is colored.
 | 9 | `parts.load` | The built-in parts registry merged with plugin parts | `部品 · 41 built-in · 23 from plugins` | FAIL built-ins corrupt · WARN a plugin's parts ignored (named) |
 | 10 | `plugins.verify` | Installed plugins match `mill.lock`; MCP servers reachable | `8 plugins · lock ok` | SKIP none installed · WARN a changed plugin is disabled (`M5301`), an MCP server needs a login (`M6202`) |
 | 11 | `agents.probe` | Agent CLIs from the registry on `PATH` (§11) | the agents found | WARN a pipeline uses an agent that isn't installed (`M6101`) |
-| 12 | `keymap.bind` | Default keys plus overrides from Lua | `board + editor + wizard bindings ready` | WARN a binding in `init.lua` is invalid (ignored) |
+| 12 | `keymap.bind` | Default keys plus overrides from Lua | `board + view bindings ready` | WARN a binding in `init.lua` is invalid (ignored) |
 | 13 | `socket.resolve` | The daemon socket path (§20): `$XDG_RUNTIME_DIR/mill/milld.sock` on Linux, else `~/.cache/mill/milld.sock` (always on macOS), or `MILL_SOCKET` | the path | FAIL no path can be resolved, or it's longer than the OS allows (`M7002`) |
 | 14 | `daemon` | `milld` answers on the socket; starts it if not | `already running · pid 48213` or `started · pid 48213 · 38ms` | FAIL `milld` missing or exits during startup |
 | 15 | `client.dial` | Connects to the socket | `connected · 2ms` | FAIL the socket disappeared |
 | 16 | `handshake` | `Hello`, versions, the first `Snapshot` (§16) | `接続 · mill-tui · milld 0.5.0` | FAIL version or protocol mismatch (`M7003`) |
 | 17 | `subscribe` | Opens the event stream | `受信中 · event stream open` | FAIL the daemon refused |
 | 18 | `snapshot.parse` | Counts from the snapshot | `7 pipelines · 1 failed · 2 running · 4 ready` | SKIP no pipelines yet |
-| 19 | `pipelines.lint` | The daemon's lint results for every pipeline | `配管 · 7 pipelines · lint clean` | SKIP none · WARN some have problems (counts plus the first one) |
+| 19 | `pipelines.lint` | The daemon's validation results for every pipeline (§7.8) | `配管 · 7 pipelines · lint clean` | SKIP none · WARN some have problems (counts plus the first one) |
 | 20 | `triggers.arm` | Triggers armed in `milld` (§13) | `水門 · 3 cron · 1 webhook · 1 git · next 03:00` | SKIP nothing to arm · WARN one couldn't arm, for example the webhook port is in use (`M4401`) |
 | 21 | `state.restore` | The saved selection, view and filter, or a `:bg` detach (§18.12) | `selected=nightly-sweep · view=all` | SKIP first run |
 | 22 | `renderer.warm` | Builds and caches styles | `styles cached` | |
@@ -1161,7 +578,7 @@ The splash only reports. It never fixes, installs or asks anything; that's `mill
   [  OK  ] parts.load          · 部品 · 41 built-in · 23 from plugins
   [ WARN ] plugins.verify      · 8 plugins · lock ok · notion: auth expired (M6202)
   [  OK  ] agents.probe        · claude · codex · gemini · ollama
-  [  OK  ] keymap.bind         · board + editor + wizard bindings ready
+  [  OK  ] keymap.bind         · board + view bindings ready
   [  OK  ] socket.resolve      · ~/.cache/mill/milld.sock
   [  ..  ] daemon              · starting milld ⠹
 ```
@@ -1187,7 +604,7 @@ The splash only reports. It never fixes, installs or asks anything; that's `mill
   [  OK  ] parts.load          · 部品 · 41 built-in · 23 from plugins
   [ WARN ] plugins.verify      · 8 plugins · lock ok · notion: auth expired (M6202)
   [  OK  ] agents.probe        · claude · codex · gemini · ollama
-  [  OK  ] keymap.bind         · board + editor + wizard bindings ready
+  [  OK  ] keymap.bind         · board + view bindings ready
   [  OK  ] socket.resolve      · ~/.cache/mill/milld.sock
   [ FAIL ] daemon              · milld not found
 
@@ -1230,7 +647,7 @@ The splash only reports. It never fixes, installs or asks anything; that's `mill
   [  OK  ] parts.load          · 部品 · 41 built-in
   [ SKIP ] plugins.verify      · no plugins yet
   [  OK  ] agents.probe        · claude · codex found on PATH
-  [  OK  ] keymap.bind         · board + editor + wizard bindings ready
+  [  OK  ] keymap.bind         · board + view bindings ready
   [  OK  ] socket.resolve      · ~/.cache/mill/milld.sock
   [  OK  ] daemon              · started · pid 48213 · 38ms
   [  OK  ] client.dial         · connected · 1ms

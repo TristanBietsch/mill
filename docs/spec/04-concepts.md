@@ -3,13 +3,13 @@
 | Term | Meaning |
 |---|---|
 | **board** | The TUI's one screen: every pipeline, one line each, in Failed, Running and Ready sections. |
-| **pipeline** | A named, versioned graph defined in a `*.mill.yaml` file. |
-| **node** | One step in a pipeline. It `uses` a part and configures it `with` settings. |
+| **pipeline** | A named, versioned graph: a Mermaid diagram `<name>.mmd` for its structure plus a spec file `<name>.lua` for its settings (§7). |
+| **node** | One step in a pipeline: a node in the diagram, with a spec keyed by its ID. The spec `uses` a part and configures it `with` settings. |
 | **part** | One capability the engine uses: a node type, trigger, runner, secrets backend, sink or artifact store. |
 | **plugin** | An installable, shareable package containing parts, MCP server and agent definitions, pipelines, prompts and config defaults (§9). |
 | **bundle** | A plugin that mostly contains pipelines; what `mill export` produces and `mill import` consumes. |
-| **port** | A named input or output on a node. The default ports are `in` and `out`. Branching parts add more (`true`/`false`, `case.*`, `default`, `else`, `exhausted`, `error`); a loop's body reads from its `body` port. |
-| **edge** | A connection from one port to another. It carries a stream of items. |
+| **port** | A named input or output on a node. The default ports are `in` and `out`. Branching parts add more (`true`/`false`, `case.*`, `default`, `else`, `exhausted`, `error`). In the diagram an edge label names the source's port (§7.4). |
+| **edge** | An arrow in the diagram from one node's port to another node. It carries a stream of items; a dotted edge (`-.->`) only orders (§7.4). |
 | **item** | One unit of data on an edge: a JSON value, plus optional files, a workspace reference and lineage metadata (§6). |
 | **artifact** | A file produced by a node. Stored by content hash and referenced from items. |
 | **workspace** | An isolated working directory (git worktree, temp dir or container volume) owned by a run or a node. |
@@ -21,8 +21,6 @@
 | **handoff** | A node that passes work to a person or another tool (an issue comment, a message, a ticket) and ends that branch. mill never waits for the answer. |
 | **agent** | An agent CLI described in the agent registry (§11). |
 | **budget** | Limits for a run: tokens, money, wall time, node count, concurrent agents. |
-| **pattern** | A small pre-wired group of nodes the editor inserts in one step, such as plan → check → handoff (§18.7.6). Patterns are YAML files. |
-| **sample** | Items pinned as a node's input, used for expression previews and single-node runs while editing (§18.7.12). |
 | **selector** | How a run is referenced on the CLI: full id, `pipeline#number`, or a short hex id. |
 | **pipe expression** | A one-line `a \| b \| c` pipeline written in the shell (§14). |
 

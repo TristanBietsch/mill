@@ -25,17 +25,17 @@ error[M1201]: pipeline "isue-to-pr" not found
   help: mill ls  ·  mill explain M1201
 ```
 
-**Lint and Lua diagnostics** point at the exact spot, with the source line and a caret:
+**Validation and Lua diagnostics** point at the exact spot, with the source line and a caret:
 
 ```
 error[M3012]: unknown node "plann" in expression
-   ┌─ .mill/pipelines/issue-to-pr.mill.yaml:41:13
+   ┌─ .mill/pipelines/issue-to-pr.lua:41:22
    │
-41 │       show: ${{ nodes.plann.item.plan }}
-   │                   ^^^^^ no node named "plann"
+41 │       show = "${{ nodes.plann.item.plan }}",
+   │                      ^^^^^ no node named "plann"
    │
    = did you mean: nodes.plan.item.plan
-   = help: mill lint --fix applies this suggestion
+   = help: mill validate --fix applies this suggestion
 ```
 
 ```
@@ -80,7 +80,7 @@ With `--json`, a failing command prints one JSON object on **stdout** (so script
     "code": "M3012",
     "class": "user",
     "message": "unknown node \"plann\" in expression",
-    "where": { "file": ".mill/pipelines/issue-to-pr.mill.yaml", "line": 41, "col": 13, "node": "scope" },
+    "where": { "file": ".mill/pipelines/issue-to-pr.lua", "line": 41, "col": 13, "node": "scope" },
     "suggestions": ["nodes.plan.item.plan"],
     "help": ["mill lint --fix"],
     "retryable": false,
@@ -100,16 +100,16 @@ Codes are `M` plus four digits, grouped by area. A code is never reused or renum
 |---|---|---|
 | `M0xxx` | Internal: a bug in mill | `M0001` unexpected internal error |
 | `M1xxx` | CLI, selectors, arguments | `M1201` pipeline not found · `M1203` ambiguous run selector · `M1301` unknown flag · `M1304` ambiguous command · `M1306` unknown command · `M1307` command belongs to another screen |
-| `M2xxx` | Files and pipelines | `M2002` not enough disk space (below 1 GiB free the scheduler stops starting work) · `M2101` YAML parse error · `M2201` conflicting edit (file changed since you loaded it) · `M2203` lint errors, not saved · `M2212` drafter unavailable (`M2212 drafter unavailable: ollama unreachable at 127.0.0.1:11434 · drafting with keyword rules`) · `M2301` not an importable file |
-| `M3xxx` | Lint and expressions | `M3012` unknown node in expression · `M3020` cycle outside a loop · `M3021` ambiguous input · `M3024` unreachable node · `M3030` branch port not connected · `M3101` CEL type mismatch · `M3204` destructive part not allowed · `M3206` waits for a person. The full list is in §18.7.9. |
+| `M2xxx` | Files and pipelines | `M2002` not enough disk space (below 1 GiB free the scheduler stops starting work) · `M2110` Mermaid syntax error · `M2111` Mermaid feature outside the v1 subset · `M2120` spec file error · `M2130` spec file missing · `M2201` conflicting edit (file changed since you loaded it) · `M2301` not an importable file |
+| `M3xxx` | Lint and expressions | `M3012` unknown node in expression · `M3020` cycle outside a loop · `M3060` node has no spec · `M3061` spec has no node · `M3062` branch edge has no label · `M3024` unreachable node · `M3030` branch port not connected · `M3101` CEL type mismatch · `M3204` destructive part not allowed · `M3206` waits for a person. The full list is in §7.8. Retired, never reused: `M2101` YAML parse error and `M3021` ambiguous input (ADR-057). |
 | `M4xxx` | Runs and scheduling | `M4101` budget exceeded · `M4108` run queue full · `M4201` node timed out · `M4301` crashed during daemon restart |
 | `M5xxx` | Parts and plugins | `M5101` plugin not found · `M5102` version conflict · `M5201` part failed · `M5301` checksum mismatch |
 | `M6xxx` | Agents | `M6101` agent CLI not installed · `M6201` rate limited · `M6202` auth expired · `M6301` output didn't match schema · `M6304` agent asked for input |
 | `M7xxx` | Daemon and protocol | `M7001` daemon unreachable · `M7007` run written by a newer mill · `M7002` socket path can't be resolved or is too long · `M7003` daemon older than client · `M7101` line too long |
-| `M8xxx` | Lua config | `M8001` Lua syntax error · `M8004` unknown setting · `M8101` hook error |
+| `M8xxx` | Config | `M8001` Lua syntax error · `M8004` unknown setting · `M8101` hook error |
 | `M9xxx` | Security, trust, secrets | `M9101` pipeline not trusted · `M9201` secret not declared · `M9202` secret missing · `M9301` path refused |
 
-The boot splash's codes (`M0002`, `M2001`, `M4401`, `M7002`, `M7004`, `M7006`) are listed with their fix hints in §18.13. The command line's (`M1302`–`M1308`) are in §18.5, and the wizard's (`M2211`–`M2213`, `M2301`–`M2309`, `M3050`) in §18.8; each has an explain page (§29.5).
+The boot splash's codes (`M0002`, `M2001`, `M4401`, `M7002`, `M7004`, `M7006`) are listed with their fix hints in §18.13. The command line's (`M1302`–`M1308`) are in §18.5; each has an explain page (§29.5). The wizard's drafter codes (`M2211`–`M2213`) went with the drafter (ADR-057).
 
 Plugins report their own codes namespaced by plugin (`linear/E_TEAM_NOT_FOUND`), and mill wraps them as the cause of an `M5201`.
 
@@ -145,7 +145,7 @@ Every error has a **class**. Retry policies, exit codes and the TUI all key off 
 
 | Class | Meaning | Retried by default | Exit code |
 |---|---|---|---|
-| `user` | Bad input: arguments, YAML, expressions, config | no | 5 |
+| `user` | Bad input: arguments, pipeline files, expressions, config | no | 5 |
 | `not_found` | Selector, pipeline, node, part or file doesn't exist | no | 2 |
 | `ambiguous` | Selector matches several things (the error lists them) | no | 3 |
 | `conflict` | Something changed underneath you (stale edit, slug taken) | no | 6 |
@@ -181,7 +181,7 @@ So a pipeline can say `retry: { on: [class:rate_limited] }` and have it work for
 
 - **Never modal, never steal focus.** An error from a `:` command echoes on the last row; any other error appears in the status line as one red line with its code: `M5201 linear.issue.create: team "ENGG" not found  gx explain`. It fades after a few seconds, or when you press a key.
 - **`:messages`** lists every error and warning from this session, newest first, the way vim does.
-- **Lint uses a quickfix list.** `:lint` fills it; `]e` / `[e` jump between problems in the editor, `!` (or `:copen`) shows the list, `ga` applies a fix and `gA` every safe one, and each problem node gets a red `✗` or amber `!` in its title and border (§18.7.9).
+- **Lint uses a quickfix list.** `:lint` fills it; `]e` / `[e` jump between problems, `!` (or `:copen`) shows the list, and each problem node gets a red `✗` or amber `!` in its title and border in the pipeline view (§18.7). The checks are in §7.8.
 - **Failed pipelines** show the cause as their row's text on the board. In the run popup the failed node's row is red; `enter` on it shows the full cause chain and the log lines around the failure. `gx` opens the explain page.
 - **Config errors** show as one line under the board's header until fixed: `init.lua:7 unknown setting "max_agents" (running previous config)`.
 
@@ -202,7 +202,7 @@ So a pipeline can say `retry: { on: [class:rate_limited] }` and have it work for
 
 ### 29.10 `mill doctor`
 
-`mill doctor` checks the whole setup and prints one line per check, with a fix command for each problem. It starts with the boot splash's steps (§18.13) in the same `[ STATUS ] step · finding` form, then goes deeper: daemon reachable and same version; config loads; every plugin present, pinned and unchanged; every agent in use is installed and signed in; the describe drafter (`drafter` row: OK `ollama · llama3.2:3b`, WARN `M2212` when Ollama is unreachable or has no usable model, SKIP with `drafter.backend = off`; never FAIL, since describe falls back to keyword rules); declared secrets resolve; workspace root writable; disk space for the run store; git and container runtimes available if used; gateway port free.
+`mill doctor` checks the whole setup and prints one line per check, with a fix command for each problem. It starts with the boot splash's steps (§18.13) in the same `[ STATUS ] step · finding` form, then goes deeper: daemon reachable and same version; config loads; every plugin present, pinned and unchanged; every agent in use is installed and signed in; declared secrets resolve; workspace root writable; disk space for the run store; git and container runtimes available if used; gateway port free.
 
 `mill doctor --bundle` writes a single archive for bug reports: versions, OS, effective settings with secrets stripped, the daemon log tail, and (if you name one) a run's event log. Everything goes through the redactor, and the command prints what it included before writing.
 

@@ -20,13 +20,14 @@ mill 1.0 is done when all four are true:
 |---|---|---|
 | Weekend prototype (finish the dogfood, merge) | M0 | 1 day of work, 3 nights of cron |
 | Real engine, `--local`, errors, config | M1 | 10 days |
-| Daemon, recovery, index, run commands | M2 | 10 days |
+| Mermaid pipelines: `.mmd` + Lua node specs, `validate`, `fmt`, `render`, live run diagram (D6, [mermaid.md](backend/mermaid.md)) | MM | 16 days |
+| Daemon, recovery, index, run commands, Lua config with reload (D6, mermaid.md Q1) | M2 | 11 days |
 | Code parts, worktrees, secrets, trust | M3 | 8 days |
 | cron, poll and manual triggers, MCP client | M4 | 8 days |
 | The CLI commands a daily user needs | M5-lite | 4 days |
 | Release: Homebrew tap, daemon at login, docs, soak | R (new) | 3 days of work, 7 days of soak |
 
-Total: about **44 focused days**. The two week-long soaks (M3 exit, 1.0 exit) run while the next work is built, so they add little calendar time.
+Total: about **61 focused days** (44 before D6). The two week-long soaks (M3 exit, 1.0 exit) run while the next work is built, so they add little calendar time.
 
 | Out of 1.0 (moves to 1.x, order decided after 1.0) | Was in |
 |---|---|
@@ -46,11 +47,11 @@ The rule: **a feature is in 1.0 only if one of the three dogfood pipelines uses 
 
 | Milestone | Cut to 1.x | Kept on purpose |
 |---|---|---|
-| M1 | Windows from the exit criteria (it still builds in CI, see D3); benchmarks beyond the ones `make check` gates | The error system, Lua config, retries, budgets, cancel: all needed for unattended runs |
-| M2 | Lua hooks in `milld` (`mill.on`); `mill watch` | Crash recovery, the index, `daemonctl` autostart |
+| M1 | Windows from the exit criteria (it still builds in CI, see D3); benchmarks beyond the ones `make check` gates; Lua config (E1, returns in M2 with `milld` reload) | The error system, settings from `MILL_*` variables, retries, budgets, cancel: all needed for unattended runs |
+| M2 | Lua hooks in `milld` (`mill.on`); `mill watch` | Crash recovery, the index, `daemonctl` autostart, Lua config (`init.lua`) loaded and reloaded by `milld` |
 | M3 | Any part the three pipelines do not call (decided in the M3 task plan against spec §7.5 and §26) | `git.worktree`, `agent.loop`, `gh.pr`, keychain secrets, project trust |
 | M4 | `schedule.once`, the `run` trigger, list parts no pipeline uses | `cron` with `catch_up`, `poll` with dedupe, the MCP client, circuit breakers |
-| M5-lite | Pipe expressions (`mill pipe`), the edit commands (`node`, `edge`, `yamledit`), `mill new`, `render`, `digest`, `cache`, `lua-types`, `mill mcp serve` | `ls`, `show`, `doctor`, `config`, `stats` (basic), `agent ls\|test`, `part ls\|info`, `trigger`, shell completion |
+| M5-lite | Pipe expressions (`mill pipe`), the YAML edit commands (`node`, `edge`, `yamledit`; gone with ADR-057), `digest`, `cache`, `lua-types`, `mill mcp serve` | `ls`, `show`, `doctor`, `config`, `stats` (basic), `agent ls\|test`, `part ls\|info`, `trigger`, shell completion |
 
 One thing is **pulled forward** from M11 into R: `mill daemon install` (launchd on macOS, systemd user unit on Linux). Without it the pipelines stop at the next reboot, and finish-line item 2 fails.
 
@@ -59,11 +60,12 @@ One thing 1.0 needs that M8 owned: disk use grows forever without retention. R s
 ## 3. Order
 
 ```
-M0 ──► M1 ──┬──► M2 ──► M4 ──► M5-lite ──► R ──► 1.0
-            └──► M3 ───────┘
+M0 ──► M1 ──► MM ──┬──► M2 ──► M4 ──► M5-lite ──► R ──► 1.0
+                   └──► M3 ───────┘
 ```
 
-- **Critical path:** M0, M1, M2, M4, M5-lite, R.
+- **Critical path:** M0, M1, MM, M2, M4, M5-lite, R.
+- **MM before M2** (D6). M2 freezes a run's pipeline files and hashes them; that design waits for the `.mmd` + `.lua` pair. M3 starts after MM too, so its pipelines are written in the new format.
 - **M3 runs beside M2.** The code parts need the parts protocol from M1, not the daemon. They run in their own worktree with `--local`. M4 needs both.
 - Each milestone gets a task plan (`backend/M<n>-<slug>.md`) written and reviewed before its first code, as M0 did. The task plan is written while the milestone before it is in review, so no day waits on a plan.
 
@@ -71,8 +73,9 @@ M0 ──► M1 ──┬──► M2 ──► M4 ──► M5-lite ──► R
 |---|---|---|
 | M0 | now | 3 nightly cron runs logged, `m0-findings.md` written, PR merged |
 | M1 | M0 merged; findings applied to the M1 task plan | Example suite passes with `--local` on macOS and Linux; `morning-brief-lite` in the crontab; budget and Ctrl-C tests green |
-| M2 | M1 merged | `kill -9 milld` mid-run recovers; `mill run` behaves the same with and without `--local` |
-| M3 | M1 merged | `nightly-vuln-sweep` full form runs nightly for a week; `issue-to-pr` opens a draft PR on a sandbox repo |
+| MM | M1 merged | Every example is a `.mmd` + `.lua` pair; YAML parser deleted; `mill validate` passes them; `mill render` draws them at 80 columns; `mill run` shows live node states in the diagram |
+| M2 | MM merged | `kill -9 milld` mid-run recovers; `mill run` behaves the same with and without `--local` |
+| M3 | MM merged | `nightly-vuln-sweep` full form runs nightly for a week; `issue-to-pr` opens a draft PR on a sandbox repo |
 | M4 | M2 and M3 merged | All three pipelines on mill's own triggers; the OS crontab is empty |
 | M5-lite | M4 merged | Every kept command has golden tests and a written doc page |
 | R | M5-lite merged | Finish line §1, all four items |
@@ -108,6 +111,7 @@ M0 ──► M1 ──┬──► M2 ──► M4 ──► M5-lite ──► R
 | D3 | Windows in 1.0 | Build and unit-test in CI, not in exit criteria, not released | Keep tier-2 exit criteria as in M1 (adds about 3 days across M1–M3) | **Build and unit-test in CI, not in exit criteria, not released** (user, 2026-12-06) |
 | D4 | Pipe expressions (`mill pipe`) | Cut to 1.x; `mill run --stdin` already makes mill a filter | Keep in M5-lite (adds about 3 days, a parser and a fuzz target) | **Cut to 1.x** (user, 2026-12-06) |
 | D5 | First 1.x step after 1.0 | Decide after two weeks of real use; candidates are the board (v0.2) and webhooks (M7) | Fix it now | |
+| D6 | Mermaid pipelines (owner brief, 2026-12-06) | The `.mmd` format, Lua node specs, validator, `fmt`, `render` and the live run diagram in 1.0, as milestone MM after M1 merges and before M2 is coded; the full-screen TUI stays 1.x | Format and validator in 1.0, renderer and live view in 1.x; everything in 1.x and ship 1.0 on YAML | **In 1.0, MM before M2** (owner, 2026-12-06) |
 
 D2–D4 are proposals. The plan assumes the defaults; none blocks M0 or the M1 task plan.
 

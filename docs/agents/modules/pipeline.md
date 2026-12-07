@@ -26,7 +26,7 @@ Parses `*.mill.yaml` with positions, lints, infers edges, and compiles to an imm
 ## Spec
 
 - [§7 Pipeline format](../../spec/07-pipeline-format.md#7-pipeline-file-format)
-- [§7.4 Edge inference](../../spec/07-pipeline-format.md#74-edge-inference)
-- [§7.7 Validation](../../spec/07-pipeline-format.md#77-validation-mill-lint)
+- [§7.4 Edge inference](../../spec/07-pipeline-format.md#74-the-diagram)
+- [§7.7 Validation](../../spec/07-pipeline-format.md#77-validation-mill-validate)
 
 When code exists, rewrite this file from the source: entry points, public surface, internal structure, side effects, tests, gotchas.

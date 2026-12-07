@@ -13,11 +13,11 @@ On `StartRun`, `milld` loads the pipeline at a fixed content hash, resolves part
 
 ### 15.3 Retries
 
-`retry: { max, backoff: "exp(2s, x2, max 5m)", on: [exit:1, class:transient, class:rate_limited] }`. A part's `Fail` message says whether the error is retryable. Non-idempotent parts are never retried automatically after a crash (§15.7), only after clean failures they mark retryable.
+`retry = { max = 2, backoff = "exp(2s, x2, max 5m)", on = { "exit:1", "class:transient", "class:rate_limited" } }`. A part's `Fail` message says whether the error is retryable. Non-idempotent parts are never retried automatically after a crash (§15.7), only after clean failures they mark retryable.
 
-- **Default policy.** A node without `retry` (and no `defaults.retry`) gets 2 retries on `transient` and `rate_limited` errors, with exponential backoff (honoring `retry_after` when the provider gives one), but only when the part is idempotent or marked the failure retryable. Side-effecting steps aren't re-run on a guess. `retry: { max: 0 }` turns it off.
+- **Default policy.** A node without `retry` (and no `defaults.retry`) gets 2 retries on `transient` and `rate_limited` errors, with exponential backoff (honoring `retry_after` when the provider gives one), but only when the part is idempotent or marked the failure retryable. Side-effecting steps aren't re-run on a guess. `retry = { max = 0 }` turns it off.
 - **Each retry is a new attempt** (§4): the failed attempt stays `failed`, and the next one waits out the backoff in `retrying`.
-- **Workspaces.** Before a retry, a node's workspace is reset to the snapshot taken before the failed attempt, so every attempt starts clean. `retry: { keep_workspace: true }` lets an agent continue from what the failed attempt left.
+- **Workspaces.** Before a retry, a node's workspace is reset to the snapshot taken before the failed attempt, so every attempt starts clean. `retry = { keep_workspace = true }` lets an agent continue from what the failed attempt left.
 
 ### 15.4 Caching
 
@@ -33,7 +33,7 @@ With `cache` on, a node-run's key is the hash of: part id and version, resolved 
 | `max_nodes` | Guards against runaway loops and fan-out. |
 | `max_agents` | Concurrent agent cap within the run. |
 
-`mill run --budget-tokens 500k` overrides from the CLI. Usage comes from `Usage` messages and agent `usage` detection. A model with no `price` in the registry (§11.1) records its cost as unknown, not zero; lint warns when a pipeline with `max_cost_usd` uses an unpriced model.
+`mill run --budget-tokens 500k` overrides from the CLI. Usage comes from `Usage` messages and agent `usage` detection. A model with no `price` in the registry (§11.1) records its cost as unknown, not zero; `mill validate` warns when a pipeline with `max_cost_usd` uses an unpriced model.
 
 ### 15.6 Cancellation and teardown
 
@@ -49,17 +49,17 @@ On startup, `milld` replays each unfinished run's event log:
 | `queued` / `pending` | n/a | Re-queued |
 | `working` | `resumable` | `Resume` with the last checkpoint |
 | `working` | `idempotent` | Re-run from the start |
-| `working` | neither | `crashed`. If the node has `on_error: fail`, the run ends `crashed` with `M4301` and keeps every finished node's output, so `mill rerun <run> --from <node>` continues from there. |
+| `working` | neither | `crashed`. If the node has `on_error = "fail"`, the run ends `crashed` with `M4301` and keeps every finished node's output, so `mill rerun <run> --from <node>` continues from there. |
 | `working` (terminal agent) | n/a | `crashed` (the PTY is gone). Its transcript is kept. |
 
 **Stopping the daemon is a crash.** `mill daemon stop` and `restart` don't wait for live node-runs and don't cancel them: `milld` stops granting slots and exits within seconds, and on the next start the table above applies. One path ("crash, don't guess") for every way the daemon goes away. `--drain` waits for live node-runs to finish first, up to 10 minutes (`shutdown.drain_timeout`), then stops the same way. Queued work survives either way and resumes after the restart.
 
 ### 15.8 Errors
 
-- A failed node with `on_error: fail` fails the run once no other branch can still produce outputs. With `policy.fail_fast` (default `true`) in-flight siblings are cancelled at once; with `false` they finish first (`false` is after 1.0: cut in C8, fail-fast is always on in 1.0).
-- `on_error: continue` emits nothing on `out` and lets downstream decide (their inputs may be empty).
+- A failed node with `on_error = "fail"` fails the run once no other branch can still produce outputs. With `policy.fail_fast` (default `true`) in-flight siblings are cancelled at once; with `false` they finish first (`false` is after 1.0: cut in C8, fail-fast is always on in 1.0).
+- `on_error = "continue"` emits nothing on `out` and lets downstream decide (their inputs may be empty).
 - An output (§7.2) that reads a node with no items is `null`.
-- `on_error: route` (after 1.0) sends an error item (`class`, `message`, `node`, `exit_code`, `stderr_tail`) to the node's `error` port.
+- `on_error = "route"` (after 1.0) sends an error item (`class`, `message`, `node`, `exit_code`, `stderr_tail`) to the node's `error` port.
 
 ### 15.9 Replay and re-runs
 

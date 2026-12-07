@@ -30,7 +30,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 
 ## ADR-004: Boring formats
 
-- **Date:** 2026-11-11 · **Status:** accepted
+- **Date:** 2026-11-11 · **Status:** accepted; the pipeline format part superseded by [ADR-057](#adr-057-mermaid-pipelines-with-lua-node-specs)
 - **Context:** People and LLMs must read and write every format mill uses.
 - **Decision:** JSONL on the wire and in run logs, YAML for pipelines, Lua for config, UTF-8 text, exit codes. No custom binary formats. Binary data on the wire is base64.
 - **Consequences:** The protocol is debuggable with `socat` and `jq`. Line length is capped (16 MiB).
@@ -70,11 +70,11 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 
 ## ADR-009: YAML pipelines plus a layout sidecar
 
-- **Date:** 2026-11-11 · **Status:** accepted
+- **Date:** 2026-11-11 · **Status:** superseded by [ADR-057](#adr-057-mermaid-pipelines-with-lua-node-specs)
 - **Context:** Pipelines must round-trip losslessly through the canvas editor and diff cleanly in git.
 - **Decision:** Pipelines are `*.mill.yaml` (plain data). Canvas positions live in `<name>.mill.layout.json`, safe to delete or gitignore. Lua-defined pipelines are allowed but read-only in the canvas and export as YAML.
 - **Consequences:** Moving a box never touches the pipeline file. CLI and TUI edits go through `SavePipeline` with a base hash and keep comments and key order.
-- **Source:** [spec §5.3](../spec/05-architecture.md#53-design-decisions), [§7.6](../spec/07-pipeline-format.md#76-layout-sidecar), [§19.7](../spec/19-config-lua.md#197-pipelines-in-lua-optional).
+- **Source:** [spec §5.3](../spec/05-architecture.md#53-design-decisions), [§7.6](../spec/07-pipeline-format.md#7-pipeline-file-format), [§19.7](../spec/19-config-lua.md#197-node-spec-files).
 
 ## ADR-010: CEL for expressions
 
@@ -226,7 +226,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Context:** Spec §7.4 made every reference a data edge, so `pr` in §7.5 would receive both `plan` and `review` items (backend S7, D9; editor decision 1).
 - **Decision:** Every reference orders. A node's input is `in:`, else explicit `edges:`, else the primary upstream: the referenced node every other referenced node is upstream of. No primary upstream is lint error `M3021` (ambiguous input), with `in:` and `merge` fixes. "Unreachable" moves from `M3021` to `M3024`.
 - **Consequences:** The editor draws inferred edges by the same rule the compiler uses.
-- **Source:** User decision 5. [spec §7.4](../spec/07-pipeline-format.md#74-edge-inference), [§18.7.3](../spec/18-tui.md#1873-how-the-graph-is-drawn), [§18.7.9](../spec/18-tui.md#1879-lint).
+- **Source:** User decision 5. [spec §7.4](../spec/07-pipeline-format.md#74-the-diagram), [§18.7.3](../spec/18-tui.md#187-pipeline-view), [§18.7.9](../spec/07-pipeline-format.md#78-checks).
 
 ## ADR-029: Fresh clones are disarmed
 
@@ -266,7 +266,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Context:** Editor decision 7: should `M3201` (agents, no `budget`) always be an error?
 - **Decision:** Error when the pipeline has any automatic trigger (anything but `manual`); warning when it only runs by hand.
 - **Consequences:** Differs from the editor plan's default (always error). Manual pipelines like best-of-3 save without a budget, with a warning.
-- **Source:** User decision 10. [spec §18.7.9](../spec/18-tui.md#1879-lint).
+- **Source:** User decision 10. [spec §18.7.9](../spec/07-pipeline-format.md#78-checks).
 
 ## ADR-034: Saving with lint errors
 
@@ -274,7 +274,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Context:** Editor decision 8.
 - **Decision:** `:w` refuses while there are errors (`M2203`); `:w!` saves, and a pipeline saved with errors keeps its triggers disarmed and can't run until lint passes. CLI edits need `--force`.
 - **Consequences:** A broken pipeline never runs unattended. The board shows `lint errors · e to fix`.
-- **Source:** User decision 11. [spec §18.7.9](../spec/18-tui.md#1879-lint).
+- **Source:** User decision 11. [spec §18.7.9](../spec/07-pipeline-format.md#78-checks).
 
 ## ADR-035: Pinned samples are committed files
 
@@ -282,7 +282,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Context:** Editor decision 12: where pinned samples live.
 - **Decision:** `.mill/samples/<pipeline>/<node>.jsonl`, committed with the pipeline. Pinning goes through the redactor, and lint warns (`M9208`) when a sample looks like it holds a secret.
 - **Consequences:** Samples are repeatable fixtures that travel with the repo.
-- **Source:** User decision 12. [spec §18.7.12](../spec/18-tui.md#18712-testing-while-you-build), [§18.7.9](../spec/18-tui.md#1879-lint).
+- **Source:** User decision 12. [spec §18.7.12](../spec/18-tui.md#187-pipeline-view), [§18.7.9](../spec/07-pipeline-format.md#78-checks).
 
 ## ADR-036: Dry run semantics
 
@@ -375,7 +375,7 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Context:** What the wizard does once the pipeline exists (wizard decision 6).
 - **Decision:** Create runs a dry run (once lint is clean; destructive steps never run in a dry run) and opens the editor with the states painted on the graph. "Open the editor" stays as the alternative on review.
 - **Consequences:** A new pipeline is seen working before it's edited.
-- **Source:** User decision. [spec §18.8](../spec/18-tui.md#188-wizards), [§18.7.12](../spec/18-tui.md#18712-testing-while-you-build).
+- **Source:** User decision. [spec §18.8](../spec/18-tui.md#188-wizards), [§18.7.12](../spec/18-tui.md#187-pipeline-view).
 
 ## ADR-047: Local-LLM drafter
 
@@ -435,3 +435,11 @@ ADR-001 to ADR-023 were recorded on 2026-11-11 from spec v2. ADR-024 to ADR-044 
 - **Decision:** The plan's defaults, accepted by the user: D31 event catalog and reducer in L1 (`core/event`, `core/fold`) · D32 `assemble` (L6) wires `milld` and `--local` · D33 directory decides layer (`lock`, `proc`, `redact` become L0 leaves; runner interface in `partproto`) · D34 `internal/archtest` + depguard + forbidigo enforce layering · D35 in-process metrics registry, OpenTelemetry/Prometheus only as optional sinks · D36 circuit breakers per agent (hold work queued, no retries spent) and per HTTP host (fail fast) · D37 no `mill backup` in v0 · D38 readers keep every shipped `log_v` decoder; newer → M7007 · D39 per-layer coverage floors · D40 CLI additions for stats/doctor/daemon logs/prune/daemon install · D41 stop granting below 1 GiB free (M2002), cap queued runs (M4108).
 - **Consequences:** Spec §27.4 paths follow the layered layout. The M0 plan already uses it.
 - **Source:** User decision. [open-decisions.md](../plans/backend/open-decisions.md).
+
+## ADR-057: Mermaid pipelines with Lua node specs
+
+- **Date:** 2026-12-06 · **Status:** accepted
+- **Context:** The owner's Mermaid brief (2026-12-06): a pipeline should be one diagram people can read and diff, drawn natively in the terminal. Numbered 057 because `main` already has ADR-055 and ADR-056.
+- **Decision:** A pipeline is a Mermaid flowchart `<name>.mmd`, the only source of its structure, plus a data-only Lua spec file `<name>.lua` keyed by node ID. There is no GUI builder, no Lua pipeline DSL and no JSON or YAML form; import and export move the pair. mill reads a strict v1 subset of Mermaid (`flowchart`/`graph` TD, TB, LR; rect, rounded, diamond = branch, stadium = start or end, subgraph = sub-pipeline; `-->`, `-.->` = order only, `-->|port|`; `%%` comments) and rejects anything else with its line and column. Every node needs a spec and every spec a node. Every cycle in the diagram is an error. The parser, the canonical printer and the renderer are written in Go for mill; no Node, browser or network. Owner answers Q1–Q13: [mermaid.md](../plans/backend/mermaid.md) §4.0.
+- **Consequences:** Supersedes ADR-009 and the pipeline part of ADR-004. `M2101` and `M3021` are retired; new codes `M2110`, `M2111`, `M2120`, `M2130`, `M3060`–`M3065`, `M3067`. The canvas editor (§18.7), the layout sidecar and the wizard's drafter are dropped. ADR-032's loop shape is decided again when the generic `loop` part is built (1.x). Lua node specs come now; Lua config returns at M2 (M1 decision E1 stands for M1). The format, `mill validate`, `mill render` and live run status are in 1.0 (headless-1.0 D6).
+- **Source:** Owner brief `exec/briefs/mill-mermaid-owner-brief.md`; [spec §7](../spec/07-pipeline-format.md#7-pipeline-file-format); [mermaid.md](../plans/backend/mermaid.md).

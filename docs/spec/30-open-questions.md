@@ -2,7 +2,7 @@
 
 1. **Item streams everywhere, or single values by default?** The spec uses streams (best fit for Unix pipes). Check that simple pipelines don't feel heavier because of it (`nodes.x.item` as the shorthand helps).
 2. **Built-in handoff targets:** which ship with v1 (GitHub comment and issue, Slack message, email draft, an external session manager adapter), and which are left to plugins?
-3. **How far to take keyboard graph editing** before saying "press `E` and edit the YAML"? **Resolved 2026-11-11:** as far as §18.7 goes. The editor plan's open decisions are all decided (`docs/plans/editor.md` §5) and applied in §18.7.
+3. **How far to take keyboard graph editing?** Resolved 2026-11-11 as the §18.7 editor. **Superseded 2026-12-06:** there is no graph editor. A pipeline is two text files you edit in `$EDITOR`, and `mill fmt` keeps the diagram canonical (ADR-057, §7).
 4. **Parts protocol transport:** stdio only, or also a socket for parts that run elsewhere (a part on another host)? Leaning stdio-only, with remote work going through runners.
 5. **WASM parts:** worth the complexity before v1, or wait for demand?
 6. **Pipe expression branching:** stay strictly linear, or add a small `tee`/`join` syntax?

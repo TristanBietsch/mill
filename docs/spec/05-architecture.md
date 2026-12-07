@@ -31,7 +31,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | **Server** | Socket listener, handshake, intent handlers, per-connection ordered event queues. |
-| **Pipeline loader** | Parse, validate (lint) and compile `*.mill.yaml` and pipe expressions into an execution graph. Watches pipeline directories and reloads on change. |
+| **Pipeline loader** | Parse the `.mmd` diagram, load the `.lua` spec file in the data-only sandbox, validate both, and compile them (or a pipe expression) into an execution graph. Watches pipeline directories and reloads on change. |
 | **Scheduler** | Ready-queue over the execution graph. Enforces concurrency caps and budgets. Decides when each node-run starts. |
 | **Part host** | Starts, pools, health-checks and stops part processes. Routes messages between the scheduler and parts. |
 | **Runner layer** | Executes node-runs in the right place. Owns process groups, PTYs, containers and SSH sessions. |
@@ -52,9 +52,9 @@ flowchart LR
 | Parts are processes, not in-process plugins | Any language, crash isolation, independent upgrades, easy sandboxing. In-process speed only matters for the few hot built-ins. |
 | Built-ins use the public parts protocol | Keeps the protocol honest and complete. Built-ins run in-process behind the same interface, and a loopback conformance suite proves they behave the same over the wire (`milld part serve <id>` runs one over stdio). Replacing a built-in takes an explicit override (§9.4). |
 | Event-sourced run log | Faithful replay, crash recovery, audit trail. The index can always be rebuilt. |
-| YAML pipelines + layout sidecar | Logic diffs stay clean. Moving a box on the canvas doesn't touch the pipeline file. |
+| Mermaid diagram + Lua spec file per pipeline | The diagram is the only source of structure, readable and diffable as text, and drawn by mill in the terminal. Settings live next to it as plain data keyed by node ID. No GUI builder (ADR-057, §7). |
 | CEL for expressions | Safe (no side effects, always terminates), typed, fast, widely known. |
-| Lua for config, YAML for pipelines | Config benefits from logic and comments. Pipelines must round-trip losslessly through the canvas editor, which needs plain data. |
+| Lua for config and node specs | Config benefits from logic and comments (it returns at M2, §19). Node spec files use Lua only as data, in a sandbox, and never build structure (§7.1). |
 | Lua for inline scripts and small parts | Tiny, embeddable, easy to sandbox. One extension language everywhere. |
 | Agent registry as Lua tables | New agent CLIs need no code. Works for tools that haven't been released yet. |
 | One package format for plugins and pipeline bundles | One install, trust and lock flow to learn. Sharing a pipeline brings its dependencies with it. |

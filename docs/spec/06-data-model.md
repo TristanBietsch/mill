@@ -13,7 +13,7 @@ The full item envelope (as parts see it):
 | `ws` | object or null | Workspace reference: `kind` (`git`, `dir`, `volume`), `path`, `repo`, `branch`, `base`. |
 | `meta` | object | Lineage: `run`, `node`, `index`, `parents` (ids of the items it came from), `ts`. |
 
-**Plain filters don't see the envelope.** A node using `io: plain` gets only `data` (one JSON value per line), or raw text lines with `io: text`. mill wraps their output back into envelopes and carries `files`, `ws` and lineage forward automatically. That's what makes `jq`, `grep`, `sed` and your own scripts work as steps unchanged.
+**Plain filters don't see the envelope.** A node using `io = "plain"` gets only `data` (one JSON value per line), or raw text lines with `io = "text"`. mill wraps their output back into envelopes and carries `files`, `ws` and lineage forward automatically. That's what makes `jq`, `grep`, `sed` and your own scripts work as steps unchanged.
 
 ### 6.2 Node modes
 
@@ -33,8 +33,8 @@ A workspace is where code-changing work happens.
 
 | Kind | Created by | Notes |
 |---|---|---|
-| `git` | `git.worktree` part, or `workspace: git` on a node | A new branch and worktree from a base ref. Isolated per run or per item. |
-| `dir` | `workspace: temp` | Scratch directory, removed at run end unless kept. |
+| `git` | `git.worktree` part, or `workspace = "git"` on a node | A new branch and worktree from a base ref. Isolated per run or per item. |
+| `dir` | `workspace = "temp"` | Scratch directory, removed at run end unless kept. |
 | `volume` | Container runner | Mounted into the container. |
 
 Workspaces travel on items (`ws`), so a later node can "continue in the same place." Cleanup policy: `on_success`, `always`, `never`, or `keep: 7d`.

@@ -1,6 +1,6 @@
 ## 13. Triggers
 
-Triggers are parts with the `trigger` capability. A pipeline can have several.
+Triggers are parts with the `trigger` capability. A pipeline can have several. They live in the spec file, in the `pipeline.on` table, keyed by trigger type (§7.2; a `webhook` example is in §7.5). The diagram never shows them.
 
 | Trigger | Config highlights |
 |---|---|
@@ -15,7 +15,7 @@ Triggers are parts with the `trigger` capability. A pipeline can have several.
 | `mcp` | Called as a tool by an MCP client (§23). |
 | `schedule.once` | Run at a specific time, then disable. |
 
-**Concurrency policy** (per pipeline, `on.concurrency`): `queue` (default), `skip` (drop new events while one is running), `replace` (cancel the running one), or `parallel: N`. Each event can carry a `dedupe` key; duplicate keys within `dedupe_window` are dropped.
+**Concurrency policy** (per pipeline, `pipeline.on.concurrency`): `queue` (default), `skip` (drop new events while one is running), `replace` (cancel the running one), or `parallel: N`. Each event can carry a `dedupe` key; duplicate keys within `dedupe_window` are dropped.
 
 **State.** Trigger state that has to survive restarts (last fire for `catch_up`, seen keys for `dedupe`, queued fires) lives in `~/.local/share/mill/triggers/<pipeline>/<trigger>.json` (§20).
 

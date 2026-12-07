@@ -7,11 +7,11 @@
 | **Plugin permissions** | Every plugin declares network hosts, filesystem access and destructive capabilities, shown at install. Enforced for Lua and WASM parts; enforced for executables when `plugins.sandbox = "container"` (§9.6). |
 | **Project Lua config** | A repo's `.mill/mill.lua` runs data-only until `mill trust .`. Hooks, commands and inline parts in untrusted project config are ignored (§19.5). |
 | **Exports** | `mill export` blocks anything that looks like a secret and flags machine-specific paths. Run history is never included unless asked, and then redacted (§9.9). |
-| **Isolation** | Code-changing nodes use a workspace by default. Writing to the main checkout needs `workspace: none` plus a confirmation on the first run. Untrusted pipelines can be forced onto the `container` runner by policy. |
-| **Destructive actions** | Parts flag capabilities as `destructive` (push, merge, send, delete, pay), and a node can mark itself `destructive: true` (§7.3). A pipeline can only use them if `policy.allow_destructive` lists them, or `mill lint` fails. `mill run --dry-run` runs `sh` and `exec` steps for real unless they're marked destructive, stubs agents, and has destructive parts report what they would have done (§17.10). |
+| **Isolation** | Code-changing nodes use a workspace by default. Writing to the main checkout needs `workspace = "none"` plus a confirmation on the first run. Untrusted pipelines can be forced onto the `container` runner by policy. |
+| **Destructive actions** | Parts flag capabilities as `destructive` (push, merge, send, delete, pay), and a node can mark itself `destructive = true` (§7.3). A pipeline can only use them if `policy.allow_destructive` lists them, or `mill validate` fails. `mill run --dry-run` runs `sh` and `exec` steps for real unless they're marked destructive, stubs agents, and has destructive parts report what they would have done (§17.10). |
 | **Paths** | Workspace roots, file parts and `trusted_dirs` refuse the filesystem root, the home folder itself, relative paths and `..`. |
 | **Network listeners** | The gateway is off by default and binds to localhost when on. Webhooks need a per-trigger token or signature check. Public exposure only through a tunnel or the hosted relay. |
-| **Sandboxes** | CEL is side-effect free. Lua is sandboxed by default. Container runner offers `network: none`. WASM parts (later) are sandboxed by design. |
+| **Sandboxes** | CEL is side-effect free. Lua is sandboxed by default, and node spec files always run in the data-only sandbox (§19.5). Container runner offers `network: none`. WASM parts (later) are sandboxed by design. |
 | **Logs and examples** | Example pipelines and test fixtures use synthetic data only. Never real names, emails, paths or tokens. |
 
 
