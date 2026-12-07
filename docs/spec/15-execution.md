@@ -27,7 +27,8 @@ With `cache` on, a node-run's key is the hash of: part id and version, resolved 
 
 | Limit | Behavior when hit |
 |---|---|
-| `max_tokens`, `max_cost_usd` | No new agent node-runs start. Running ones are asked to finish (`Cancel` after the grace period). The run ends `cancelled` with reason `budget` (exit 9, `M4101`), and the board counts it as failed (§4). |
+| `max_tokens` | Every live node-run is cancelled (`Cancel`, then killed after the grace period) and no new node-runs start. The run ends `cancelled` with reason `budget` (exit 9, `M4101`), and the board counts it as failed (§4). |
+| `max_cost_usd` | No new agent node-runs start. Running ones are asked to finish (`Cancel` after the grace period). The run ends `cancelled` with reason `budget` (exit 9, `M4101`), and the board counts it as failed (§4). |
 | `max_wall` | The run is cancelled with reason `budget`. It counts *active* time: time while an engine is running the run. A laptop asleep or a stopped daemon doesn't use it up. |
 | `max_nodes` | Guards against runaway loops and fan-out. |
 | `max_agents` | Concurrent agent cap within the run. |
@@ -57,7 +58,8 @@ On startup, `milld` replays each unfinished run's event log:
 
 - A failed node with `on_error: fail` fails the run once no other branch can still produce outputs. With `policy.fail_fast` (default `true`) in-flight siblings are cancelled at once; with `false` they finish first.
 - `on_error: continue` emits nothing on `out` and lets downstream decide (their inputs may be empty).
-- `on_error: route` sends an error item (`class`, `message`, `node`, `exit_code`, `stderr_tail`) to the node's `error` port.
+- An output (§7.2) that reads a node with no items is `null`.
+- `on_error: route` (after 1.0) sends an error item (`class`, `message`, `node`, `exit_code`, `stderr_tail`) to the node's `error` port.
 
 ### 15.9 Replay and re-runs
 

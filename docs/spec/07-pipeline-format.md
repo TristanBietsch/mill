@@ -21,7 +21,7 @@ A pipeline's id is its `name`, unique within its scope. Project scope shadows us
 | `outputs` | no | Named expressions that become the run's result. Written to stdout when the pipeline is used as a filter, and returned to callers (sub-pipelines, MCP, webhooks). |
 | `env` | no | Environment variables for every node, added to the allowlisted base environment (§12.1). |
 | `secrets` | no | The secret names this pipeline may use (§21). Anything not declared can't be resolved. |
-| `budget` | no | Run limits (§15.5). |
+| `budget` | no | Run limits (§15.5). In 1.0 the only key is `max_tokens`. |
 | `policy` | no | Safety rules: which destructive capabilities the pipeline may use (`allow_destructive`), allowed runners, network rules, `fail_fast` (default `true`: cancel in-flight siblings when a node fails, §15.8), `priority` (default 0, §15.2). |
 | `defaults` | no | Default `runner`, `retry`, `timeout`, `workspace` and `agent` settings for nodes. Without a `retry`, the default retry policy applies (§15.3). |
 | `nodes` | yes | Map of node id → node definition. |
@@ -36,14 +36,14 @@ A pipeline's id is its `name`, unique within its scope. Project scope shadows us
 | `in` | Where input items come from: an expression or a list of node ports. Defaults to the inferred upstream. |
 | `mode` | `batch`, `each` or `stream` (§6.2). |
 | `concurrency` | Max parallel node-runs in `each` mode. |
-| `when` | Expression. If false, the node-run is `skipped`. |
+| `when` | Expression, evaluated once per node, not per node-run, so `item` is not readable (use `filter` to gate items). If false, the node is `skipped`. |
 | `needs` | Extra ordering dependencies with no data flow. |
 | `runner` | Where to execute (§12). |
 | `workspace` | `inherit` (default), `git`, `temp`, or `none`. |
-| `retry` | `max`, `backoff`, `on` (exit codes or error classes), `keep_workspace`. Default: the policy in §15.3. |
+| `retry` | `max`, `backoff`, `on` (exit codes, error classes or error codes: `exit:1`, `class:transient`, `code:M4201`), `keep_workspace`. Default: the policy in §15.3. |
 | `timeout` | Wall-clock limit per node-run. |
 | `cache` | `true`, or a key expression. Reuse output when the key matches. |
-| `on_error` | `fail` (default), `continue`, or `route` (send to the `error` port). |
+| `on_error` | `fail` (default) or `continue`. `route` (send to the `error` port) arrives after 1.0. |
 | `discard` | Output ports whose items are dropped on purpose (`[false]`). Without it, an unconnected branch port is a lint warning (`M3030`). |
 | `output` | The schema the node's output items must match: the shorthand below, or a full JSON Schema object. |
 | `env` | Environment variables for this node, added after the pipeline's `env` (§12.1). The only way a secret reaches an `sh` or `exec` process. |

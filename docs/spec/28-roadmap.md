@@ -11,6 +11,8 @@
 | **v0.6: interop** | n8n import/export, `n8n.call`/`zapier.call` with callbacks, exports to mermaid and GitHub Actions, `external` runner adapters. | A real n8n workflow imports and runs. |
 | **v1: hosted** | Relay, remote runners, run viewer, registry, shared history. | A GitHub webhook runs a pipeline on a VPS while the laptop is closed. |
 
+**1.0** = v0 + the trigger and CLI subset in `docs/plans/headless-1.0.md`; phases v0.2 onward become 1.x.
+
 **Weekend prototype:** skip the daemon. A single `mill run` that parses YAML, runs `sh` and headless `agent` nodes in topological order, and pipes JSONL between them. That's enough to test the file format, the item model and the pipe ergonomics before building `milld`.
 
 **Milestones.** v0 is too big to build in one go. The backend plan splits it, and the phases above, into milestones that each end in something runnable (`docs/plans/backend/milestones.md`): M0 the weekend prototype, M1 the engine with `--local`, M2 the daemon, M3 the code parts, M4 the first triggers and the MCP client, and so on. Generic `loop`, `agent.fanout` and `agent.judge` come after the code parts; `agent.loop` covers fix-until-green before that. Remote and external runners, SSH workspace sync, the relay, the hosted registry and signatures stay late: nothing before v0.5 depends on them.
