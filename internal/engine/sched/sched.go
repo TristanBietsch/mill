@@ -30,12 +30,18 @@ type Request struct {
 }
 
 // Scheduler grants slots. The zero value is not usable; call New.
+//
+// Waiters are kept in one queue per pool list (a group), each sorted by
+// (Order, arrival). Waiters that name the same pools fit at the same time,
+// so only a group's head needs checking: a grant looks at one waiter per
+// group, not at every waiter.
 type Scheduler struct {
-	mu      sync.Mutex
-	pools   map[string]*pool
-	waiters []*waiter
-	seq     uint64
-	held    int
+	mu     sync.Mutex
+	pools  map[string]*pool
+	groups map[string]*group
+	nwait  int
+	seq    uint64
+	held   int
 }
 
 type pool struct {
@@ -46,12 +52,35 @@ type pool struct {
 type waiter struct {
 	req   Request
 	seq   uint64
+	sig   string
 	ready chan struct{} // closed when the request is granted
+}
+
+// group is the waiters that name the same pools, in service order. It is
+// never empty: it is dropped with its last waiter.
+type group struct {
+	q []*waiter
+}
+
+// before reports whether a is served before b.
+func before(a, b *waiter) bool {
+	if a.req.Order != b.req.Order {
+		return a.req.Order < b.req.Order
+	}
+	return a.seq < b.seq
+}
+
+func signature(r Request) string {
+	names := make([]string, len(r.Pools))
+	for i, p := range r.Pools {
+		names[i] = p.Name
+	}
+	return strings.Join(names, "\x00")
 }
 
 // New returns a Scheduler with the given fixed pools (name → size).
 func New(fixed map[string]int) *Scheduler {
-	s := &Scheduler{pools: make(map[string]*pool, len(fixed))}
+	s := &Scheduler{pools: make(map[string]*pool, len(fixed)), groups: map[string]*group{}}
 	for name, size := range fixed {
 		s.pools[name] = &pool{size: max(size, 1), fixed: true}
 	}
@@ -71,9 +100,9 @@ func (s *Scheduler) Acquire(ctx context.Context, r Request) (release func(), err
 			s.pools[p.Name] = &pool{size: max(p.Size, 1)}
 		}
 	}
-	w := &waiter{req: r, seq: s.seq, ready: make(chan struct{})}
+	w := &waiter{req: r, seq: s.seq, sig: signature(r), ready: make(chan struct{})}
 	s.seq++
-	s.waiters = append(s.waiters, w)
+	s.enqueueLocked(w)
 	s.grantLocked()
 	s.mu.Unlock()
 
@@ -95,55 +124,87 @@ func (s *Scheduler) Acquire(ctx context.Context, r Request) (release func(), err
 	}
 }
 
-// removeLocked takes w off the wait list. It reports true when w is not on
-// the list any more because it was granted.
-func (s *Scheduler) removeLocked(w *waiter) (granted bool) {
-	for i, x := range s.waiters {
-		if x == w {
-			s.waiters = append(s.waiters[:i], s.waiters[i+1:]...)
-			return false
-		}
+// enqueueLocked puts w in its group, after every waiter that is served
+// before it.
+func (s *Scheduler) enqueueLocked(w *waiter) {
+	g := s.groups[w.sig]
+	if g == nil {
+		g = &group{}
+		s.groups[w.sig] = g
 	}
-	return true
+	i := sort.Search(len(g.q), func(i int) bool { return before(w, g.q[i]) })
+	g.q = append(g.q, nil)
+	copy(g.q[i+1:], g.q[i:])
+	g.q[i] = w
+	s.nwait++
 }
 
-// grantLocked serves every waiter that fits, in (Order, arrival) order. A
-// waiter that does not fit is passed over, so a wide request never blocks
-// narrower ones behind it.
+// removeLocked takes w off its queue. It reports true when w is not queued
+// any more because it was granted.
+func (s *Scheduler) removeLocked(w *waiter) (granted bool) {
+	g := s.groups[w.sig]
+	if g == nil {
+		return true
+	}
+	i := sort.Search(len(g.q), func(i int) bool { return !before(g.q[i], w) })
+	if i == len(g.q) || g.q[i] != w {
+		return true
+	}
+	g.q = append(g.q[:i], g.q[i+1:]...)
+	s.nwait--
+	if len(g.q) == 0 {
+		delete(s.groups, w.sig)
+	}
+	return false
+}
+
+// grantLocked serves, again and again, the first waiter in (Order, arrival)
+// order that fits, until none does. A waiter that does not fit is passed
+// over, so a wide request never blocks narrower ones behind it.
 func (s *Scheduler) grantLocked() {
-	sort.SliceStable(s.waiters, func(i, j int) bool {
-		a, b := s.waiters[i], s.waiters[j]
-		if a.req.Order != b.req.Order {
-			return a.req.Order < b.req.Order
+	for {
+		var best *waiter
+		for _, g := range s.groups {
+			if h := g.q[0]; (best == nil || before(h, best)) && s.fitsLocked(h.req) {
+				best = h
+			}
 		}
-		return a.seq < b.seq
-	})
-	rest := s.waiters[:0]
-	for _, w := range s.waiters {
-		if !s.fitsLocked(w.req) {
-			rest = append(rest, w)
-			continue
+		if best == nil {
+			return
 		}
-		for _, p := range w.req.Pools {
+		g := s.groups[best.sig]
+		g.q[0] = nil
+		g.q = g.q[1:]
+		s.nwait--
+		if len(g.q) == 0 {
+			delete(s.groups, best.sig)
+		}
+		for _, p := range best.req.Pools {
 			s.pools[p.Name].used++
 		}
 		s.held++
-		close(w.ready)
+		close(best.ready)
 	}
-	for i := len(rest); i < len(s.waiters); i++ {
-		s.waiters[i] = nil
-	}
-	s.waiters = rest
 }
 
 func (s *Scheduler) fitsLocked(r Request) bool {
 	// A request naming a pool twice needs two of its slots.
-	need := make(map[string]int, len(r.Pools))
-	for _, p := range r.Pools {
-		need[p.Name]++
-	}
-	for name, n := range need {
-		if p := s.pools[name]; p.used+n > p.size {
+	for i, p := range r.Pools {
+		need, first := 1, true
+		for j, q := range r.Pools {
+			if q.Name != p.Name || j == i {
+				continue
+			}
+			if j < i {
+				first = false
+				break
+			}
+			need++
+		}
+		if !first {
+			continue
+		}
+		if pl := s.pools[p.Name]; pl.used+need > pl.size {
 			return false
 		}
 	}
@@ -159,8 +220,9 @@ func (s *Scheduler) dropIdleLocked(r Request) {
 			continue
 		}
 		wanted := false
-		for _, w := range s.waiters {
-			for _, wp := range w.req.Pools {
+		for _, g := range s.groups {
+			// Every waiter of a group names the same pools.
+			for _, wp := range g.q[0].req.Pools {
 				if wp.Name == p.Name {
 					wanted = true
 				}
@@ -209,7 +271,7 @@ func (s *Scheduler) InUse(name string) int {
 func (s *Scheduler) Waiting() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.waiters)
+	return s.nwait
 }
 
 // AssertDrained returns an error naming what is still held or waiting. Every
@@ -223,10 +285,10 @@ func (s *Scheduler) AssertDrained() error {
 			busy = append(busy, fmt.Sprintf("%s %d/%d", name, p.used, p.size))
 		}
 	}
-	if s.held == 0 && len(s.waiters) == 0 && len(busy) == 0 {
+	if s.held == 0 && s.nwait == 0 && len(busy) == 0 {
 		return nil
 	}
 	sort.Strings(busy)
 	return fmt.Errorf("sched: not drained: %d grants held, %d waiting, pools in use: %s",
-		s.held, len(s.waiters), strings.Join(busy, ", "))
+		s.held, s.nwait, strings.Join(busy, ", "))
 }
