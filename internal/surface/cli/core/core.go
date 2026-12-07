@@ -39,6 +39,11 @@ func (o IO) Explain(err error) {
 	_, _ = io.WriteString(o.Err, errs.Human(err)+"\n")
 }
 
+// Warn writes err's warning form to Err. It never decides an exit code.
+func (o IO) Warn(err error) {
+	_, _ = io.WriteString(o.Err, errs.Warning(err)+"\n")
+}
+
 // Line writes v to Out as one line of JSON, without HTML escaping.
 func (o IO) Line(v any) error {
 	var buf bytes.Buffer

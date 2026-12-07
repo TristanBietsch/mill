@@ -1,9 +1,7 @@
 # exceptions.txt — from  to  until  reason
 # Source: docs/plans/backend/layers.md §8.1. Every exception names the milestone that removes it.
 internal/surface/cli/local  internal/engine        M2  --local root wires the engine directly until assemble exists
-internal/surface/cli/local  internal/store         M2  same; offline `mill runs --store`
 internal/surface/cli/local  internal/parthost      M2  same
 internal/surface/cli/local  internal/parts         M2  same (M0 registers built-ins here)
-internal/surface/cli/local  internal/agents        M2  same
 internal/surface/cli/local  internal/runner        M2  same
 internal/surface/cli/local  internal/assemble      -   permanent from M2: the --local composition root (D32)

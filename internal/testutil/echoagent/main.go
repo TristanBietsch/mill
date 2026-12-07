@@ -13,6 +13,10 @@
 //	                             "429 rate limit, retry after <secs>s" to
 //	                             stderr and exit 1; later calls answer
 //	@echo:fail <exit> <text>     print <text> to stderr and exit <exit>
+//	@echo:spawn-child <secs> <pidfile>
+//	                             start "sleep <secs>" in the agent's own
+//	                             process group, write its pid to <pidfile>
+//	                             (via <pidfile>.tmp and a rename), wait for it
 //
 // rate-limit counts calls per node (MILL_RUN_ID, MILL_NODE_ID) with files
 // $TMPDIR/mill-echo-<run>-<node>.<k> created with O_EXCL, so concurrent
@@ -29,6 +33,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+
+	"github.com/TristanBietsch/mill/internal/proc"
 )
 
 type usage struct {
@@ -44,6 +50,7 @@ type reply struct {
 var (
 	rateLimitRe = regexp.MustCompile(`@echo:rate-limit (\d{1,6}) (\d{1,6})`)
 	failRe      = regexp.MustCompile(`@echo:fail (\d{1,3}) ([^\n]*)`)
+	spawnRe     = regexp.MustCompile(`@echo:spawn-child (\d{1,6}) (\S+)`)
 )
 
 func main() {
@@ -80,6 +87,9 @@ func directives(prompt string) {
 		fmt.Fprintln(os.Stderr, m[2])
 		os.Exit(code)
 	}
+	if m := spawnRe.FindStringSubmatch(prompt); m != nil {
+		spawnChild(m[1], m[2])
+	}
 	if m := rateLimitRe.FindStringSubmatch(prompt); m != nil {
 		n, _ := strconv.Atoi(m[1])
 		if takeSlot(n) {
@@ -105,4 +115,24 @@ func takeSlot(n int) bool {
 		}
 	}
 	return false
+}
+
+// spawnChild starts "sleep secs" in this process's group (no Setpgid, so a
+// group kill reaches it), writes its pid atomically and waits for it.
+func spawnChild(secs, pidfile string) {
+	child := proc.Command("sleep", secs) // not proc.Start: the child must stay in this process group
+	if err := child.Start(); err != nil {
+		fmt.Fprintln(os.Stderr, "echo agent:", err)
+		os.Exit(1)
+	}
+	tmp := pidfile + ".tmp"
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(child.Process.Pid)), 0o600); err != nil { //nolint:gosec // test helper
+		fmt.Fprintln(os.Stderr, "echo agent:", err)
+		os.Exit(1)
+	}
+	if err := os.Rename(tmp, pidfile); err != nil {
+		fmt.Fprintln(os.Stderr, "echo agent:", err)
+		os.Exit(1)
+	}
+	_ = child.Wait()
 }

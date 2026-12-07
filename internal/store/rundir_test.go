@@ -312,3 +312,31 @@ func TestWriteJSONFailureKeepsOldAndNoTmp(t *testing.T) {
 	}
 	noTmp(t, d.Path)
 }
+
+// TestStore_EventsAppendOnly (invariant 4): every append leaves the bytes
+// already in events.jsonl as they were and never shrinks the file.
+func TestStore_EventsAppendOnly(t *testing.T) {
+	d, _ := newDir(t)
+	path := filepath.Join(d.Path, "events.jsonl")
+	var prev []byte
+	for i := 0; i < 100; i++ {
+		var p event.Payload = event.NodeExpanded{Node: "n", Count: i}
+		switch i {
+		case 0:
+			p = event.RunCreated{LogV: 1}
+		case 99:
+			p = event.RunFinished{State: core.StateDone}
+		}
+		if _, err := d.Append("", p); err != nil {
+			t.Fatalf("append %d: %v", i, err)
+		}
+		cur, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(cur) <= len(prev) || !strings.HasPrefix(string(cur), string(prev)) {
+			t.Fatalf("append %d rewrote or shrank the log: %d bytes after %d", i, len(cur), len(prev))
+		}
+		prev = cur
+	}
+}

@@ -1,6 +1,6 @@
 # copied from rex f792f1b, trimmed for mill M0
 # Base linter set from rex; depguard and forbidigo rules from
-# docs/plans/backend/layers.md §8.2-8.3 (M0 subset). `github.com/TristanBietsch/mill/internal` is spelled
+# docs/plans/backend/layers.md §8.2-8.3 (M1 subset: rules for packages that exist; none for runner, workspace, secrets, daemon, gateway, assemble, cmd/milld yet). `github.com/TristanBietsch/mill/internal` is spelled
 # out in every rule because YAML has no string variables.
 version: "2"
 linters:
@@ -87,6 +87,58 @@ linters:
                   github.com/TristanBietsch/mill/internal/errs, github.com/TristanBietsch/mill/internal/clock, github.com/TristanBietsch/mill/internal/paths, github.com/TristanBietsch/mill/internal/mlog, github.com/TristanBietsch/mill/internal/version, github.com/TristanBietsch/mill/internal/metrics, github.com/TristanBietsch/mill/internal/lock, github.com/TristanBietsch/mill/internal/proc, github.com/TristanBietsch/mill/internal/redact, github.com/TristanBietsch/mill/internal/wire/jsonl,
                   github.com/TristanBietsch/mill/internal/core, github.com/TristanBietsch/mill/internal/partproto, github.com/TristanBietsch/mill/internal/wire/protocol, github.com/TristanBietsch/mill/internal/store,
                   modernc.org/sqlite, github.com/klauspost/compress]
+        L4-execution:
+          list-mode: lax
+          files: ["**/internal/engine/**", "**/internal/runner/**", "!**/internal/runner/remote/**",
+                  "!**/internal/runner/external/**", "**/internal/workspace/**", "**/internal/secrets/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/parthost, desc: "L4 may not import L5 (layers.md §3 rule 1); declare a port in engine"}
+            - {pkg: github.com/TristanBietsch/mill/internal/parts, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/agents, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/trigger, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/plugins, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/drafter, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/luaapi, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/config, desc: "config is data; take values from the composition root (rule 5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/wire/client, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/daemonctl, desc: "L4 may not import L5"}
+            - {pkg: github.com/TristanBietsch/mill/internal/daemon, desc: "L4 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/gateway, desc: "L4 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/assemble, desc: "L4 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/surface, desc: "L4 may not import L7"}
+        L4-engine-ports:
+          list-mode: lax
+          files: ["**/internal/engine/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/runner, desc: "engine reaches runners through engine.Runners (rule 2)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/workspace, desc: "engine reaches workspaces through engine.Workspaces (rule 2)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/secrets, desc: "engine reaches secrets through engine.SecretResolver (rule 2)"}
+        L5-integration:
+          list-mode: lax
+          files: ["**/internal/parthost/**", "**/internal/parts/**", "**/internal/agents/**", "**/internal/trigger/**",
+                  "**/internal/plugins/**", "**/internal/drafter/**", "**/internal/luaapi/**", "**/internal/config/**",
+                  "**/internal/wire/client/**", "**/internal/daemonctl/**", "**/internal/runner/remote/**",
+                  "**/internal/runner/external/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/daemon, desc: "L5 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/gateway, desc: "L5 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/assemble, desc: "L5 may not import L6"}
+            - {pkg: github.com/TristanBietsch/mill/internal/surface, desc: "L5 may not import L7"}
+        L5-config-is-data:
+          list-mode: lax
+          files: ["**/internal/config/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/engine, desc: "config is data (rule 5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/parthost, desc: "config is data (rule 5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/trigger, desc: "config is data (rule 5)"}
+            - {pkg: github.com/TristanBietsch/mill/internal/plugins, desc: "config is data (rule 5)"}
+        L7-cli-local-root:
+          list-mode: lax
+          files: ["**/internal/surface/cli/local/**", "!$test"]
+          deny:
+            - {pkg: github.com/TristanBietsch/mill/internal/daemon, desc: "--local never touches the daemon"}
+            - {pkg: github.com/TristanBietsch/mill/internal/gateway, desc: "--local never touches the gateway"}
+            - {pkg: github.com/TristanBietsch/mill/internal/surface/tui, desc: "the --local root has no UI"}
         L5-builtins-no-internals:
           list-mode: lax
           files: ["**/internal/parts/builtin/**", "!$test"]

@@ -10,9 +10,9 @@ import (
 	"reflect"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
-	"time"
+
+	"github.com/TristanBietsch/mill/internal/errs"
 )
 
 func runMain(t *testing.T, args ...string) (code int, stdout, stderr string) {
@@ -165,6 +165,46 @@ func TestMainRunBudgetExit(t *testing.T) {
 	}
 }
 
+// --local changes nothing in M1: the same exit codes and error.
+func TestMainRunBudgetExit_Local(t *testing.T) {
+	echoOnPath(t)
+	p, _ := pipelineFile(t, "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with: {agent: echo, prompt: \"a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens\"}\n")
+	if code, _, stderr := runMain(t, "run", p, "--local", "--budget-tokens", "1k"); code != 0 {
+		t.Fatalf("1k: exit code = %d, want 0\nstderr:\n%s", code, stderr)
+	}
+	code, _, stderr := runMain(t, "run", p, "--local", "--budget-tokens", "10")
+	if code != 9 || !strings.Contains(stderr, "M4101") {
+		t.Errorf("exit code = %d, want 9 with M4101\nstderr:\n%s", code, stderr)
+	}
+}
+
+// examples/budget-stop.mill.yaml stops on its own budget: exit 9.
+func TestMainRunBudgetStopExample(t *testing.T) {
+	echoOnPath(t)
+	t.Setenv("MILL_DATA_DIR", t.TempDir())
+	code, _, stderr := runMain(t, "run", "../../../examples/budget-stop.mill.yaml", "--local")
+	if code != 9 || !strings.Contains(stderr, "M4101") {
+		t.Errorf("exit code = %d, want 9 with M4101\nstderr:\n%s", code, stderr)
+	}
+}
+
+func TestParseRun_Local(t *testing.T) {
+	for _, args := range [][]string{{"--local", "p.mill.yaml"}, {"p.mill.yaml", "--local"}, {"p.mill.yaml", "--input", "a=1", "--local"}} {
+		f, err := parseRun(args)
+		if err != nil || !f.local || f.file != "p.mill.yaml" {
+			t.Errorf("parseRun(%v) = %+v, %v; want local and the file", args, f, err)
+		}
+	}
+	if f, err := parseRun([]string{"p.mill.yaml"}); err != nil || f.local {
+		t.Errorf("without the flag: %+v, %v", f, err)
+	}
+	_, err := parseRun([]string{"p.mill.yaml", "--lokal"})
+	e, ok := errs.As(err)
+	if !ok || e.Code != "M1301" || len(e.Suggestions) == 0 || e.Suggestions[0] != "--local" {
+		t.Errorf("--lokal: err = %v, want M1301 suggesting --local", err)
+	}
+}
+
 func TestMainRunBudgetJSONRecord(t *testing.T) {
 	echoOnPath(t)
 	p, _ := pipelineFile(t, "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with: {agent: echo, prompt: \"a prompt that is longer than ten bytes\"}\n")
@@ -228,47 +268,6 @@ func TestMainNoArgs(t *testing.T) {
 	}
 	if !strings.HasPrefix(stderr, "error[M1308]") {
 		t.Errorf("stderr = %q, want an M1308 error", stderr)
-	}
-}
-
-// TestMainRunSIGTERM covers SIGTERM (testscript's kill only sends INT and
-// KILL): the run ends cancelled, exit 1.
-func TestMainRunSIGTERM(t *testing.T) {
-	p, data := pipelineFile(t, "mill: 1\nname: z\nnodes:\n  nap:\n    uses: sh\n    with: {run: \"sleep 312\"}\n")
-	type result struct {
-		code   int
-		stderr string
-	}
-	done := make(chan result, 1)
-	go func() {
-		var out, errOut bytes.Buffer
-		code := Main([]string{"run", p}, strings.NewReader(""), &out, &errOut)
-		done <- result{code, errOut.String()}
-	}()
-	// Wait for the node to start: by then the signal handler is installed.
-	deadline := time.Now().Add(10 * time.Second) //nolint:forbidigo // test timeout
-	for {
-		evs, _ := filepath.Glob(filepath.Join(data, "runs", "*", "events.jsonl"))
-		if len(evs) == 1 {
-			if b, _ := os.ReadFile(evs[0]); bytes.Contains(b, []byte("NodeRunStarted")) {
-				break
-			}
-		}
-		if time.Now().After(deadline) { //nolint:forbidigo // test timeout
-			t.Fatal("node never started")
-		}
-		time.Sleep(20 * time.Millisecond) //nolint:forbidigo // poll in test
-	}
-	if err := syscall.Kill(syscall.Getpid(), syscall.SIGTERM); err != nil {
-		t.Fatal(err)
-	}
-	select {
-	case r := <-done:
-		if r.code != 1 || !strings.Contains(r.stderr, "cancelled · ") || strings.Contains(r.stderr, "context canceled") {
-			t.Errorf("code=%d stderr=%q", r.code, r.stderr)
-		}
-	case <-time.After(15 * time.Second): //nolint:forbidigo // test timeout
-		t.Fatal("run did not stop after SIGTERM")
 	}
 }
 

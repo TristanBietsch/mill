@@ -1,6 +1,7 @@
 package proc_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	"github.com/TristanBietsch/mill/internal/proc"
@@ -39,8 +40,8 @@ func TestExpandTilde(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{"~", env, "/step/home", true},
-		{"~/code/app", env, "/step/home/code/app", true},
+		{"~", env, filepath.FromSlash("/step/home"), true}, // Join uses the OS separator
+		{"~/code/app", env, filepath.FromSlash("/step/home/code/app"), true},
 		{"/abs/dir", env, "/abs/dir", true},
 		{"", env, "", true},
 		{"~user/x", env, "~user/x", true}, // only "~" and "~/" expand

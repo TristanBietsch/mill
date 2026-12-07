@@ -88,7 +88,6 @@
   "Name": "local",
   "Imports": [
     "github.com/TristanBietsch/mill/internal/engine",
-    "github.com/TristanBietsch/mill/internal/store",
     "github.com/TristanBietsch/mill/internal/parts/builtin/sh"
   ]
 }

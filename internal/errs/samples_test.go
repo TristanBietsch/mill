@@ -51,6 +51,9 @@ func samples() []*errs.Error {
 		errs.New("M3020", "cycle: scan → triage → scan").At(file, 8, 3).Src("  scan:"),
 		errs.New("M3021", `node "report" has two upstream nodes and no "in"`).At(file, 20, 3).
 			Src("  report:").WithHelp("in: [scan, triage]"),
+		errs.New("M3030", `port "false" of node "test" is not read by any node`).At(file, 22, 3).
+			Src("  test:").WithSpan(4).
+			WithHelp(`read it with "in: <node>.<port>", or ignore this warning: items sent there are dropped`),
 		errs.New("M3101", "expression ${{ 1 + }} failed: syntax error").At(file, 10, 17).
 			Src("      run: echo ${{ 1 + }}"),
 

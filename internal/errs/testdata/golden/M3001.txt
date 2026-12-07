@@ -2,5 +2,5 @@ error[M3001]: unknown key "retries" in node "scan"
    ┌─ nightly.mill.yaml:9:5
    │
  9 │     retries: 3
-   │
+   │     ^
   help: allowed keys: uses, with, in, io  ·  mill explain M3001

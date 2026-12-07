@@ -2,6 +2,6 @@ error[M3013]: unknown input "rpo" in expression
    ┌─ nightly.mill.yaml:10:17
    │
 10 │       dir: ${{ inputs.rpo }}
-   │
+   │                 ^
   did you mean  inputs.repo
   help: mill explain M3013

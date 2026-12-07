@@ -194,3 +194,30 @@ func TestLocal_SettingWarning(t *testing.T) {
 		t.Fatalf("progress = %q", prog.String())
 	}
 }
+
+// TestLogs_ByteFaithful (invariant 5, the byte-faithful half): a step's
+// logs/<nr>.out.log and .err.log hold exactly the bytes it wrote: NUL, 0xff,
+// an ANSI colour sequence and invalid UTF-8 survive untouched.
+func TestLogs_ByteFaithful(t *testing.T) {
+	want := "\x00\xff \x1b[31mred\x1b[0m \xc3\x28 \xe2\x82\n"
+	raw := filepath.Join(t.TempDir(), "raw.bin")
+	if err := os.WriteFile(raw, []byte(want), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The step prints the raw bytes to both streams, then one JSON item.
+	file := write(t, "logs.mill.yaml", "mill: 1\nname: logs\nnodes:\n  a:\n    uses: sh\n    io: text\n    with:\n      run: |\n"+
+		"        cat '"+raw+"' >&2\n        cat '"+raw+"'\n")
+	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	for _, name := range []string{"a@1.out.log", "a@1.err.log"} {
+		got, err := os.ReadFile(filepath.Join(res.Dir, "logs", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, []byte(want)) {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

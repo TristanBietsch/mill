@@ -35,8 +35,9 @@ func (f fakeParts) IDs() []string {
 
 var parts = fakeParts{
 	"sh": {ID: "sh"}, "agent": {ID: "agent", Flags: partproto.Flags{Agent: true}}, "stdout": {ID: "stdout"},
-	"if":  {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
-	"map": {ID: "map", PerItem: []string{"expr"}},
+	"if":    {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
+	"map":   {ID: "map", PerItem: []string{"expr"}},
+	"check": {ID: "check", Out: []string{"true", "false"}},
 }
 
 // ins renders a node's inputs as "a b.true".
@@ -294,8 +295,8 @@ nodes:
 	if e.Code != "M3012" {
 		t.Fatalf("code %s", e.Code)
 	}
-	if e.Where.Line != 10 || e.Where.Col != 17 {
-		t.Errorf("pos %d:%d, want 10:17", e.Where.Line, e.Where.Col)
+	if e.Where.Line != 10 || e.Where.Col != 27 || e.Where.Span != 5 {
+		t.Errorf("pos %d:%d span %d, want 10:27 span 5 (under plann)", e.Where.Line, e.Where.Col, e.Where.Span)
 	}
 	if strings.Join(e.Suggestions, "; ") != "nodes.plan" {
 		t.Errorf("suggestions %q", strings.Join(e.Suggestions, "; "))
@@ -327,11 +328,37 @@ nodes:
 
 func TestUnknownPart(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n")
-	if e.Code != "M3010" || e.Message != `unknown part "http"` || !strings.Contains(strings.Join(e.Help, " "), "parts: agent, if, map, sh, stdout") {
+	if e.Code != "M3010" || e.Message != `unknown part "http"` || !strings.Contains(strings.Join(e.Help, " "), "parts: agent, check, if, map, sh, stdout") {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
-	if e.Where.Line != 5 || e.Where.Col != 11 {
-		t.Errorf("pos %d:%d, want 5:11", e.Where.Line, e.Where.Col)
+	if e.Where.Line != 5 || e.Where.Col != 11 || e.Where.Span != 4 {
+		t.Errorf("pos %d:%d span %d, want 5:11 span 4", e.Where.Line, e.Where.Col, e.Where.Span)
+	}
+}
+
+// TestSpans pins the caret span (bytes from Col) of each code that has one.
+func TestSpans(t *testing.T) {
+	const head = "mill: 1\nname: t\ninputs:\n  repo: {type: string}\nnodes:\n  test: {uses: if}\n"
+	for _, c := range []struct {
+		name, src, code string
+		col, span       int
+	}{
+		{"M3001 key", "mill: 1\nname: t\nnodes:\n  a:\n    uses: sh\n    cache: 3\n", "M3001", 5, 5},
+		{"M3010 part id", "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n", "M3010", 11, 4},
+		{"M3011 port", head + "  b:\n    uses: sh\n    in: test.maybe\n", "M3011", 14, 5},
+		{"M3011 no out port", head + "  b:\n    uses: sh\n    in: test\n", "M3011", 9, 4},
+		{"M3012 name", head + "  b:\n    uses: sh\n    with:\n      run: echo ${{ nodes.plann.item }}\n", "M3012", 27, 5},
+		{"M3012 in", head + "  b:\n    uses: sh\n    in: [tes]\n", "M3012", 10, 3},
+		{"M3013 name", head + "  b:\n    uses: sh\n    with:\n      run: echo ${{ inputs.rpo }}\n", "M3013", 28, 3},
+	} {
+		spec, err := pipeline.Parse("t.mill.yaml", []byte(c.src))
+		if err == nil {
+			_, err = compile(spec)
+		}
+		e := asErr(t, err)
+		if e.Code != c.code || e.Where.Col != c.col || e.Where.Span != c.span {
+			t.Errorf("%s: %s col %d span %d, want %s col %d span %d (%s)", c.name, e.Code, e.Where.Col, e.Where.Span, c.code, c.col, c.span, e.Message)
+		}
 	}
 }
 
@@ -490,9 +517,9 @@ func TestBlockScalarPosition(t *testing.T) {
 	if e.Code != "M3012" {
 		t.Fatalf("code %s", e.Code)
 	}
-	// `        echo ${{ nodes.nope.item }}` is file line 9; `${{` is at col 14.
-	if e.Where.Line != 9 || e.Where.Col != 14 {
-		t.Errorf("pos %d:%d, want 9:14", e.Where.Line, e.Where.Col)
+	// `        echo ${{ nodes.nope.item }}` is file line 9; `nope` is at col 24.
+	if e.Where.Line != 9 || e.Where.Col != 24 || e.Where.Span != 4 {
+		t.Errorf("pos %d:%d span %d, want 9:24 span 4", e.Where.Line, e.Where.Col, e.Where.Span)
 	}
 	if e.Where.Source != "        echo ${{ nodes.nope.item }}" {
 		t.Errorf("source %q", e.Where.Source)
@@ -904,6 +931,22 @@ func TestParse_Retry(t *testing.T) {
 	}())
 	if e.Code != "M3001" || len(e.Help) == 0 || !strings.Contains(e.Help[0], "max, backoff, on") {
 		t.Errorf("unknown retry key: %+v", e)
+	}
+}
+
+// Item data in a check's `sh` is shell injection: refused, pointing at `exec`.
+func TestCompile_CheckShItem(t *testing.T) {
+	const head = "mill: 1\nname: t\ninputs:\n  x: {}\nnodes:\n  a: {uses: sh}\n  c:\n    uses: check\n    in: a\n    with:\n"
+	spec, err := pipeline.Parse("t.mill.yaml", []byte(head+"      sh: grep ${{ item.title }} f.txt\n"))
+	if err == nil {
+		_, err = compile(spec)
+	}
+	e, ok := errs.As(err)
+	if !ok || e.Code != "M3101" || e.Where.Line != 11 || len(e.Help) == 0 || !strings.Contains(e.Help[0], "exec") {
+		t.Fatalf("err = %v, want M3101 at line 11 naming exec", err)
+	}
+	for _, sh := range []string{"grep ${{ inputs.x }} f.txt", "make check"} {
+		mustCompile(t, head+"      sh: "+sh+"\n")
 	}
 }
 

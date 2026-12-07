@@ -29,10 +29,10 @@ error[M1201]: pipeline "isue-to-pr" not found
 
 ```
 error[M3012]: unknown node "plann" in expression
-   ┌─ .mill/pipelines/issue-to-pr.lua:41:22
+   ┌─ .mill/pipelines/issue-to-pr.lua:41:25
    │
 41 │       show = "${{ nodes.plann.item.plan }}",
-   │                      ^^^^^ no node named "plann"
+   │                         ^^^^^ no node named "plann"
    │
    = did you mean: nodes.plan.item.plan
    = help: mill validate --fix applies this suggestion

@@ -2,6 +2,6 @@ error[M3010]: unknown part "sj"
    ┌─ nightly.mill.yaml:9:11
    │
  9 │     uses: sj
-   │
+   │           ^
   did you mean  sh
   help: mill explain M3010
