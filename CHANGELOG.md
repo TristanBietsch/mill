@@ -31,6 +31,8 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `MILL_MAX_CONCURRENT_NODES` (default 16) and `MILL_MAX_CONCURRENT_AGENTS` (default 4) set how many steps and agent calls run at once. A bad value stops the run before it starts (`M8002`, exit 5); a misspelt `MILL_*` name close to one of them prints a warning.
 - `examples/retry-rate-limit.mill.yaml`.
 
+- A terminal diagram renderer for pipelines (`internal/render`, no command uses it yet): a layered layout drawn with box-drawing characters, top to bottom or left to right, that fits 80 columns by narrowing cards, wrapping labels and tightening gaps. A diagram that still does not fit is drawn whole and shown through a window that pans. Node states draw as a glyph in the card's title (`✓ ✗ ↻ ⠋ ○ –`) with rex's colors, and no color under `NO_COLOR`.
+
 ### Changed
 
 - claude runs with `--tools Read,Grep,Glob --strict-mcp-config --restricted`: only tools that read, no MCP servers, and no user, project or local settings files (so no hooks or plugins). A pipeline that needs claude to write files cannot do it in 1.0.

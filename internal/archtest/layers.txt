@@ -17,6 +17,7 @@ internal/wire/protocol 1
 internal/expr 2
 internal/schema 2
 internal/pipeline 2
+internal/render 2
 internal/store 3
 internal/engine 4
 internal/runner 4

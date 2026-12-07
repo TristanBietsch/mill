@@ -1,0 +1,31 @@
+# width=80 canvas=38x30
+          ┌ collect_rel… ─┐
+          │gather the     │
+          │merged pull    │
+          │requests since…│
+          └───────┬───────┘
+                  │
+                  ▼
+          ╭ summarize ────╮
+          │summarize every│
+          │change into one│
+          │short paragrap…│
+          ╰───────┬───────╯
+                  │
+                  ▼
+          ┌ review ───────┐
+          │◇ does the     │
+          │  summary      │
+          │  follow the…  │
+          └───┬───────┬───┘
+ approved_by… │       │ needs_more_…
+        ┌─────┘       └──────┐
+        ▼                    ▼
+┌ publish ──────┐    ┌ revise ───────┐
+│internationaliz│    │rewrite the    │
+│ationlocalizati│    │paragraphs the │
+│onpipeline     │    │reviewer…      │
+└───────┬───────┘    └───────┬───────┘
+        └──────────┬─────────┘
+                   ▼
+          ( finished publi… )
