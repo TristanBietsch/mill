@@ -35,8 +35,9 @@ func (f fakeParts) IDs() []string {
 
 var parts = fakeParts{
 	"sh": {ID: "sh"}, "agent": {ID: "agent", Flags: partproto.Flags{Agent: true}}, "stdout": {ID: "stdout"},
-	"if":  {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
-	"map": {ID: "map", PerItem: []string{"expr"}},
+	"if":    {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
+	"map":   {ID: "map", PerItem: []string{"expr"}},
+	"check": {ID: "check", Out: []string{"true", "false"}},
 }
 
 // ins renders a node's inputs as "a b.true".
@@ -327,7 +328,7 @@ nodes:
 
 func TestUnknownPart(t *testing.T) {
 	e := compileErr(t, "mill: 1\nname: t\nnodes:\n  a:\n    uses: http\n")
-	if e.Code != "M3010" || e.Message != `unknown part "http"` || !strings.Contains(strings.Join(e.Help, " "), "parts: agent, if, map, sh, stdout") {
+	if e.Code != "M3010" || e.Message != `unknown part "http"` || !strings.Contains(strings.Join(e.Help, " "), "parts: agent, check, if, map, sh, stdout") {
 		t.Errorf("got %s: %s", e.Code, e.Message)
 	}
 	if e.Where.Line != 5 || e.Where.Col != 11 || e.Where.Span != 4 {
@@ -930,6 +931,22 @@ func TestParse_Retry(t *testing.T) {
 	}())
 	if e.Code != "M3001" || len(e.Help) == 0 || !strings.Contains(e.Help[0], "max, backoff, on") {
 		t.Errorf("unknown retry key: %+v", e)
+	}
+}
+
+// Item data in a check's `sh` is shell injection: refused, pointing at `exec`.
+func TestCompile_CheckShItem(t *testing.T) {
+	const head = "mill: 1\nname: t\ninputs:\n  x: {}\nnodes:\n  a: {uses: sh}\n  c:\n    uses: check\n    in: a\n    with:\n"
+	spec, err := pipeline.Parse("t.mill.yaml", []byte(head+"      sh: grep ${{ item.title }} f.txt\n"))
+	if err == nil {
+		_, err = compile(spec)
+	}
+	e, ok := errs.As(err)
+	if !ok || e.Code != "M3101" || e.Where.Line != 11 || len(e.Help) == 0 || !strings.Contains(e.Help[0], "exec") {
+		t.Fatalf("err = %v, want M3101 at line 11 naming exec", err)
+	}
+	for _, sh := range []string{"grep ${{ inputs.x }} f.txt", "make check"} {
+		mustCompile(t, head+"      sh: "+sh+"\n")
 	}
 }
 

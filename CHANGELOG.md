@@ -16,6 +16,7 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - Parts `exec`, `check`, `map`, `filter`, `if`, `assert`, `fail` and `noop`. `check` turns a command's exit code into a `true` or `false` branch without failing the run.
 - Named output ports: `in: node.port` reads one branch. A node whose branch got no items is skipped, with everything that only reads from it.
 - `examples/check-and-branch.mill.yaml`.
+- `check` refuses `${{ item… }}` in `with.sh` at compile time (`M3101`): item data in a shell script is injection. Use `argv` or the `exec` part.
 
 - Steps that do not depend on each other run at the same time. `mode: each` runs a step once per item, `concurrency` at a time, with the results in input order.
 - `when:` skips a step for the whole run; `on_error: continue` lets a run go on past a failed step; `needs:` orders steps without passing items.

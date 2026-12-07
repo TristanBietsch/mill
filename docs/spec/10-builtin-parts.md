@@ -7,7 +7,7 @@ All built-ins use the public parts protocol (§9.3) and can be replaced.
 |---|---|
 | `sh` | Run a shell command. stdin = input items (per `io`), stdout = output items. Non-zero exit fails the node unless `ok_codes` includes it. Unix runs `/bin/sh -c`; `shell: bash` (or any argv prefix) changes it. On Windows it uses `sh.exe` from Git for Windows, and fails with a clear error suggesting `exec` or `shell: pwsh` when that's missing. |
 | `exec` | Like `sh` but with an argv list (`with.argv`) and no shell. Safer for templated arguments. Takes `dir` and `ok_codes` like `sh`. |
-| `check` | Run a command as a pass/fail test: `with.sh` (a shell command) or `with.argv`, plus `dir` and `ok_codes`. Output: one item `{passed, exit_code, output}` (the last 64 KiB of combined output) on the `true` or `false` port. A command that fails is a result, not a node failure; only a command that cannot start fails the node. |
+| `check` | Run a command as a pass/fail test: `with.sh` (a shell command) or `with.argv`, plus `dir` and `ok_codes`. Output: one item `{passed, exit_code, output}` (the last 64 KiB of combined output) on the `true` or `false` port. A command that fails is a result, not a node failure; only a command that cannot start fails the node. `with.sh` cannot contain `${{ item… }}` (compile error `M3101`): item data in a shell script is injection; use `argv` or the `exec` part. |
 | `lua` | Sandboxed Lua transform over items. |
 
 ### 10.2 Data
