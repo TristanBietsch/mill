@@ -81,6 +81,13 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		if err != nil {
 			return nil, err
 		}
+		// Item data pasted into a shell script is shell injection (B7).
+		wm, _ := with.(map[string]any)
+		if tpl, ok := wm["sh"].(*expr.Template); ok && ns.Uses == "check" && tpl.Refs().Item {
+			p := posOr(ns.WithPos["sh"], ns.Pos)
+			return nil, s.errAt(codeExpr, "`check` `sh` cannot read `item`: item data would become shell syntax", p.Line, p.Col,
+				"use the `exec` part: its argv runs no shell")
+		}
 		compiledPerItem := make(map[string]any, len(perItem))
 		for _, k := range manifests[i].PerItem {
 			v, set := perItem[k]
