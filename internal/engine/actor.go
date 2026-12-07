@@ -867,9 +867,10 @@ func (a *actor) skipDownstreamOfFailures() {
 	}
 }
 
-// evalOutputs evaluates the pipeline's outputs. An output that reads a node
-// with no items (skipped, failed, never started) is null rather than an
-// error. With strict unset, any other error also gives null: outputs of a
+// evalOutputs evaluates the pipeline's outputs. An output whose failure can
+// only come from the nodes it reads, all of which have no items (skipped,
+// failed, never started), is null rather than an error; one that also reads a
+// node with items keeps its error. With strict unset, any other error also gives null: outputs of a
 // run that did not finish are best effort.
 func (a *actor) evalOutputs(strict bool) (map[string]any, error) {
 	outs := make(map[string]any, len(a.g.Outputs))
@@ -877,10 +878,11 @@ func (a *actor) evalOutputs(strict bool) (map[string]any, error) {
 	for _, o := range a.g.Outputs {
 		val, err := o.Expr.Eval(v)
 		if err != nil {
-			empty := false
-			for _, id := range o.Expr.Refs().Nodes {
-				if len(a.vars[id].Items) == 0 {
-					empty = true
+			ids := o.Expr.Refs().Nodes
+			empty := len(ids) > 0
+			for _, id := range ids {
+				if len(a.vars[id].Items) != 0 {
+					empty = false
 				}
 			}
 			if strict && !empty {
