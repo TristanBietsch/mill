@@ -1,0 +1,5 @@
+%% mill: 1
+flowchart LR
+    a[A]
+    b[B]
+    a --> b

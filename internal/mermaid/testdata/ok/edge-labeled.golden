@@ -1,0 +1,5 @@
+%% mill: 1
+flowchart TD
+    ok{Tests pass?}
+    sum(Summarize)
+    ok -->|true| sum

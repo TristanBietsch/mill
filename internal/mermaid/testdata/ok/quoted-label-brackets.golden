@@ -1,0 +1,6 @@
+%% mill: 1
+flowchart TD
+    a["run [x] | y"]
+    b("f(x)")
+    c{"is {x}?"}
+    d(["[done]"])

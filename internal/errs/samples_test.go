@@ -38,6 +38,13 @@ func samples() []*errs.Error {
 			At(file, 0, 0),
 		errs.New("M2101", "YAML parse error: mapping values are not allowed in this context").At(file, 12, 9).
 			Src("    run: echo: hi"),
+		errs.New("M2110", `the shape is not closed: expected ']'`).At("nightly.mmd", 4, 10).
+			Src("    fetch[Fetch feeds"),
+		errs.New("M2111", `the link "==>" is not in the v1 subset; use -->, -.-> or -->|port|`).At("nightly.mmd", 7, 11).
+			Src("    fetch ==> sum").
+			WithHelp("v1 reads: flowchart TD|LR, id[ ] id( ) id{ } id([ ]), subgraph … end, -->, -.->, -->|port|, %% comments"),
+		errs.New("M2302", "the diagram needs mill format 2; this mill reads format 1").At("nightly.mmd", 1, 10).
+			Src("%% mill: 2").WithHelp("upgrade mill"),
 
 		errs.New("M3001", `unknown key "retries" in node "scan"`).At(file, 9, 5).
 			Src("    retries: 3").WithHelp("allowed keys: uses, with, in, io"),

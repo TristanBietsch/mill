@@ -1,0 +1,5 @@
+%% mill: 1
+flowchart TD
+    a[a]
+    b[b]
+    a --> b

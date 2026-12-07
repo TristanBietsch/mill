@@ -1,0 +1,6 @@
+error[M2111]: the link "==>" is not in the v1 subset; use -->, -.-> or -->|port|
+   ┌─ nightly.mmd:7:11
+   │
+ 7 │     fetch ==> sum
+   │
+  help: v1 reads: flowchart TD|LR, id[ ] id( ) id{ } id([ ]), subgraph … end, -->, -.->, -->|port|, %% comments  ·  mill explain M2111

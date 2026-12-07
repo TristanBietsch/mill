@@ -15,6 +15,7 @@ internal/core 1
 internal/partproto 1
 internal/wire/protocol 1
 internal/expr 2
+internal/mermaid 2
 internal/schema 2
 internal/pipeline 2
 internal/store 3

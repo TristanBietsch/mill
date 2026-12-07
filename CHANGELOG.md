@@ -31,6 +31,8 @@ No code yet; mill is at the spec stage. The first code entries arrive with the w
 - `MILL_MAX_CONCURRENT_NODES` (default 16) and `MILL_MAX_CONCURRENT_AGENTS` (default 4) set how many steps and agent calls run at once. A bad value stops the run before it starts (`M8002`, exit 5); a misspelt `MILL_*` name close to one of them prints a warning.
 - `examples/retry-rate-limit.mill.yaml`.
 
+- A reader and canonical writer for Mermaid pipeline diagrams (`.mmd`, the v1 subset of spec §7.4), not yet wired to a command. Anything outside the subset is an error with its line and column: `M2110` (malformed), `M2111` (outside v1) or `M2302` (newer format), each with a `mill explain` page.
+
 ### Changed
 
 - claude runs with `--tools Read,Grep,Glob --strict-mcp-config --restricted`: only tools that read, no MCP servers, and no user, project or local settings files (so no hooks or plugins). A pipeline that needs claude to write files cannot do it in 1.0.

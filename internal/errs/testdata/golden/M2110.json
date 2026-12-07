@@ -1,0 +1,1 @@
+{"error":{"code":"M2110","class":"user","message":"the shape is not closed: expected ']'","where":{"file":"nightly.mmd","line":4,"col":10},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M2110"}}

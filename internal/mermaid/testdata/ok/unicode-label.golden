@@ -1,0 +1,5 @@
+%% mill: 1
+flowchart TD
+    a[Résumé 日本語 ✓]
+    b(München)
+    a -->|ok ✓| b

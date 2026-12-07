@@ -30,6 +30,9 @@ var codes = []Info{
 
 	{"M2003", ClassRefused, "cannot read or write a file"},
 	{"M2101", ClassUser, "YAML parse error"},
+	{"M2110", ClassUser, "diagram syntax error"},
+	{"M2111", ClassUser, "diagram feature outside the v1 subset"},
+	{"M2302", ClassUser, "the diagram needs a newer mill"},
 
 	{"M3001", ClassUser, "unknown key"},
 	{"M3002", ClassUser, "required key missing"},
