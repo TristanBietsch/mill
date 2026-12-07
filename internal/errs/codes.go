@@ -52,6 +52,10 @@ var codes = []Info{
 	{"M5203", ClassUser, "assertion failed"},
 
 	{"M6101", ClassNotFound, "agent CLI not installed"},
+	{"M6201", ClassRateLimited, "agent rate limited"},
+	{"M6202", ClassAuth, "agent not signed in"},
+	{"M6203", ClassTransient, "agent provider unavailable"},
+	{"M6204", ClassRateLimited, "agent usage limit reached"},
 	{"M6300", ClassAgent, "agent failed"},
 }
 

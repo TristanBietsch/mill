@@ -1,0 +1,1 @@
+{"error":{"code":"M6202","class":"auth","message":"agent \"claude\" is not signed in","where":{"node":"triage"},"suggestions":[],"help":["run claude once by hand to sign in"],"retryable":false,"cause":{"message":"Invalid API key · Please run /login"},"docs":"mill explain M6202"}}

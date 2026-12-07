@@ -17,7 +17,9 @@ const previewBytes = 200
 // ParseOutput extracts the final text and token usage from an agent's stdout.
 // stdout-text returns the trimmed stdout and zero usage. stdout-json reads
 // ResultPath (a string, required) and UsageIn/UsageOut (numbers, optional)
-// as dotted paths; unusable stdout is M6300 quoting its first 200 bytes.
+// as dotted paths; unusable stdout is M6300 quoting its first 200 bytes. A
+// document with is_error true is Normalize'd. The usage found is returned
+// even with an error, so a failed call's tokens still count.
 func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err error) {
 	switch e.Output {
 	case "stdout-text":
@@ -36,28 +38,63 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 			WithHelp("run the agent by hand with the same arguments to see what it prints")
 	}
 
+	doc, ok := decode(stdout)
+	if !ok {
+		return "", core.Usage{}, bad("stdout is not JSON")
+	}
+	usage.TokensIn = number(doc, e.UsageIn)
+	usage.TokensOut = number(doc, e.UsageOut)
+	if reason, isErr := errorResult(e, doc); isErr {
+		return "", usage, Normalize(e, "", reason)
+	}
+	v, ok := lookup(doc, e.ResultPath)
+	if !ok {
+		return "", usage, bad(fmt.Sprintf("no %q in stdout JSON", e.ResultPath))
+	}
+	text, ok = v.(string)
+	if !ok {
+		return "", usage, bad(fmt.Sprintf("%q in stdout JSON is not a string", e.ResultPath))
+	}
+	return text, usage, nil
+}
+
+// FailureInfo reads what a failed call left on stdout: its usage and, for
+// stdout-json, the ResultPath of an is_error document. It never fails.
+func FailureInfo(e Entry, stdout []byte) (usage core.Usage, errText string) {
+	if e.Output != "stdout-json" {
+		return core.Usage{}, ""
+	}
+	doc, ok := decode(stdout)
+	if !ok {
+		return core.Usage{}, ""
+	}
+	usage.TokensIn = number(doc, e.UsageIn)
+	usage.TokensOut = number(doc, e.UsageOut)
+	errText, _ = errorResult(e, doc)
+	return usage, errText
+}
+
+// decode reads the first JSON value in stdout, keeping numbers exact.
+func decode(stdout []byte) (any, bool) {
 	dec := json.NewDecoder(bytes.NewReader(stdout))
 	dec.UseNumber()
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
-		return "", core.Usage{}, bad("stdout is not JSON")
+		return nil, false
 	}
-	if m, isMap := doc.(map[string]any); isMap && m["is_error"] == true {
-		reason, _ := m[resultKey(e.ResultPath)].(string)
-		return "", core.Usage{}, errs.New("M6300", "%s reported an error: %s", e.ID, truncate(reason, previewBytes)).
-			WithHelp("run the agent by hand to check it is installed, signed in and has credit")
+	return doc, true
+}
+
+// errorResult is the ResultPath text of a document with is_error true. Only
+// such a document carries error text; any other result is transcript.
+func errorResult(e Entry, doc any) (string, bool) {
+	m, isMap := doc.(map[string]any)
+	if !isMap || m["is_error"] != true {
+		return "", false
 	}
-	v, ok := lookup(doc, e.ResultPath)
-	if !ok {
-		return "", core.Usage{}, bad(fmt.Sprintf("no %q in stdout JSON", e.ResultPath))
-	}
-	text, ok = v.(string)
-	if !ok {
-		return "", core.Usage{}, bad(fmt.Sprintf("%q in stdout JSON is not a string", e.ResultPath))
-	}
-	usage.TokensIn = number(doc, e.UsageIn)
-	usage.TokensOut = number(doc, e.UsageOut)
-	return text, usage, nil
+	v, _ := lookup(doc, e.ResultPath)
+	s, _ := v.(string)
+	return s, true
 }
 
 // lookup follows a dotted path through nested JSON objects.
@@ -93,12 +130,6 @@ func number(doc any, path string) int64 {
 		return 0
 	}
 	return i
-}
-
-// resultKey is the top-level key ResultPath starts with.
-func resultKey(path string) string {
-	k, _, _ := strings.Cut(path, ".")
-	return k
 }
 
 // truncate is the first n bytes of s, cut on a rune boundary.

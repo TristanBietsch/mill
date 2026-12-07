@@ -1,0 +1,1 @@
+you are signed in as <user>; the token expires next week

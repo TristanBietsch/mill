@@ -216,7 +216,7 @@ func TestAgentModelSyntax(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `"-p --output-format json --model haiku"`
+	want := `"-p --output-format json --tools Read,Grep,Glob --strict-mcp-config --model haiku"`
 	if string(a.Items[0]) != want || string(b.Items[0]) != want {
 		t.Fatalf("a = %s b = %s, want %s", a.Items[0], b.Items[0], want)
 	}
@@ -264,7 +264,7 @@ func TestAgentClaudePromptOnStdin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, want := string(argv), "-p\n--output-format\njson\n--model\nhaiku\n"; got != want {
+	if got, want := string(argv), "-p\n--output-format\njson\n--tools\nRead,Grep,Glob\n--strict-mcp-config\n--model\nhaiku\n"; got != want {
 		t.Errorf("argv = %q, want %q", got, want)
 	}
 }
@@ -273,19 +273,24 @@ func TestAgentClaudePromptOnStdin(t *testing.T) {
 func TestAgentClaudeIsError(t *testing.T) {
 	rec := fakeClaude(t, `{"type":"result","is_error":true,"result":"not signed in"}`)
 	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, map[string]string{"FAKE_REC": rec}))
-	e := wantCode(t, err, "M6300")
-	if !strings.Contains(e.Message, "claude reported an error: not signed in") {
-		t.Errorf("message = %q", e.Message)
+	e := wantCode(t, err, "M6202")
+	if e.Retryable || e.Message != `agent "claude" is not signed in` {
+		t.Errorf("message = %q retryable = %v, want our headline, not retryable", e.Message, e.Retryable)
 	}
 }
 
 func TestAgentBadWith(t *testing.T) {
+	// No agent on PATH: a case that gets past Build fails as M6101, never
+	// running a real agent.
+	t.Setenv("PATH", t.TempDir())
 	for name, with := range map[string]map[string]any{
 		"no agent":      {"prompt": "x"},
 		"no prompt":     {"agent": "echo"},
 		"empty prompt":  {"agent": "echo", "prompt": "  "},
 		"unknown agent": {"agent": "nope", "prompt": "x"},
-		"unknown model": {"agent": "claude/gpt", "prompt": "x"},
+		"unknown model": {"agent": "echo/gpt", "prompt": "x"},
+		"model typo":    {"agent": "claude/hiaku", "prompt": "x"},
+		"model flag":    {"agent": "claude", "model": "--dangerously-skip-permissions", "prompt": "x"},
 		"dir not str":   {"agent": "echo", "prompt": "x", "dir": 5},
 		"dir missing":   {"agent": "echo", "prompt": "x", "dir": "/no/such/dir"},
 	} {
