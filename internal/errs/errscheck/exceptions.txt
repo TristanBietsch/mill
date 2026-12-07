@@ -1,7 +1,9 @@
 # exceptions.txt — package  code  until  reason
 # A code created outside the layers its range allows (errors.md §2).
 # `until` is the M1 slice that removes the line, or - for a permanent one.
+# The test does not check `until`: it is advisory. A stale line (the package
+# no longer creates the code) does fail the test.
 internal/pipeline  M1210  -    the pipeline name rule is checked where the file is parsed
-internal/engine    M1309  M1c  required inputs are checked at run start until the compile step takes them
-internal/engine    M3101  M1c  runtime expression failures get an M4xxx code with the run actor
-internal/engine    M5101  M1c  unknown part at run start moves behind the PartSource port
+internal/engine    M1309  -    the engine checks required inputs at run start for every caller (local and, from M2, the daemon); no slice moves it (re-dated 2026-12-06, was M1c)
+internal/engine    M3101  -    a run-time expression failure keeps the expression code; spec §29.4 has no M4xxx code for it (re-dated 2026-12-06, was M1c)
+internal/engine    M5101  -    the engine's run-time guard for a part that vanished after compile, which uses M3010 (re-dated 2026-12-06, was M1c)

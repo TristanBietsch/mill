@@ -16,7 +16,10 @@ var builtins = map[string]Entry{
 		// --tools and --strict-mcp-config leave claude only built-in tools
 		// that read and no MCP servers; testdata/recorded holds the init
 		// line of a real call that shows it. That is what makes it ReadOnly.
-		HeadlessArgs: []string{"-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config"},
+		// --restricted ignores the user, project and local settings files,
+		// so the user's hooks and plugins do not run on each call or retry
+		// (E15).
+		HeadlessArgs: []string{"-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--restricted"},
 		Models: map[string][]string{
 			"haiku":  {"--model", "haiku"},
 			"sonnet": {"--model", "sonnet"},
@@ -25,8 +28,9 @@ var builtins = map[string]Entry{
 		ModelFlag:  "--model",
 		Output:     "stdout-json",
 		ResultPath: "result",
-		UsageIn:    "usage.input_tokens",
-		UsageOut:   "usage.output_tokens",
+		// input_tokens alone leaves out cached input, often nearly all of it.
+		UsageIn:  []string{"usage.input_tokens", "usage.cache_creation_input_tokens", "usage.cache_read_input_tokens"},
+		UsageOut: "usage.output_tokens",
 		// The prompt is untrusted (it can carry item data), so it goes on
 		// stdin where claude cannot parse it as a flag.
 		PromptStdin: true,
@@ -61,7 +65,7 @@ var builtins = map[string]Entry{
 		Command:     []string{"mill-echo-agent"},
 		Output:      "stdout-json",
 		ResultPath:  "result",
-		UsageIn:     "usage.input_tokens",
+		UsageIn:     []string{"usage.input_tokens"},
 		UsageOut:    "usage.output_tokens",
 		PromptStdin: true,
 		ReadOnly:    true,
@@ -86,6 +90,7 @@ func Get(id string) (Entry, bool) {
 	}
 	e.Command = slices.Clone(e.Command)
 	e.HeadlessArgs = slices.Clone(e.HeadlessArgs)
+	e.UsageIn = slices.Clone(e.UsageIn)
 	e.Errors = slices.Clone(e.Errors) // a *regexp.Regexp is safe to share
 	m := make(map[string][]string, len(e.Models))
 	for k, v := range e.Models {

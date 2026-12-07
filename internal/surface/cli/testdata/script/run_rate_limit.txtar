@@ -1,0 +1,19 @@
+# A rate-limited read-only agent is retried by the default policy (the
+# pipeline has no retry key): one RetryScheduled event and two node-runs for
+# the node. A guard `claude` that fails loudly comes first on PATH, so the
+# real claude can never run (PATH must keep testscript's own mill dir).
+chmod 755 guard/claude
+env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
+exec mill run $EXAMPLES/retry-rate-limit.mill.yaml --json
+stdout '"state":"done"'
+stdout '"answer":"echo: @echo:rate-limit 1 1 say hi"'
+stderr '↻ ask@2 retry .*\(class:rate_limited\)'
+exec sh -c 'cat data/runs/*/events.jsonl'
+stdout -count=1 '"type":"RetryScheduled"'
+stdout -count=2 '"type":"NodeRunStarted"'
+stdout '"type":"NodeRunFinished","nr":"ask@1".*"code":"M6201"'
+stdout '"type":"NodeRunFinished","nr":"ask@2".*"state":"done"'
+-- guard/claude --
+#!/bin/sh
+echo 'test bug: the real claude must never run' >&2
+exit 99

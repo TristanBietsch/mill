@@ -21,7 +21,7 @@ func TestBuildClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--model", "haiku"}
+	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--restricted", "--model", "haiku"}
 	if !slices.Equal(argv, want) || stdin != "hi" {
 		t.Fatalf("argv = %q stdin = %q, want %q and %q", argv, stdin, want, "hi")
 	}
@@ -33,7 +33,7 @@ func TestBuildNoModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config"}
+	want := []string{"claude", "-p", "--output-format", "json", "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--restricted"}
 	if !slices.Equal(argv, want) {
 		t.Fatalf("argv = %q, want %q", argv, want)
 	}
@@ -225,10 +225,10 @@ func TestParseClaudeRecorded(t *testing.T) {
 		t.Fatal(err)
 	}
 	text, u, err := agents.ParseOutput(e, out)
-	if err != nil || text != "ok" || u.TokensIn != 2 || u.TokensOut != 4 {
+	if err != nil || text != "ok" || u.TokensIn != 17966 || u.TokensOut != 4 {
 		t.Fatalf("text = %q usage = %+v err = %v", text, u, err)
 	}
-	if u, msg := agents.FailureInfo(e, out); u.TokensOut != 4 || msg != "" {
+	if u, msg := agents.FailureInfo(e, out); u.TokensIn != 17966 || u.TokensOut != 4 || msg != "" {
 		t.Fatalf("FailureInfo: usage = %+v text = %q", u, msg)
 	}
 }

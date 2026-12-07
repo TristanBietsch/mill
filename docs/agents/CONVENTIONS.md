@@ -24,7 +24,7 @@ Spec: [§29](../spec/29-errors.md#29-errors-and-diagnostics).
 
 - Libraries return `error` and wrap with `%w` where context helps.
 - Anything that can reach a user becomes mill's error type: code, class, message, where, suggestions, help, retryable, cause.
-- **Codes:** `M` + four digits. Area by thousands: `M0` internal, `M1` CLI and selectors, `M2` files and pipelines, `M3` lint and expressions, `M4` runs and scheduling, `M5` parts and plugins, `M6` agents, `M7` daemon and protocol, `M8` Lua config, `M9` security, trust, secrets. Never reuse or renumber; a changed meaning gets a new code.
+- **Codes:** `M` + four digits. Area by thousands: `M0` internal, `M1` CLI and selectors, `M2` files and pipelines, `M3` lint and expressions, `M4` runs and scheduling, `M5` parts and plugins, `M6` agents, `M7` daemon and protocol, `M8` config, `M9` security, trust, secrets. Never reuse or renumber; a changed meaning gets a new code.
 - **Headline:** plain words, names the thing, lowercase start, no trailing period, under 100 characters. No blame, no internal jargon (goroutine, nil, EOF).
 - **Help line:** a command the user can copy and run.
 - **Suggestions:** `did you mean` from edit distance over what exists.

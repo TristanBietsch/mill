@@ -1,0 +1,18 @@
+mill: 1
+name: retry-rate-limit
+description: An agent that is rate limited once and answers on the next try. Shows the default retry policy, with no retry key.
+
+nodes:
+  # The echo test agent prints "429 rate limit, retry after 1s" and exits 1
+  # on the node's first call. mill reads that as M6201, class rate_limited.
+  # Echo cannot change anything (it is read-only), so the default policy
+  # tries the node again, after at least 1s. The second call answers.
+  # A read-only claude that the provider rate-limits is retried the same way.
+  ask:
+    uses: agent
+    with:
+      agent: echo
+      prompt: "@echo:rate-limit 1 1 say hi"
+
+outputs:
+  answer: ${{ nodes.ask.item }}

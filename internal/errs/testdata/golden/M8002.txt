@@ -1,0 +1,2 @@
+error[M8002]: setting MILL_MAX_CONCURRENT_AGENTS="abc" is not a whole number from 1 to 64
+  help: set MILL_MAX_CONCURRENT_AGENTS to a number from 1 to 64 (default 4), or unset it  ·  mill explain M8002

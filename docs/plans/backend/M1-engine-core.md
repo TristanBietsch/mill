@@ -376,7 +376,7 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
 - **Failed `when`** is recorded as a node-run that was created and finished `failed` without starting, so the log shows which node broke the run.
 - **Outputs** are evaluated for every run. In a done run an output that reads a node with no items is `null`; in a run that did not finish, any output that cannot be evaluated is `null`.
 - **Not built, as planned:** `on_error: route`, `policy.fail_fast: false` (C8). Keys for later slices are still `M3001`.
-- **Spec patches proposed, not applied** (they need the user): §7.3 `when`: "if false, the node is skipped" (per node, not per node-run; `item` is not readable); §15.8: outputs that read a node with no items are `null`; §7.3 `on_error`: `route` arrives after 1.0.
+- **Spec patches applied** (user, 2026-12-06; proposed here 2026-11-13): §7.3 `when`: "if false, the node is skipped" (per node, not per node-run; `item` is not readable); §15.8: outputs that read a node with no items are `null`; §7.3 `on_error`: `route` arrives after 1.0.
 - **M0 finding closed:** `nightly-vuln-sweep-lite` no longer calls the agent on zero findings (a `when` on the agent step, a `no-findings` step with the opposite `when`). Checked with a real run: scan, skip, report, no agent call.
 
 ### Task C-1: node keys in the pipeline
@@ -508,7 +508,7 @@ A separate agent reviewed slice D while the two pure packages were being built. 
 - **Retry order in an `each` node is not fixed:** a waiting attempt holds no slot, so a sibling node-run may run before it. Output order is still input order.
 - **`Usage` is written once per node-run**, when it reports, with the sum of what the part reported. Parts that report as they go (a streaming agent) come with slice E.
 - **The Ctrl-C testscript no longer sleeps:** it waits for a marker file the node writes. The fixed wait had flaked twice under the race detector.
-- **Spec patches proposed, not applied:** §15.5 a token budget cancels everything live (not only "no new agent node-runs"); §7.3 `retry.on` also takes `code:`; §7.2 `budget` has only `max_tokens` in 1.0.
+- **Spec patches applied** (user, 2026-12-06; proposed here 2026-11-13): §15.5 a token budget cancels everything live (not only "no new agent node-runs"); §7.3 `retry.on` also takes `code:`; §7.2 `budget` has only `max_tokens` in 1.0.
 
 ### Task D-1: `engine/retry`
 
@@ -577,7 +577,7 @@ A separate agent reviewed slice D while the two pure packages were being built. 
 
 ## Slice E: agents and settings
 
-Status: planned 2026-12-06. The independent plan review (2026-12-06, 21 findings) is folded in below. Waiting for the user's answers to E1 and E14. Nothing built.
+Status: built 2026-12-06 (E-0..E-5, F1, F2; see "As built"). The independent plan review (2026-12-06, 21 findings) is folded in below. User answered E1, E8, E14 (accepted) and E15 (accepted).
 
 **Goal:** when claude is rate-limited or its provider is briefly down, mill tries the call again with nobody watching, and an expired login fails with a message that says what to run. Slice D built the retry machinery. Its default policy matches only `transient` and `rate_limited` (D-1, `core/retry` `DefaultPolicy`), and today every agent failure is `M6300` class `agent` (`internal/parts/builtin/agent/agent.go:122`, `internal/agents/output.go:47`), so the policy never fires for an agent. A failed agent call is retried only when its registry entry cannot change anything (`ReadOnly`, R-B1). In M1 that is claude limited to read-only tools (E13) and the echo test agent. If the user declines E14, claude's failures get their classes but are not retried. Slice E also makes the two scheduler pool sizes settings.
 
@@ -622,6 +622,7 @@ The agent decided every row; each is open to the user's veto. E1 and E14 need th
 | E12 | Echo agent state for `@echo:rate-limit` | Per node, not per item: `MILL_NODE_ID` is the node id (`internal/engine/worker.go:94`). The echo agent creates `$TMPDIR/mill-echo-<MILL_RUN_ID>-<MILL_NODE_ID>.<k>` with `O_CREATE|O_EXCL` for k = 1..n and fails while one of them is new, which is atomic without locks, so `each` node-runs cannot race. testing.md's `$MILL_SCRATCH` does not exist until M3 | A read-increment-write counter (races under `mode: each`); a state path in the directive | default; **changed by review (R-m11)** |
 | E13 | How claude is made read-only | The claude entry's headless args gain `--tools Read,Grep,Glob --strict-mcp-config` (both in `claude --help`, Claude Code 2.1.332): only built-in tools that read, and no MCP servers from the user's or project config. Triage keeps the ability to read the repo. `ReadOnly: true` is set only after E-0 records the tool list of a real call with these flags | `--tools ""` (no tools at all; triage then sees only the prompt); leave claude's tools as they are and never retry claude in M1 | **added by review (R-B1)**, open to the user's veto |
 | E14 | Recorded agent output (errors.md §5: "agent rule tables per built-in registry entry, with recorded outputs") | E-0 records claude's real output before E-1 is built. Runs that cannot authenticate cost nothing and the builder makes them. One paid call (a few hundred tokens, the user's account) records a success and the tool list for E13; the user says yes or no once, when approving this plan, so no build step waits on a person. Rate-limit and overload texts cannot be produced on demand: those fixtures stay synthetic and say so in their file names. If the answer is no, claude's `ReadOnly` stays false (E10) | Synthetic fixtures only (the first plan; it contradicts errors.md §5 and tests the parser against a guess) | user, 2026-12-06: accepted |
+| E15 | Settings files, hooks and plugins on each claude call (open doubt 1) | The claude entry's headless args gain `--restricted` after `--strict-mcp-config`. `claude --help` (2.1.332) says it ignores user, project and local settings files, so the user's hooks and plugins no longer run on each call or retry, and it confines the file tools to the working directories | Leave hooks running (a retry runs them again) | user, 2026-12-06: accepted |
 
 ### Independent review (2026-12-06): changes to the tasks below
 
@@ -675,16 +676,16 @@ Each item slices C and D left to slice E, and where it went.
 
 ### Task E-0: record claude's real output
 
-- [ ] **Files:** `internal/agents/testdata/recorded/claude-<version>-*.json` and `*.txt`, plus a `README.md` there with the command behind each file. Session ids, account ids and email addresses are replaced with placeholders before anything is saved.
+- [x] **Files:** `internal/agents/testdata/recorded/claude-<version>-*.json` and `*.txt`, plus a `README.md` there with the command behind each file. Session ids, account ids and email addresses are replaced with placeholders before anything is saved.
 - [ ] **Free runs (the builder makes them):** `claude -p --output-format json` with every E13 flag, in a temp `HOME` with no credentials. Before running, the builder checks that the call cannot authenticate (no `ANTHROPIC_API_KEY` in the environment, no credentials store the CLI can reach); if it cannot be sure, the run counts as paid. They record the not-signed-in text, its exit code and whether `--model=<name>` and `--tools Read,Grep,Glob` parse.
-- [ ] **Paid run (only if the user answered yes to E14):** one call with the E13 flags and `--output-format stream-json --verbose`, prompt "reply with ok". It records a success document and the `system` init line, whose tool list must be exactly `Read`, `Grep`, `Glob` with no MCP servers. Only then does E-2 set `ReadOnly: true` on claude.
-- [ ] Rate-limit, overload and usage-limit texts cannot be produced on demand. Their fixtures are written by hand and named `synthetic-*.txt`.
+- [x] **Paid run (only if the user answered yes to E14):** one call with the E13 flags and `--output-format stream-json --verbose`, prompt "reply with ok". It records a success document and the `system` init line, whose tool list must be exactly `Read`, `Grep`, `Glob` with no MCP servers. Only then does E-2 set `ReadOnly: true` on claude.
+- [x] Rate-limit, overload and usage-limit texts cannot be produced on demand. Their fixtures are written by hand and named `synthetic-*.txt`.
 - [ ] **Commit** with E-1.
 
 ### Task E-1: error rules and `agents.Normalize` (T3)
 
-- [ ] **Files:** `internal/agents/{entry,builtin,normalize,output}.go`, `normalize_test.go`, `testdata/normalize/*.txt` (the E-0 recordings plus synthetic cases, including negative ones); `internal/errs/codes.go`, `samples_test.go`, `explain/M6201.md`, `M6202.md`, `M6203.md`, `M6204.md`, goldens (`go test ./internal/errs/ -update`).
-- [ ] **Interfaces produced:**
+- [x] **Files:** `internal/agents/{entry,builtin,normalize,output}.go`, `normalize_test.go`, `testdata/normalize/*.txt` (the E-0 recordings plus synthetic cases, including negative ones); `internal/errs/codes.go`, `samples_test.go`, `explain/M6201.md`, `M6202.md`, `M6203.md`, `M6204.md`, goldens (`go test ./internal/errs/ -update`).
+- [x] **Interfaces produced:**
   ```go
   // Rule maps an agent's error text to a class (spec §29.7).
   type Rule struct {
@@ -707,9 +708,9 @@ Each item slices C and D left to slice E, and where it went.
   // stdout-json, the ResultPath of an is_error document. It never fails.
   func FailureInfo(e Entry, stdout []byte) (usage core.Usage, errText string)
   ```
-- [ ] `Normalize` applies the first matching rule, calls `WithClass(rule.Class)`, and sets `Retryable = rule.Retryable && e.ReadOnly`. A `RetryAfter` over `retry.DefaultPolicy().Backoff.Cap` sets `Retryable` false and `RetryAfter` 0 and adds the help `the limit resets in <d>; rerun then, or use another agent`. The seconds are clamped before they are multiplied. No match: `M6300`, headline `agent %q failed: <what>`, or `agent %q reported an error` when `what` is empty, with the last stderr lines as the cause (today's text).
-- [ ] Headlines: `agent %q is rate limited`, `agent %q hit its usage limit`, `agent %q is not signed in`, `agent %q provider is unavailable`. The cause is the matched line, cut to 200 bytes on a rune boundary (`truncate`).
-- [ ] Starting rules, most specific first, each with at least one positive and one negative fixture (the patterns are checked against the E-0 recordings where one exists):
+- [x] `Normalize` applies the first matching rule, calls `WithClass(rule.Class)`, and sets `Retryable = rule.Retryable && e.ReadOnly`. A `RetryAfter` over `retry.DefaultPolicy().Backoff.Cap` sets `Retryable` false and `RetryAfter` 0 and adds the help `the limit resets in <d>; rerun then, or use another agent`. The seconds are clamped before they are multiplied. No match: `M6300`, headline `agent %q failed: <what>`, or `agent %q reported an error` when `what` is empty, with the last stderr lines as the cause (today's text).
+- [x] Headlines: `agent %q is rate limited`, `agent %q hit its usage limit`, `agent %q is not signed in`, `agent %q provider is unavailable`. The cause is the matched line, cut to 200 bytes on a rune boundary (`truncate`).
+- [x] Starting rules, most specific first, each with at least one positive and one negative fixture (the patterns are checked against the E-0 recordings where one exists):
 
   | Entry | Match (all `(?i)`) | Class, code | Retryable | Help |
   |---|---|---|---|---|
@@ -720,30 +721,30 @@ Each item slices C and D left to slice E, and where it went.
   | `echo` | `429 rate limit`; retry_after `retry after (\d{1,6})s\b` | `rate_limited`, `M6201` | yes | |
   | `echo` | `not signed in` | `auth`, `M6202` | no | `sign in to echo` |
 
-- [ ] `ParseOutput` returns the usage it found even when it returns an error. Its `is_error` branch returns `Normalize(e, "", result)`. `stdout-json`'s "no result in stdout" cases stay `M6300`, because a broken parser is not a rate limit.
-- [ ] **Tests (first):** `TestNormalize_Table` (each fixture gives code, class, retryable, retry_after; negative fixtures give `M6300`), `TestNormalize_FirstRuleWins`, `TestNormalize_NoMatchIsM6300` (with `what` and with an empty `what`), `TestNormalize_NotReadOnlyNeverRetryable`, `TestNormalize_UsageLimitNotRetryable`, `TestNormalize_RetryAfterCapped`, `TestNormalize_ExplicitPolicyWaitsAtMostBackoff`, `TestNormalize_HeadlineIsOurs`, `TestRules_Valid` (every built-in entry; the built error's class is `rule.Class`), `TestFailureInfo` (usage and error text from an `is_error` document; nothing from garbage), `TestParseClaudeIsError` updated (an `is_error` rate-limit result is `M6201`, with usage), `FuzzNormalize`.
+- [x] `ParseOutput` returns the usage it found even when it returns an error. Its `is_error` branch returns `Normalize(e, "", result)`. `stdout-json`'s "no result in stdout" cases stay `M6300`, because a broken parser is not a rate limit.
+- [x] **Tests (first):** `TestNormalize_Table` (each fixture gives code, class, retryable, retry_after; negative fixtures give `M6300`), `TestNormalize_FirstRuleWins`, `TestNormalize_NoMatchIsM6300` (with `what` and with an empty `what`), `TestNormalize_NotReadOnlyNeverRetryable`, `TestNormalize_UsageLimitNotRetryable`, `TestNormalize_RetryAfterCapped`, `TestNormalize_ExplicitPolicyWaitsAtMostBackoff`, `TestNormalize_HeadlineIsOurs`, `TestRules_Valid` (every built-in entry; the built error's class is `rule.Class`), `TestFailureInfo` (usage and error text from an `is_error` document; nothing from garbage), `TestParseClaudeIsError` updated (an `is_error` rate-limit result is `M6201`, with usage), `FuzzNormalize`.
 - [ ] **Commit** `feat(agents): normalize agent failures into error classes`.
 
 ### Task E-2: model pass-through; claude's read-only flags
 
-- [ ] **Files:** `internal/agents/{entry,build,builtin}.go`, `agents_test.go`.
-- [ ] `Entry` gains `ModelFlag string` (`claude`: `--model`; `echo`: none). `Build`: a model in `Models` adds its args; a name within edit distance 2 of an alias (`errs.Nearest`) is an error with a did-you-mean; any other name must match `^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}$` and is added as the single element `--model=<name>`; an entry with no `ModelFlag` keeps today's "no model %q (known: …)" error. The agent part already wraps a `Build` error as `M5201`.
-- [ ] The claude entry's `HeadlessArgs` become `-p --output-format json --tools Read,Grep,Glob --strict-mcp-config` (E13). `ReadOnly: true` on claude only after E-0's paid run proves the tool list; on echo always.
-- [ ] **Tests (first):** `TestBuildClaude` updated (argv includes the E13 flags), `TestBuildModelPassThrough` (`claude-opus-5` gives `--model=claude-opus-5`), `TestBuildModelPassThrough_RejectsFlag` (`--dangerously-skip-permissions`, `-c x=y`, an empty name, 101 characters: all errors), `TestBuildModelTypoSuggests` (`hiaku` suggests `haiku`), `TestBuildUnknownModel` changed to use `echo`, `TestBuildPromptNeverAFlag` unchanged.
+- [x] **Files:** `internal/agents/{entry,build,builtin}.go`, `agents_test.go`.
+- [x] `Entry` gains `ModelFlag string` (`claude`: `--model`; `echo`: none). `Build`: a model in `Models` adds its args; a name within edit distance 2 of an alias (`errs.Nearest`) is an error with a did-you-mean; any other name must match `^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,99}$` and is added as the single element `--model=<name>`; an entry with no `ModelFlag` keeps today's "no model %q (known: …)" error. The agent part already wraps a `Build` error as `M5201`.
+- [x] The claude entry's `HeadlessArgs` become `-p --output-format json --tools Read,Grep,Glob --strict-mcp-config` (E13). `ReadOnly: true` on claude only after E-0's paid run proves the tool list; on echo always.
+- [x] **Tests (first):** `TestBuildClaude` updated (argv includes the E13 flags), `TestBuildModelPassThrough` (`claude-opus-5` gives `--model=claude-opus-5`), `TestBuildModelPassThrough_RejectsFlag` (`--dangerously-skip-permissions`, `-c x=y`, an empty name, 101 characters: all errors), `TestBuildModelTypoSuggests` (`hiaku` suggests `haiku`), `TestBuildUnknownModel` changed to use `echo`, `TestBuildPromptNeverAFlag` unchanged.
 - [ ] **Commit** `feat(agents): pass through valid model names; claude runs with read-only tools`.
 
 ### Task E-3: the agent part classifies failures; echo directives
 
-- [ ] **Files:** `internal/parts/builtin/agent/{agent,agent_test}.go`; `internal/testutil/echoagent/main.go`.
-- [ ] On a non-zero exit the part calls `agents.FailureInfo(entry, stdout)`, reports the usage with `c.Out.Usage`, and returns `agents.Normalize(entry, what, errText + "\n" + stderr tail)`, where `what` is today's `exit N` or `killed by signal (…)` text; `InNode` and the exit code are set as today. On exit 0, the usage `ParseOutput` returns is reported before its error is returned. "Cannot start" stays `M6300`; "not found on PATH" stays `M6101`.
-- [ ] Echo directives, read from the prompt: `@echo:rate-limit <n> <secs>` prints `429 rate limit, retry after <secs>s` to stderr and exits 1 for the first `n` calls of a node (E12), then answers as usual; `@echo:fail <exit> <text>` prints `<text>` to stderr and exits `<exit>`. `ECHO_AGENT_EXIT` and `ECHO_AGENT_JSON` stay for the existing tests.
-- [ ] **Tests (first):** `TestAgent_RateLimitIsRetryable` (`M6201`, class `rate_limited`, `Retryable`, `RetryAfter` 1 s), `TestAgent_NotSignedIn` (`@echo:fail 1 not signed in` gives `M6202`, not retryable), `TestAgent_FailureReportsUsage` (a fake `claude` script on PATH prints an `is_error` result with usage; run once exiting 0 and once exiting 1; the recorder has the usage both times), `TestAgent_TranscriptTextNotMatched` (a fake `claude` exits 1 with "429 rate limit" in a non-error stdout result and `boom` on stderr: `M6300`, not retryable), `TestAgentClaudeIsError` changed (expects `M6202`, and a headline without vendor text), `TestEcho_RateLimitEachNoRace` (two concurrent calls of one node with `@echo:rate-limit 1 1`: exactly one fails); `TestAgentFails` unchanged (`boom` matches no rule: `M6300`); `TestConformance` unchanged.
+- [x] **Files:** `internal/parts/builtin/agent/{agent,agent_test}.go`; `internal/testutil/echoagent/main.go`.
+- [x] On a non-zero exit the part calls `agents.FailureInfo(entry, stdout)`, reports the usage with `c.Out.Usage`, and returns `agents.Normalize(entry, what, errText + "\n" + stderr tail)`, where `what` is today's `exit N` or `killed by signal (…)` text; `InNode` and the exit code are set as today. On exit 0, the usage `ParseOutput` returns is reported before its error is returned. "Cannot start" stays `M6300`; "not found on PATH" stays `M6101`.
+- [x] Echo directives, read from the prompt: `@echo:rate-limit <n> <secs>` prints `429 rate limit, retry after <secs>s` to stderr and exits 1 for the first `n` calls of a node (E12), then answers as usual; `@echo:fail <exit> <text>` prints `<text>` to stderr and exits `<exit>`. `ECHO_AGENT_EXIT` and `ECHO_AGENT_JSON` stay for the existing tests.
+- [x] **Tests (first):** `TestAgent_RateLimitIsRetryable` (`M6201`, class `rate_limited`, `Retryable`, `RetryAfter` 1 s), `TestAgent_NotSignedIn` (`@echo:fail 1 not signed in` gives `M6202`, not retryable), `TestAgent_FailureReportsUsage` (a fake `claude` script on PATH prints an `is_error` result with usage; run once exiting 0 and once exiting 1; the recorder has the usage both times), `TestAgent_TranscriptTextNotMatched` (a fake `claude` exits 1 with "429 rate limit" in a non-error stdout result and `boom` on stderr: `M6300`, not retryable), `TestAgentClaudeIsError` changed (expects `M6202`, and a headline without vendor text), `TestEcho_RateLimitEachNoRace` (two concurrent calls of one node with `@echo:rate-limit 1 1`: exactly one fails); `TestAgentFails` unchanged (`boom` matches no rule: `M6300`); `TestConformance` unchanged.
 - [ ] **Commit** `feat(agent): classify agent failures so rate limits are retried`.
 
 ### Task E-4: settings registry; pool sizes from settings
 
-- [ ] **Files:** create `internal/config/settings.go`, `settings_test.go`; modify `internal/surface/cli/local/{local,local_test}.go`, `internal/surface/cli/main_test.go`, `internal/errs` (`M8002` line, sample, page and goldens; the `M8` area renamed "Config", with any explain-index golden that changes).
-- [ ] **Interfaces produced:**
+- [x] **Files:** create `internal/config/settings.go`, `settings_test.go`; modify `internal/surface/cli/local/{local,local_test}.go`, `internal/surface/cli/main_test.go`, `internal/errs` (`M8002` line, sample, page and goldens; the `M8` area renamed "Config", with any explain-index golden that changes).
+- [x] **Interfaces produced:**
   ```go
   package config
 
@@ -763,21 +764,35 @@ Each item slices C and D left to slice E, and where it went.
   func Load() (Values, []string, error) // Resolve(os.Environ())
   ```
   A value must be decimal digits only, so `" 4"` and `+4` are errors (`strconv.Atoi` alone accepts `+4`). Names that are not settings and never warn: `MILL_RUN_ID`, `MILL_NODE_ID`, `MILL_DATA_DIR`, `MILL_DEBUG`, `MILL_SOCKET`. Only integer settings exist, so there is no type switch.
-- [ ] `local.Run` calls `config.Load()` before compiling, writes each warning to the progress stream, and passes `Sched: sched.New(map[string]int{engine.PoolNodes: v.MaxNodes, engine.PoolAgents: v.MaxAgents})`. `engine.NewScheduler` and its default constants stay for the engine's own tests.
-- [ ] **Tests (first):** `TestSettings_Defaults` (16 and 4, spec §19.6), `TestSettings_EnvOverrides`, `TestSettings_BadValue` (`abc`, `0`, `65`, `" 4"`, `+4` give `M8002`, variable named, class `user`), `TestSettings_EmptyIsUnset`, `TestSettings_NearMissWarns` (`MILL_MAX_CONCURENT_AGENTS` warns with the right name; `MILL_RUN_ID` does not); `TestLocal_MaxNodesFromEnv` (`MILL_MAX_CONCURRENT_NODES=1`, two independent `sh` nodes that each append `start`, `sleep 0.3`, then append `end` to one file: the file reads `start end start end`; the builder checks once that it fails with the variable unset); `TestRun_BadSettingExits5` in `main_test.go`.
+- [x] `local.Run` calls `config.Load()` before compiling, writes each warning to the progress stream, and passes `Sched: sched.New(map[string]int{engine.PoolNodes: v.MaxNodes, engine.PoolAgents: v.MaxAgents})`. `engine.NewScheduler` and its default constants stay for the engine's own tests.
+- [x] **Tests (first):** `TestSettings_Defaults` (16 and 4, spec §19.6), `TestSettings_EnvOverrides`, `TestSettings_BadValue` (`abc`, `0`, `65`, `" 4"`, `+4` give `M8002`, variable named, class `user`), `TestSettings_EmptyIsUnset`, `TestSettings_NearMissWarns` (`MILL_MAX_CONCURENT_AGENTS` warns with the right name; `MILL_RUN_ID` does not); `TestLocal_MaxNodesFromEnv` (`MILL_MAX_CONCURRENT_NODES=1`, two independent `sh` nodes that each append `start`, `sleep 0.3`, then append `end` to one file: the file reads `start end start end`; the builder checks once that it fails with the variable unset); `TestRun_BadSettingExits5` in `main_test.go`.
 - [ ] **Commit** `feat(config): settings registry with MILL_ variables; pool sizes from settings`.
 
 ### Task E-5: the `retry-rate-limit` example, docs
 
-- [ ] **Tests (first):** the `retry-rate-limit` stanza in `examples.txtar` and `run_rate_limit.txtar`, both below, written before the example file.
-- [ ] `examples/retry-rate-limit.mill.yaml`: one `agent: echo` node, prompt `@echo:rate-limit 1 1 …`, and **no `retry` key**, so it shows the default policy. In `examples.txtar`: stderr has `↻` and `class:rate_limited`, exit 0. One retry keeps the script near 2 s on the real clock (`max(jittered exp(2s), 1s)`).
-- [ ] `run_rate_limit.txtar`: the same with `--json`; `events.jsonl` has `RetryScheduled` and two node-runs for the node.
-- [ ] `internal/errs/errscheck/exceptions.txt`: re-date the three `M1c` lines to the slice that removes each, or mark them `-` with a reason. HANDOFF notes that the `until` column is not checked.
+- [x] **Tests (first):** the `retry-rate-limit` stanza in `examples.txtar` and `run_rate_limit.txtar`, both below, written before the example file.
+- [x] `examples/retry-rate-limit.mill.yaml`: one `agent: echo` node, prompt `@echo:rate-limit 1 1 …`, and **no `retry` key**, so it shows the default policy. In `examples.txtar`: stderr has `↻` and `class:rate_limited`, exit 0. One retry keeps the script near 2 s on the real clock (`max(jittered exp(2s), 1s)`).
+- [x] `run_rate_limit.txtar`: the same with `--json`; `events.jsonl` has `RetryScheduled` and two node-runs for the node.
+- [x] `internal/errs/errscheck/exceptions.txt`: re-date the three `M1c` lines to the slice that removes each, or mark them `-` with a reason. HANDOFF notes that the `until` column is not checked.
 - [ ] `CHANGELOG.md`, `docs/agents/HANDOFF.md`, this file's checkboxes and an "As built" section, and the proposed edits above that the user accepted.
 - [ ] **Commit** `docs: M1 slice E state`.
 - [ ] Push, PR (needs the user's go-ahead to push).
 
 **Build order:** E-0 first (the free runs at once; the paid run when the user has answered E14). E-1 then E-2, one builder, since both are in `internal/agents`. E-4's `config` and `local` code can be built beside them, but its `errs` edits (`M8002`, the area rename, goldens) land after E-1's commit, because both tasks edit `codes.go`, `samples_test.go` and the goldens. E-3 needs E-1 and E-2. E-5 last. No task touches `internal/engine`, so the invariants `runEngine` checks cannot move.
+
+### As built (2026-12-06)
+
+Built in two worker sessions, E-0 to E-2 first (commit `1699116`), then E-3 to E-5 with F1 and F2. `make check` green. Nothing pushed.
+
+- **E-0:** the free not-signed-in runs were skipped: a temp `HOME` could not be shown to block the macOS Keychain, so they would have counted as paid. The auth fixtures are synthetic. The one paid call ran (E14) and is saved, redacted, in `internal/agents/testdata/recorded/`.
+- **E-1:** `TestNormalize_HeadlineIsOurs` ignores a shared 12-byte window that is part of mill's own headline wording ("not signed in", "usage limit"); the plan's rule failed on the plan's own headlines. An over-cap `retry_after` keeps `M6201`.
+- **E-3:** the error text `Normalize` sees on a non-zero exit is the `is_error` result, then the last 32 KiB of stderr. The agent part reports usage before returning any failure, on both paths. The echo agent's `@echo:rate-limit` slot files live in `$TMPDIR`; unit tests give each call its own `TMPDIR`.
+- **E-4:** `local.Run` resolves settings before it reads the pipeline file, so a bad setting stops even a run whose file is missing. The `M8002` headline starts with "setting" so it does not start with the variable name. Values over 9 digits are rejected before `strconv.Atoi`. `TestLocal_MaxNodesFromEnv` was seen failing with the variable unset (`start start end end`). Extra tests: `TestLocal_BadSettingStopsRun`, `TestLocal_SettingWarning`.
+- **E-5:** the three `M1c` lines in `exceptions.txt` are now `-`, each with a reason: no planned slice moves them. `until` is advisory; the file header and HANDOFF say so. The two testscripts keep testscript's inherited `PATH` (it holds the `mill` test binary), so each puts a guard `claude` that exits 99 first on `PATH`.
+- **F1 (E15):** claude's headless args end `--tools Read,Grep,Glob --strict-mcp-config --restricted`.
+- **F2:** `Entry.UsageIn` is a list of dotted paths, summed. claude's input usage is `input_tokens + cache_creation_input_tokens + cache_read_input_tokens` (the recorded call: 2 + 14741 + 3223 = 17966); echo keeps its one path. `budget.max_tokens` now sees cached input, so a claude run reaches a token budget far sooner than before.
+- **Agent tests and PATH:** every agent unit test sets `PATH` to its own fake or echo dir plus `/usr/bin:/bin`, never the inherited `PATH`, so the real claude (in `/opt/homebrew/bin`) cannot run.
+- **Not done here:** the "Proposed edits outside this plan" to `milestones.md`, `configuration.md` and `errors.md` T3 (another session owns the spec and `headless-1.0.md` edits); `docs/agents/CONVENTIONS.md` still calls `M8` "Lua config"; `examples/README.md` has no `retry-rate-limit` entry.
 
 ### Open doubts (after the review)
 

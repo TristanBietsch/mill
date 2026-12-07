@@ -45,7 +45,7 @@ func code(t *testing.T, err error) string {
 }
 
 func TestLocal_RegistersBuiltins(t *testing.T) {
-	t.Setenv("PATH", buildEchoAgent(t)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("PATH", buildEchoAgent(t)+string(os.PathListSeparator)+"/usr/bin:/bin") // never a dir that could hold the real claude
 	file := write(t, "all.mill.yaml", `mill: 1
 name: all
 nodes:
@@ -150,5 +150,47 @@ func TestLocal_MissingFile(t *testing.T) {
 	_, err := local.Run(context.Background(), local.Options{File: "/nonexistent/x.mill.yaml", StoreRoot: t.TempDir()})
 	if code(t, err) != "M1201" {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// With one node slot, two independent nodes never overlap. The sleep only
+// makes an overlap visible when the cap is missing; it forces no order.
+func TestLocal_MaxNodesFromEnv(t *testing.T) {
+	t.Setenv("MILL_MAX_CONCURRENT_NODES", "1")
+	log := filepath.Join(t.TempDir(), "log")
+	step := `{run: "echo start >> ` + log + `; sleep 0.3; echo end >> ` + log + `"}`
+	file := write(t, "two.mill.yaml", "mill: 1\nname: two\nnodes:\n  a:\n    uses: sh\n    with: "+step+
+		"\n  b:\n    uses: sh\n    with: "+step+"\n")
+	var prog bytes.Buffer
+	if _, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir(), Progress: &prog}); err != nil {
+		t.Fatalf("Run: %v\n%s", err, prog.String())
+	}
+	got, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := strings.Join(strings.Fields(string(got)), " "); s != "start end start end" {
+		t.Fatalf("log = %q, want start end start end", s)
+	}
+}
+
+func TestLocal_BadSettingStopsRun(t *testing.T) {
+	t.Setenv("MILL_MAX_CONCURRENT_AGENTS", "abc")
+	file := write(t, "ok.mill.yaml", "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
+	if code(t, err) != "M8002" || res.Dir != "" {
+		t.Fatalf("res = %+v err = %v, want M8002 and no run dir", res, err)
+	}
+}
+
+func TestLocal_SettingWarning(t *testing.T) {
+	t.Setenv("MILL_MAX_CONCURENT_AGENTS", "2")
+	file := write(t, "ok.mill.yaml", "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	var prog bytes.Buffer
+	if _, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir(), Progress: &prog}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(prog.String(), "did you mean MILL_MAX_CONCURRENT_AGENTS") {
+		t.Fatalf("progress = %q", prog.String())
 	}
 }

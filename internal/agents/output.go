@@ -16,7 +16,7 @@ const previewBytes = 200
 
 // ParseOutput extracts the final text and token usage from an agent's stdout.
 // stdout-text returns the trimmed stdout and zero usage. stdout-json reads
-// ResultPath (a string, required) and UsageIn/UsageOut (numbers, optional)
+// ResultPath (a string, required) and UsageIn (summed) and UsageOut (numbers, optional)
 // as dotted paths; unusable stdout is M6300 quoting its first 200 bytes. A
 // document with is_error true is Normalize'd. The usage found is returned
 // even with an error, so a failed call's tokens still count.
@@ -42,7 +42,7 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 	if !ok {
 		return "", core.Usage{}, bad("stdout is not JSON")
 	}
-	usage.TokensIn = number(doc, e.UsageIn)
+	usage.TokensIn = sum(doc, e.UsageIn)
 	usage.TokensOut = number(doc, e.UsageOut)
 	if reason, isErr := errorResult(e, doc); isErr {
 		return "", usage, Normalize(e, "", reason)
@@ -68,7 +68,7 @@ func FailureInfo(e Entry, stdout []byte) (usage core.Usage, errText string) {
 	if !ok {
 		return core.Usage{}, ""
 	}
-	usage.TokensIn = number(doc, e.UsageIn)
+	usage.TokensIn = sum(doc, e.UsageIn)
 	usage.TokensOut = number(doc, e.UsageOut)
 	errText, _ = errorResult(e, doc)
 	return usage, errText
@@ -113,6 +113,15 @@ func lookup(doc any, path string) (any, bool) {
 		}
 	}
 	return cur, true
+}
+
+// sum adds the integers at paths.
+func sum(doc any, paths []string) int64 {
+	var n int64
+	for _, p := range paths {
+		n += number(doc, p)
+	}
+	return n
 }
 
 // number reads an integer at path; missing or non-numeric is 0.

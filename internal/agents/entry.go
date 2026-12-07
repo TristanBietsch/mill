@@ -16,7 +16,7 @@ type Entry struct {
 	HeadlessArgs []string            // args that make the CLI run once and exit
 	Output       string              // "stdout-json" | "stdout-text"
 	ResultPath   string              // dotted JSON path of the final text (stdout-json)
-	UsageIn      string              // dotted JSON path of input tokens
+	UsageIn      []string            // dotted JSON paths of input tokens, summed
 	UsageOut     string              // dotted JSON path of output tokens
 
 	// ModelFlag passes a model name not in Models as the single argv element

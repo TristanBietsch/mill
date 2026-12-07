@@ -78,6 +78,9 @@ func samples() []*errs.Error {
 			InNode("triage").WithHelp("the plan's usage limit resets later; rerun then, or use another agent"),
 		errs.Wrap(errors.New("exit 1: not signed in"), "M6300", `agent "claude" failed`).InNode("triage").
 			WithHelp("run the agent by hand to check it is installed and signed in"),
+
+		errs.New("M8002", `setting MILL_MAX_CONCURRENT_AGENTS="abc" is not a whole number from 1 to 64`).
+			WithHelp("set MILL_MAX_CONCURRENT_AGENTS to a number from 1 to 64 (default 4), or unset it"),
 	}
 }
 

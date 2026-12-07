@@ -57,6 +57,8 @@ var codes = []Info{
 	{"M6203", ClassTransient, "agent provider unavailable"},
 	{"M6204", ClassRateLimited, "agent usage limit reached"},
 	{"M6300", ClassAgent, "agent failed"},
+
+	{"M8002", ClassUser, "invalid config setting value"},
 }
 
 var registry = func() map[string]Info {
@@ -101,7 +103,7 @@ func Areas() []Area {
 		{"M5", "parts", "Parts and plugins"},
 		{"M6", "agents", "Agents"},
 		{"M7", "daemon", "Daemon and protocol"},
-		{"M8", "config", "Lua config"},
+		{"M8", "config", "Config"},
 		{"M9", "security", "Security, trust, secrets"},
 	}
 }
