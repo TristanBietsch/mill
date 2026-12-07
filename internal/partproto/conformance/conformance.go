@@ -148,12 +148,14 @@ type Case struct {
 	Env    []string
 	Expr   partproto.Evaluator
 	Stdout io.Writer // mill's stdout, for the stdout part
+	// LogOut and LogErr are the node-run's stdout and stderr logs.
+	LogOut, LogErr io.Writer
 }
 
 func (c Case) request() partproto.OpenRequest {
 	return partproto.OpenRequest{
 		Context: partproto.ContextInfo{Run: "0123456789abcdef0123456789abcdef", Node: "n", NodeRun: "n@1", Attempt: 1},
-		With:    c.With, IO: c.IO, Env: c.Env,
+		With:    c.With, IO: c.IO, Env: c.Env, Stdout: c.LogOut, Stderr: c.LogErr,
 		Host: partproto.HostServices{Expr: c.Expr, Out: c.Stdout},
 	}
 }

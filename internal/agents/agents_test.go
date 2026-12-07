@@ -180,10 +180,9 @@ func TestParseClaudeBad(t *testing.T) {
 	}
 	long := strings.Repeat("x", 500)
 	_, _, err := agents.ParseOutput(e, []byte(long))
-	// The preview is the cause, not the headline (spec §29.1 rule 5).
-	text := errs.Human(err)
-	if err == nil || !strings.Contains(text, strings.Repeat("x", 200)) || strings.Contains(text, strings.Repeat("x", 201)) {
-		t.Fatalf("want exactly first 200 bytes quoted, got %v", err)
+	// stdout is the transcript and can hold secrets: it is never quoted.
+	if err == nil || strings.Contains(errs.Human(err), "xxx") {
+		t.Fatalf("want stdout not quoted, got %q", errs.Human(err))
 	}
 }
 
@@ -199,13 +198,13 @@ func TestParseClaudeIsError(t *testing.T) {
 		t.Errorf("usage = %+v, want the failed call's usage", u)
 	}
 
-	// An error matching no rule is M6300; the vendor text is the cause, not the headline.
+	// An error matching no rule is M6300; its text stays in the log, out of the error.
 	out = `{"type":"result","is_error":true,"result":"Credit balance is too low"}`
 	_, _, err = agents.ParseOutput(e, []byte(out))
 	if !errors.As(err, &ee) || ee.Code != "M6300" {
 		t.Fatalf("err = %v, want M6300", err)
 	}
-	if ee.Message != `agent "claude" reported an error` || !strings.Contains(errs.Human(err), "Credit balance is too low") {
+	if ee.Message != `agent "claude" reported an error` || strings.Contains(errs.Human(err), "Credit balance") {
 		t.Errorf("message = %q, human = %q", ee.Message, errs.Human(err))
 	}
 

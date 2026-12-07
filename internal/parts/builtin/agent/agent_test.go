@@ -194,14 +194,50 @@ func TestAgentFails(t *testing.T) {
 	c.Stderr = &stderr
 	res, err := run(c)
 	e := wantCode(t, err, "M6300")
-	if !strings.Contains(e.Message, "exit 2") || e.Cause == nil || !strings.Contains(e.Cause.Error(), "boom") {
-		t.Errorf("message = %q cause = %v, want exit 2 and a boom cause", e.Message, e.Cause)
+	if !strings.Contains(e.Message, "exit 2") {
+		t.Errorf("message = %q, want exit 2", e.Message)
 	}
 	if res.ExitCode != 2 {
 		t.Errorf("exit code = %d", res.ExitCode)
 	}
 	if !strings.Contains(stderr.String(), "boom") {
 		t.Errorf("Call.Stderr = %q, want boom", stderr.String())
+	}
+}
+
+// An agent's stderr and stdout can hold secrets: an unmatched failure and
+// unparseable output name the log file, never quote the text.
+func TestAgent_OutputNotInError(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"stderr":     {"FAKE_EXIT": "1", "FAKE_STDERR": "token=s3cr3t-value"},
+		"bad stdout": {},
+	} {
+		out := `{"result":"ok"}`
+		if name == "bad stdout" {
+			out = "token=s3cr3t-value"
+		}
+		env["FAKE_REC"] = fakeClaude(t, out)
+		_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, env))
+		e := wantCode(t, err, "M6300")
+		if all := string(errs.JSON(e)) + errs.Human(e); strings.Contains(all, "s3cr3t") {
+			t.Errorf("%s: error quotes the output: %s", name, all)
+		}
+		if !strings.Contains(strings.Join(e.Help, "; "), "logs/n@1.") {
+			t.Errorf("%s: help %q does not name the log file", name, e.Help)
+		}
+	}
+}
+
+// Captured agent output is capped like a step's.
+func TestAgent_OutputCapped(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "claude"), []byte("#!/bin/sh\nexec yes\n"), 0o700); err != nil { //nolint:gosec // a fake executable must be runnable
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+sysPath)
+	_, err := run(call(map[string]any{"agent": "claude", "prompt": "hi"}, nil))
+	if e := wantCode(t, err, "M5201"); !strings.Contains(e.Message, "64 MiB") {
+		t.Errorf("message %q does not name the cap", e.Message)
 	}
 }
 

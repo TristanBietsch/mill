@@ -11,13 +11,13 @@ import (
 	"github.com/TristanBietsch/mill/internal/errs"
 )
 
-// previewBytes is how much of unparseable stdout an error quotes.
+// previewBytes is how much of a matched error line Normalize keeps.
 const previewBytes = 200
 
 // ParseOutput extracts the final text and token usage from an agent's stdout.
 // stdout-text returns the trimmed stdout and zero usage. stdout-json reads
 // ResultPath (a string, required) and UsageIn (summed) and UsageOut (numbers, optional)
-// as dotted paths; unusable stdout is M6300 quoting its first 200 bytes. A
+// as dotted paths; unusable stdout is M6300, without quoting it. A
 // document with is_error true is Normalize'd. The usage found is returned
 // even with an error, so a failed call's tokens still count.
 func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err error) {
@@ -29,12 +29,9 @@ func ParseOutput(e Entry, stdout []byte) (text string, usage core.Usage, err err
 		return "", core.Usage{}, fmt.Errorf("agent %q: unknown output kind %q", e.ID, e.Output)
 	}
 
+	// stdout is the transcript and can hold secrets: it is never quoted.
 	bad := func(why string) error {
-		p := stdout
-		if len(p) > previewBytes {
-			p = p[:previewBytes]
-		}
-		return errs.Wrap(fmt.Errorf("stdout starts with %q", string(p)), "M6300", "agent %q: %s", e.ID, why).
+		return errs.New("M6300", "agent %q: %s", e.ID, why).
 			WithHelp("run the agent by hand with the same arguments to see what it prints")
 	}
 

@@ -157,7 +157,7 @@ func TestShLongLine(t *testing.T) {
 func TestShNonJSON(t *testing.T) {
 	_, err := run(t, call("plain", "echo hello"))
 	e := wantM5201(t, err)
-	for _, want := range []string{"line 1", "hello", `"n"`} {
+	for _, want := range []string{"line 1", `"n"`} {
 		if !strings.Contains(e.Message, want) {
 			t.Errorf("message %q missing %q", e.Message, want)
 		}
@@ -167,15 +167,29 @@ func TestShNonJSON(t *testing.T) {
 	}
 }
 
-func TestShNonJSONLineNumberAndTruncation(t *testing.T) {
-	long := strings.Repeat("z", 200)
-	_, err := run(t, call("plain", `echo '{"ok":1}'; echo `+long))
+// A step's output can hold secrets: the error names the line and the log
+// file, never the line's text (it reaches events.jsonl and the terminal).
+func TestShNonJSONKeepsOutputOutOfError(t *testing.T) {
+	_, err := run(t, call("plain", `echo '{"ok":1}'; echo token=s3cr3t-value`))
 	e := wantM5201(t, err)
 	if !strings.Contains(e.Message, "line 2") {
 		t.Errorf("message %q missing line 2", e.Message)
 	}
-	if strings.Contains(e.Message, strings.Repeat("z", 81)) || !strings.Contains(e.Message, strings.Repeat("z", 80)) {
-		t.Errorf("message %q: want exactly the first 80 bytes", e.Message)
+	if all := string(errs.JSON(e)) + errs.Human(e); strings.Contains(all, "s3cr3t") {
+		t.Errorf("error quotes the output: %s", all)
+	}
+	if !strings.Contains(strings.Join(e.Help, "; "), "logs/n@1.out.log") {
+		t.Errorf("help %q does not name the log file", e.Help)
+	}
+}
+
+// Captured stdout is capped: a step that never stops printing fails with a
+// coded error instead of exhausting memory.
+func TestShOutputCapped(t *testing.T) {
+	_, err := run(t, call("text", "yes"))
+	e := wantM5201(t, err)
+	if !strings.Contains(e.Message, "64 MiB") {
+		t.Errorf("message %q does not name the cap", e.Message)
 	}
 }
 

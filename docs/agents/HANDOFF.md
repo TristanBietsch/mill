@@ -78,6 +78,10 @@ Things that bit, so they do not bite again:
 - A node that has only `needs:` or `when:` references is treated as a source and can receive `--stdin` items.
 - Sections 2, 5 and 6 below were updated slice by slice and are roughly right; section 6's heading still says M0 is next.
 
+### Known risks
+
+- A `${{ }}` template inside an `sh` part's `run:` is shell injection: item data becomes shell syntax. Use the `exec` part (argv, no shell) for templated arguments (spec §10).
+
 ## 1. Onboarding order
 
 1. [../../README.md](../../README.md): what mill is, status.

@@ -3,7 +3,6 @@
 package cmd
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"io"
@@ -71,22 +70,28 @@ func NewCheck(clk clock.Clock) partproto.Part {
 				return err
 			}
 
-			var buf bytes.Buffer
-			var out, errOut io.Writer = &buf, &buf
+			// stdout and stderr share buf from two copy goroutines: Capture locks.
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			buf := &cmdio.Capture{OnFull: cancel}
+			var out, errOut io.Writer = buf, buf
 			if c.Req.Stdout != nil {
-				out = io.MultiWriter(&buf, c.Req.Stdout)
+				out = io.MultiWriter(buf, c.Req.Stdout)
 			}
 			if c.Req.Stderr != nil {
-				errOut = io.MultiWriter(&buf, c.Req.Stderr)
+				errOut = io.MultiWriter(buf, c.Req.Stderr)
 			}
 			code, err := cmdio.Exec(ctx, clk, c, o, argv, nil, out, errOut)
+			if buf.Full() {
+				return cmdio.TooMuch(c)
+			}
 			if err != nil {
 				return err
 			}
 			c.SetExitCode(code)
 			passed := o.OKCodes[code]
 			return c.EmitTo(fmt.Sprint(passed), map[string]any{
-				"passed": passed, "exit_code": code, "output": tail(buf.String(), outputTail),
+				"passed": passed, "exit_code": code, "output": tail(string(buf.Bytes()), outputTail),
 			})
 		})
 }

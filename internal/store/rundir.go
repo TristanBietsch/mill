@@ -16,6 +16,7 @@ import (
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
 	"github.com/TristanBietsch/mill/internal/core/event"
+	"github.com/TristanBietsch/mill/internal/errs"
 )
 
 const (
@@ -49,10 +50,10 @@ func Create(root string, id core.RunID, clk clock.Clock) (*RunDir, error) {
 	}
 	path := filepath.Join(runs, string(id))
 	if err := os.Mkdir(path, dirMode); err != nil {
-		return nil, fmt.Errorf("store: create run dir: %w", err)
+		return nil, osErr(err, "create the run directory", path)
 	}
 	if err := os.Chmod(path, dirMode); err != nil {
-		return nil, fmt.Errorf("store: chmod run dir: %w", err)
+		return nil, osErr(err, "set the run directory's mode", path)
 	}
 	for _, sub := range []string{"items", "logs"} {
 		if err := mkdirAll(filepath.Join(path, sub)); err != nil {
@@ -82,12 +83,12 @@ func (d *RunDir) Append(nr string, p event.Payload) (event.Event, error) {
 		return event.Event{}, fmt.Errorf("store: %w", err)
 	}
 	if _, err := d.events.Write(append(line, '\n')); err != nil {
-		return event.Event{}, fmt.Errorf("store: append %s event: %w", e.Type(), err)
+		return event.Event{}, osErr(err, "append to the event log", d.events.Name())
 	}
 	d.seq++
 	if t := e.Type(); t == event.TypeRunCreated || t == event.TypeRunFinished {
 		if err := d.events.Sync(); err != nil {
-			return event.Event{}, fmt.Errorf("store: fsync %s event: %w", t, err)
+			return event.Event{}, osErr(err, "sync the event log", d.events.Name())
 		}
 	}
 	return e, nil
@@ -128,10 +129,10 @@ func (d *RunDir) WriteItems(nr, port string, items []core.Item) error {
 	}
 	if _, err := f.Write(buf.Bytes()); err != nil {
 		_ = f.Close()
-		return fmt.Errorf("store: write items: %w", err)
+		return osErr(err, "write items", f.Name())
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("store: write items: %w", err)
+		return osErr(err, "write items", f.Name())
 	}
 	return nil
 }
@@ -166,9 +167,10 @@ func (d *RunDir) WriteJSON(name string, v any) (err error) {
 		return fmt.Errorf("store: marshal %s: %w", name, err)
 	}
 	b = append(b, '\n')
+	path := filepath.Join(d.Path, name)
 	tmp, err := os.CreateTemp(d.Path, name+".*.tmp") // created 0600
 	if err != nil {
-		return fmt.Errorf("store: write %s: %w", name, err)
+		return osErr(err, "write "+name, path)
 	}
 	defer func() {
 		if err != nil {
@@ -177,19 +179,19 @@ func (d *RunDir) WriteJSON(name string, v any) (err error) {
 		}
 	}()
 	if err = tmp.Chmod(fileMode); err != nil {
-		return fmt.Errorf("store: write %s: %w", name, err)
+		return osErr(err, "write "+name, path)
 	}
 	if _, err = tmp.Write(b); err != nil {
-		return fmt.Errorf("store: write %s: %w", name, err)
+		return osErr(err, "write "+name, path)
 	}
 	if err = tmp.Sync(); err != nil {
-		return fmt.Errorf("store: fsync %s: %w", name, err)
+		return osErr(err, "sync "+name, path)
 	}
 	if err = tmp.Close(); err != nil {
-		return fmt.Errorf("store: write %s: %w", name, err)
+		return osErr(err, "write "+name, path)
 	}
-	if err = os.Rename(tmp.Name(), filepath.Join(d.Path, name)); err != nil {
-		return fmt.Errorf("store: rename %s: %w", name, err)
+	if err = os.Rename(tmp.Name(), path); err != nil {
+		return osErr(err, "write "+name, path)
 	}
 	return nil
 }
@@ -205,10 +207,10 @@ func (d *RunDir) Close() error {
 	serr := d.events.Sync()
 	cerr := d.events.Close()
 	if serr != nil {
-		return fmt.Errorf("store: close events: %w", serr)
+		return osErr(serr, "sync the event log", d.events.Name())
 	}
 	if cerr != nil {
-		return fmt.Errorf("store: close events: %w", cerr)
+		return osErr(cerr, "close the event log", d.events.Name())
 	}
 	return nil
 }
@@ -221,7 +223,7 @@ func mkdirAll(dir string) error {
 		if _, err := os.Stat(p); err == nil {
 			break
 		} else if !errors.Is(err, os.ErrNotExist) {
-			return fmt.Errorf("store: stat %s: %w", p, err)
+			return osErr(err, "read a directory", p)
 		}
 		missing = append(missing, p)
 		if filepath.Dir(p) == p {
@@ -230,10 +232,10 @@ func mkdirAll(dir string) error {
 	}
 	for i := len(missing) - 1; i >= 0; i-- {
 		if err := os.Mkdir(missing[i], dirMode); err != nil && !errors.Is(err, os.ErrExist) {
-			return fmt.Errorf("store: mkdir %s: %w", missing[i], err)
+			return osErr(err, "create a directory", missing[i])
 		}
 		if err := os.Chmod(missing[i], dirMode); err != nil {
-			return fmt.Errorf("store: chmod %s: %w", missing[i], err)
+			return osErr(err, "set a directory's mode", missing[i])
 		}
 	}
 	return nil
@@ -243,13 +245,19 @@ func mkdirAll(dir string) error {
 func openFile(path string, flags int) (*os.File, error) {
 	f, err := os.OpenFile(path, flags, fileMode)
 	if err != nil {
-		return nil, fmt.Errorf("store: open %s: %w", path, err)
+		return nil, osErr(err, "open a file", path)
 	}
 	if err := f.Chmod(fileMode); err != nil {
 		_ = f.Close()
-		return nil, fmt.Errorf("store: chmod %s: %w", path, err)
+		return nil, osErr(err, "set a file's mode", path)
 	}
 	return f, nil
+}
+
+// osErr is an OS failure on path (no permission, disk full): M2003 with the
+// path, so it never renders as M0001 "a bug in mill".
+func osErr(err error, op, path string) error {
+	return errs.Wrap(err, "M2003", "cannot %s in the run store", op).At(path, 0, 0)
 }
 
 // checkName rejects values that are empty or would escape the run directory.
