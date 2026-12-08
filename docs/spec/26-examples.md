@@ -1,6 +1,6 @@
 ## 26. Example pipelines
 
-These ship in `examples/` and double as the integration test suite (run against the `echo` agent and recorded HTTP fixtures).
+These ship in `examples/`, each as a `.mmd` diagram and a `.lua` spec file (§7), and double as the integration test suite (run against the `echo` agent and recorded HTTP fixtures).
 
 **Code**
 1. **issue-to-pr:** label → worktree → plan → scope check → build until `make check` passes → independent review → draft PR → Slack. Out-of-scope plans become an issue comment (§7.5).

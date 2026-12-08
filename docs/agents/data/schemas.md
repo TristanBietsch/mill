@@ -96,7 +96,7 @@ outputs:
 
 ## Layout sidecar
 
-`<name>.mill.layout.json` next to the pipeline ([spec §7.6](../../spec/07-pipeline-format.md#76-layout-sidecar)). Holds canvas positions only; missing means auto-layout; safe to delete or gitignore. Its fields are not specified yet; the editor plan ([../../plans/editor.md](../../plans/editor.md)) owns them. Rule: nothing in it may change what a pipeline does.
+`<name>.mill.layout.json` next to the pipeline ([spec §7.6](../../spec/07-pipeline-format.md#7-pipeline-file-format)). Holds canvas positions only; missing means auto-layout; safe to delete or gitignore. Its fields are not specified yet; the editor plan ([../../plans/editor.md](../../plans/editor.md)) owns them. Rule: nothing in it may change what a pipeline does.
 
 ## Lockfile
 

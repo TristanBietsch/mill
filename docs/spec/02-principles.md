@@ -19,7 +19,7 @@ These decide arguments. When a design choice is unclear, the principle higher on
 | 13 | **Errors are interface.** | Every error says what happened, where, and the exact next command, with a stable code (`mill explain M3012`). Same shape in the CLI, TUI, JSON and protocol (§29). |
 | 14 | **Safe by default.** | Steps that change code run in isolated workspaces. Trust is explicit. Dangerous paths are refused. Secrets never touch logs. Listeners bind to localhost. |
 | 15 | **Local-first, cloud-optional.** | Everything works offline on one machine. Hosted pieces only add reach (public webhooks, always-on runners). |
-| 16 | **Boring formats.** | JSONL on the wire, YAML for pipelines, Lua for config, UTF-8 text, exit codes. No custom binary formats. Easy for people and LLMs to read and write. |
+| 16 | **Boring formats.** | JSONL on the wire, Mermaid flowcharts for pipelines, Lua data for node specs and config, UTF-8 text, exit codes. No custom binary formats. Easy for people and LLMs to read and write. |
 
 
 ---

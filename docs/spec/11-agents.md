@@ -50,7 +50,7 @@ Every agent node also gets: `MILL_RUN_ID`, `MILL_NODE_ID`, `MILL_WORKSPACE`, `MI
 
 - **Best-of-N:** `agent.fanout` (N workspaces) → `check` on each → `agent.judge` → keep the winner, clean up the rest.
 - **Independent review:** `agent.review` always starts a fresh session with only the diff and the task, never the producer's transcript.
-- **Fix until green:** `agent.loop` with `until: { sh: "make test" }`, feeding failures back, bounded by `max_iters` and the budget.
+- **Fix until green:** `agent.loop` with `["until"] = { sh = "make test" }`, feeding failures back, bounded by `max_iters` and the budget.
 - **Plan, check, execute:** a planning agent, an `assert` on the plan (risk, size, files touched), then an executing agent. Plans that fail the check route to a handoff.
 - **Handoff:** when a run reaches something a machine shouldn't decide, a `handoff` node puts it where a person will see it (an issue comment, a message, a ticket, another tool) and that branch ends. If the person's answer should continue the work, it arrives as a trigger and starts a new run.
 

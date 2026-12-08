@@ -44,7 +44,7 @@ A part capability flag for actions with outside effects: push, merge, send, dele
 
 ## edge
 
-A connection from one port to another. It carries a stream of items. Usually inferred from references. See [spec §7.4](spec/07-pipeline-format.md#74-edge-inference).
+A connection from one port to another. It carries a stream of items. Usually inferred from references. See [spec §7.4](spec/07-pipeline-format.md#74-the-diagram).
 
 ## error class
 
@@ -73,10 +73,6 @@ How an exec-style node sees items: `envelope` (the full item), `plain` (only `da
 ## item
 
 One unit of data on an edge: a JSON value (`data`), plus optional files, a workspace reference (`ws`) and lineage metadata (`meta`). See [spec §6.1](spec/06-data-model.md#61-items).
-
-## layout sidecar
-
-`<name>.mill.layout.json` next to a pipeline file. Holds canvas positions so moving a box never changes the pipeline file. Safe to delete. See [spec §7.6](spec/07-pipeline-format.md#76-layout-sidecar).
 
 ## lockfile
 
@@ -108,11 +104,11 @@ The `milld` component that starts, pools, health-checks and stops part processes
 
 ## pipe expression
 
-A one-line `a | b | c` pipeline written in the shell (`mill pipe '…'`). Compiles to the same graph as YAML. See [spec §14.2](spec/14-piping.md#142-pipe-expressions).
+A one-line `a | b | c` pipeline written in the shell (`mill pipe '…'`). Compiles to the same graph as a pipeline file. See [spec §14.2](spec/14-piping.md#142-pipe-expressions).
 
 ## pipeline
 
-A named, versioned graph defined in a `*.mill.yaml` file. Its id is its `name`. See [spec §7](spec/07-pipeline-format.md#7-pipeline-file-format).
+A named, versioned graph: a Mermaid diagram `<name>.mmd` for its structure plus a Lua spec file `<name>.lua` for its settings and node specs. Its id is its file name. See [spec §7](spec/07-pipeline-format.md#7-pipeline-file-format).
 
 ## plugin
 

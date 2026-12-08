@@ -21,8 +21,8 @@ Everything mill can do comes from **parts**, and parts are shipped in **plugins*
 
 | Level | What you write | Integration |
 |---|---|---|
-| **0. Any command** | Nothing. Use `uses: sh` or `uses: exec` with any program. | stdin/stdout, exit code |
-| **1. Lua transform** | A few lines inline in a pipeline (`uses: lua`). | Sandboxed |
+| **0. Any command** | Nothing. Use `uses = "sh"` or `uses = "exec"` with any program. | stdin/stdout, exit code |
+| **1. Lua transform** | A few lines inline in a node's spec (`uses = "lua"`). | Sandboxed |
 | **2. MCP server** | Nothing, if the server already exists. Declare it with `mill.mcp` and its tools become nodes. | Auto-discovered |
 | **3. Lua part** | A node, trigger or sink written in Lua, inline in your config (`mill.part`) or in a plugin. Runs inside `milld` with a capability-scoped API (HTTP to allowed hosts, JSON, granted secrets). | Full schemas and ports; no separate process |
 | **4. Executable part** | A program in any language speaking the parts protocol (§9.3). | Full: schemas, ports, streaming, cancel, resume |
@@ -49,7 +49,7 @@ An executable part is a program that `milld` starts with stdin and stdout connec
 - A part that declares `resumable` gets `Resume` with its last checkpoint after a daemon restart. It saves checkpoints by sending `Checkpoint` events.
 - A part may only read secrets it was granted in `Open`.
 - Health: `milld` sends `Ping` to idle long-lived parts; no `Pong` within the timeout means restart.
-- Some parts also answer `PartCall` requests from clients, for things like filling a dropdown in the inspector (list Linear teams, list Slack channels).
+- Some parts also answer `PartCall` requests from clients, for lookups such as listing Linear teams or Slack channels.
 
 **SDKs** (thin helpers, optional): Go, TypeScript, Python, plus the built-in Lua API. They handle the envelope, manifest and lifecycle, so a part is a handful of handlers.
 
@@ -76,7 +76,7 @@ A plugin is a directory (or a `.millpkg` archive of one, a gzipped tar):
 mill-linear/
   plugin.lua          manifest (required)
   parts/              executable parts or Lua parts
-  pipelines/          *.mill.yaml (+ layout sidecars), offered as templates
+  pipelines/          <name>.mmd + <name>.lua pairs, offered as templates
   prompts/            prompt files referenced by pipelines
   icons/              optional glyph overrides
   README.md
@@ -104,12 +104,11 @@ return {
       { id = "linear.poll",         kind = "trigger", lua  = "parts/poll.lua" },
       { id = "linear.webhook",      kind = "trigger", exec = "parts/bin/linear-hook" },
     },
-    pipelines = { "pipelines/linear-issue-to-pr.mill.yaml" },
+    pipelines = { "pipelines/linear-issue-to-pr.mmd" },   -- with linear-issue-to-pr.lua next to it
     mcp       = {},   -- or wrap an existing MCP server instead of writing parts
     agents    = {},
     commands  = { { name = "linear-login", lua = "parts/login.lua" } },
     soundsets = {},   -- e.g. { "sounds/linear-chimes" }
-    patterns  = {},   -- editor patterns, e.g. { "patterns/triage-to-linear.mill.yaml" } (§18.7.6)
   },
 
   secrets = {
@@ -204,17 +203,22 @@ return mill.node {
 
 ### 9.8 Using a plugin in a pipeline
 
-```yaml
-nodes:
-  file:
-    uses: linear.issue.create
-    with:
-      team: ENG
-      title: "Flaky test: ${{ item.test }}"
-      body: ${{ item.log_tail }}
+A plugin's part is used like a built-in: draw the node in the diagram and name the part in its spec.
+
+```lua
+nodes = {
+  file = {
+    uses = "linear.issue.create",
+    with = {
+      team  = "ENG",
+      title = "Flaky test: ${{ item.test }}",
+      body  = "${{ item.log_tail }}",
+    },
+  },
+}
 ```
 
-The canvas palette (`a`) lists every installed plugin's parts with their glyphs, and the inspector builds forms from their schemas. Dropdowns like "team" are filled by the part through `PartCall`.
+`mill part ls` lists every installed plugin's parts, and `mill validate` checks each node's `with` against its part's schema (`M3001`, `M3002`).
 
 ### 9.9 Exporting pipelines
 
@@ -223,18 +227,18 @@ mill export issue-to-pr                         # → issue-to-pr.millpkg
 mill export issue-to-pr --dir ./share/          # unpacked folder instead of an archive
 mill export issue-to-pr --gist                  # as a GitHub gist (needs gh)
 mill export --tag code --out code-kit.millpkg   # several pipelines in one bundle
-mill export issue-to-pr --to n8n|mermaid|gha    # other formats (§23)
+mill export issue-to-pr --to n8n|gha            # other formats (§23)
 ```
 
 The exporter builds a bundle with:
-- the pipeline file and its layout sidecar;
+- the pipeline's `.mmd` and `.lua` files;
 - every file it references (`@prompts/plan.md`, templates, Lua scripts);
 - a generated `plugin.lua` listing the pipelines and the plugins they need, with version ranges taken from your lockfile;
 - the **names** of the secrets it needs (never their values) and the agents it uses.
 
 Before writing, it checks the bundle for things that shouldn't leave your machine:
 - **Absolute paths and machine-specific values** (`~/code/app`, a local username) are flagged. `--parametrize` turns them into pipeline inputs with your value as a hint, not a default.
-- **Anything that looks like a secret** in the YAML or the referenced files blocks the export until it's removed or replaced with a `secrets.` reference.
+- **Anything that looks like a secret** in the pipeline files or the referenced files blocks the export until it's removed or replaced with a `secrets.` reference.
 - **Run history is never included.** Use `--with-example-run` to add one run's items, redacted, as a demo.
 
 ### 9.10 Importing pipelines
@@ -260,7 +264,7 @@ Import shows a summary before it changes anything:
 proceed? [y/N]
 ```
 
-On confirm, it installs the missing plugins, records the pipeline's hash as trusted, places the files in the chosen scope, updates the lockfile, and asks for missing secrets. `--dry-run` stops after the summary. An imported pipeline that fails `mill lint` on your machine is still imported but marked disabled, with the lint errors shown.
+On confirm, it installs the missing plugins, records the pipeline's hash as trusted, places the files in the chosen scope, updates the lockfile, and asks for missing secrets. `--dry-run` stops after the summary. An imported pipeline that fails `mill validate` on your machine is still imported but marked disabled, with the errors shown.
 
 ### 9.11 Lockfile
 

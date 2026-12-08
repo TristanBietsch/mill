@@ -26,17 +26,15 @@ Maximum line length 16 MiB. `[]byte` fields are base64. Unknown fields are ignor
 |---|---|---|
 | `Hello` | `client`, `client_version`, `features` | `Snapshot` |
 | `ListPipelines` | `scope` | `Pipelines` |
-| `GetPipeline` | `name` | `Pipeline` (source, compiled graph, lint results) |
-| `SavePipeline` | `name`, `source`, `layout`, `base_hash`, `force` | `Ack` with new hash; `Error` `conflict` if `base_hash` is stale; `Error` `lint_failed` unless `force` |
-| `EditPipeline` | `name`, `base_hash`, `ops` (node add/set/rm/mv, edge add/rm) | `Ack` with new hash and diff. CLI and TUI edits share this one implementation |
-| `Lint` | `source` or `name` | `LintResult` |
+| `GetPipeline` | `name` | `Pipeline` (the `.mmd` and `.lua` sources, compiled graph, validation results) |
+| `SavePipeline` | `name`, `diagram` (the `.mmd`), `spec` (the `.lua`), `base_hash`, `force` | Writes both files. `Ack` with new hash; the hash covers both files. `Error` `conflict` if `base_hash` is stale; `Error` `lint_failed` unless `force` |
+| `Lint` | `diagram` and optional `spec`, or `name` | `LintResult`. The intent behind `mill validate` (alias `lint`, §7.7). Without a `spec` it checks the diagram only. The intent keeps the name `Lint` to avoid renaming it across the plans |
 | `Compile` | `pipe` (pipe expression) | `Pipeline` |
-| `DraftPipeline` | `sentence`, optional `base` (the current proposal, for a refine) | `Draft`: the validated proposal (steps, trigger, agent, effort, name, description, a reason per choice), `drafter` (`ollama/<model>`, `agent/<id>` or `keywords`), and a `warning` (`M2212`, `M2213`) when it fell back to keyword rules (§18.8). Health of the drafter is in the `Snapshot` and in `DrafterHealth` events |
-| `StartRun` | `pipeline` or `source`, `inputs`, `items`, `input_stream`, `budget`, `labels`, `priority`, `detach`, `dry_run` | `Ack` with `run_id`, `number` |
+| `StartRun` | `pipeline` or `diagram` + `spec`, `inputs`, `items`, `input_stream`, `budget`, `labels`, `priority`, `detach`, `dry_run` | `Ack` with `run_id`, `number` |
 | `RunInput` | `run_id`, `items` (batches up to 1 MiB) | `Ack`; the client sends the next batch after it. Streams stdin larger than one line when `input_stream` is set |
 | `RunInputEnd` | `run_id` | `Ack` |
-| `RunNode` | `pipeline` or `source`, `node`, `items` (or `from_run`), `dry_run` | `Ack` with `run_id`; the node's items follow as `ItemEmitted` |
-| `Estimate` | `pipeline` or `source` | `Estimate`: per node and total, low and high cost, tokens, time |
+| `RunNode` | `pipeline` or `diagram` + `spec`, `node`, `items` (or `from_run`), `dry_run` | `Ack` with `run_id`; the node's items follow as `ItemEmitted` |
+| `Estimate` | `pipeline` or `diagram` + `spec` | `Estimate`: per node and total, low and high cost, tokens, time |
 | `CancelRun` | `run_id`, `reason` | `Ack` |
 | `DeleteRun` | `run_id` | `Ack` |
 | `RerunFrom` | `run_id`, `node` (optional) | `Ack` with new `run_id` |
@@ -59,11 +57,13 @@ Maximum line length 16 MiB. `[]byte` fields are base64. Unknown fields are ignor
 | `Reload` | none | `Ack` once pipelines, parts and registries are reloaded |
 | `Shutdown` | `drain` | `Ack` (best effort). Without `drain`, live node-runs are treated as crashed on the next start (§15.7) |
 
-Commands that only touch local files (`config`, `secrets set`, `trust`, `lint` of a file) stay in the CLI and have no intent.
+Commands that only touch local files (`config`, `secrets set`, `trust`, `validate` or `fmt` of a file) stay in the CLI and have no intent.
+
+`DraftPipeline` and the `DrafterHealth` event are gone with the wizard's drafter (ADR-057); `mill new` writes a template instead.
 
 ### 16.4 Events
 
-`Snapshot`, `Ack`, `Error`, `RunAdded`, `RunUpdated`, `RunRemoved`, `NodeRunUpdated`, `ItemEmitted` (counts, not payloads, unless subscribed), `RunLog`, `NodeOutput` (PTY bytes for attached clients), `TriggerFired`, `PipelineChanged`, `PartStatus`, `Usage`, `DrafterHealth` (the drafter's backend, model and availability, sent when it flips).
+`Snapshot`, `Ack`, `Error`, `RunAdded`, `RunUpdated`, `RunRemoved`, `NodeRunUpdated`, `ItemEmitted` (counts, not payloads, unless subscribed), `RunLog`, `NodeOutput` (PTY bytes for attached clients), `TriggerFired`, `PipelineChanged`, `PartStatus`, `Usage`.
 
 ### 16.5 Error codes
 

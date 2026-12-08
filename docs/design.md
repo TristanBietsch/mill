@@ -28,7 +28,7 @@ Scheduling, retries, budgets, plugins and crash recovery live in `milld`. They r
 |---|---|---|
 | **Board** | The TUI's one screen: every pipeline on one line, in FAILED, RUNNING and READY, with a summary header (`1 failed · 2 running · 14 ok today · $6.20 today`). Each row shows state, name, one useful line of text, the last runs as squares, and age. | [§18.2](spec/18-tui.md#182-the-board), [§18.3](spec/18-tui.md#183-row-columns) |
 | **Run popup** | `enter` on a pipeline: one row per node with an inline timeline, branches and failed attempts as indented sub-rows, `L` for the log in the same popup, `enter` on an agent for its screen (view-only). | [§18.6](spec/18-tui.md#186-run) |
-| **Editor** | `e` on a pipeline: the graph and an inspector. Add parts with `a`, connect ports with `c`, branch and loop, fix what live lint finds with `ga`, fill prompts and expressions with completion and preview, and dry-run the buffer on the graph. Every action is one YAML edit and has a CLI command. | [§18.7](spec/18-tui.md#187-editor) |
+| **Editor** | `e` on a pipeline: the graph and an inspector. Add parts with `a`, connect ports with `c`, branch and loop, fix what live lint finds with `ga`, fill prompts and expressions with completion and preview, and dry-run the buffer on the graph. Every action is one YAML edit and has a CLI command. | [§18.7](spec/18-tui.md#187-pipeline-view) |
 
 Around them: the boot splash ([§18.13](spec/18-tui.md#1813-boot-splash)), the new-pipeline wizard ([§18.8](spec/18-tui.md#188-wizards)), plugins ([§18.9](spec/18-tui.md#189-plugins)), settings ([§18.10](spec/18-tui.md#1810-settings)), sound ([§18.11](spec/18-tui.md#1811-sound)) and the screensaver ([§18.12](spec/18-tui.md#1812-screensaver-long-runs-detach)).
 

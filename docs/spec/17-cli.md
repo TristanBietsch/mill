@@ -3,42 +3,29 @@
 ### 17.1 Commands
 
 ```
-mill                                   # TUI
+mill                                   # TUI (1.x)
 mill pipe '<expr>' [--save name] [--dry-run] [--stdin] [--each]   (1.x)
 
-mill new [<name>] [--from <source>] [--describe "…"] [--agent id/model] [--effort low|medium|high]
-         [--steps a,b,c] [--trigger spec] [--budget small|medium|large] [--on-failure none|gh.issue|rex]
-         [--allow part,...] [--scope project|user] [--then edit|dry-run|none] [--dry-run] [--json]   # no flags: the wizard
-         # <source>: template:<id> | pattern:<id> | pipeline:<name> | describe:"…" | <file> | <url> | gh:owner/repo[/path][@ref] | -
-         # --describe drafts with drafter.backend (§18.8, §19.6): local Ollama by default, keyword rules when it's unavailable
+mill new <name> [--from template:<id>|pipeline:<p>] [--scope project|user]  # writes <name>.mmd + <name>.lua (§17.8)
 mill ls [--filter expr] [--group by] [--sort by] [--json]
-mill show <pipeline> [--outline|--yaml|--graph]
-mill render <pipeline|run> [--format text|svg|mermaid] [-w cols] [-h rows]
-mill lint [file...] [--json] [--strict] [--fix] [--code Mxxxx --node n]   # --fix: safe fixes only
-mill edit <pipeline>                   # opens $EDITOR
+mill show <pipeline> [--outline]
+mill render <pipeline|file|-> [--width N]   # the diagram as box-drawing text (§17.7)
+mill render <run> [--width N]          # the run's diagram with its node states
+mill validate [<pipeline|file|->...] [--spec <file>] [--json] [--strict] [--fix] [--code Mxxxx --node n]
+                                       # alias: mill lint · --fix: safe fixes only · --spec: the spec file for piped input
+mill fmt [-w] <file|->                 # canonical form (§7.6); -w rewrites the file
+mill edit <pipeline> [--spec]          # $EDITOR on the .mmd (--spec: the .lua); re-renders on save
+mill import <file.mmd> [--spec <file.lua>] [--scope project|user]   # validate, then copy the pair in
+mill export <pipeline> [--dir d]       # write the pair
 mill estimate <pipeline> [--json]      # cost and time per node and per run
-
-mill node add <pipeline> <id> --uses <part> [--after n[.port] | --before n | --branch n.port] [--with k=v]...
-mill node set <pipeline>/<node> <key>=<value>...   # value @file reads a file
-mill node unset <pipeline>/<node> <key>...
-mill node rm <pipeline>/<node> [--heal] | mill node mv <pipeline>/<old> <new>   # mv updates every reference
-mill node cp <pipeline>/<node> [<new>] [--after n[.port]]
-mill node run <pipeline>/<node> [--sample | --from-run <run>] [--json]          # one node, against its input
-mill node pin <pipeline>/<node> --from-run <run> | --file items.jsonl          # pin a sample
-mill edge add <pipeline> <from>[.port] <to> [--needs] | mill edge rm <pipeline> <from>[.port] <to>
-mill refs <pipeline>/<node>            # every field, output and edge that uses a node
-mill pipeline set <pipeline> <key>=<value>...      # budget.max_cost_usd=15, policy.allow_destructive+=gh.pr
-mill wrap <pipeline> loop <node>... [--until expr] [--max n] | mill unwrap <pipeline>/<node>
-mill extract <pipeline> <node>... --as <name>      # selection → sub-pipeline
-mill pattern ls | add <pipeline> <pattern> --after <n>[.port] | save <pipeline> <node>... --as <name>
-mill layout <pipeline> pin <node> <col>,<row> | reset [<node>...]
+mill refs <pipeline>/<node>            # every spec field, output and edge that uses a node
 
 mill watch [<run>|--all] [--json]      # line-per-event live view, no screen control
 mill prompt [--format f]               # tiny status segment for PS1 / tmux / starship
 
-mill run <pipeline> [--input k=v]... [--stdin] [--each] [--text]
+mill run <pipeline|file> [--input k=v]... [--stdin] [--each] [--text]
                     [--wait|--detach] [--budget-tokens n] [--priority n] [--json]
-                    [--local] [--dry-run]
+                    [--local] [--dry-run]   # pipeline never from stdin; live diagram on stderr on a TTY
 mill runs [--pipeline p] [--state s] [--since 24h] [--store dir] [--json]
 mill status [--json]                   # one-line summary; exit 1 if any pipeline's latest run failed or crashed
 mill logs <run>[/<node>] [-f] [-n lines] [--raw]
@@ -49,15 +36,12 @@ mill cancel <run> | mill rm <run> | mill prune [--older 30d] [--dry-run] [--yes]
 mill rerun <run> [--from node] | mill replay <run> --node n
 
 mill trigger ls | enable | disable | fire <pipeline> [trigger]
-mill trigger add <pipeline> <kind> [--with k=v]... | mill trigger rm <pipeline> <kind>
 mill hooks install | uninstall         # git hooks for git triggers
 mill events [--json]                   # stream daemon events
 
 mill plugin add | ls | info | update | rm | search | sync [--frozen]
 mill plugin new | dev | test | pack | publish
 mill part ls | info <part>              # capabilities from all plugins
-mill import <src> [--scope s] [--map-agent a=b] [--dry-run]
-mill export <pipeline> [--dir|--gist|--to n8n|mermaid|gha] [--parametrize]
 mill trust <file|dir> | mill lua-types # mill trust . arms a fresh clone's pipelines
 mill agent ls | test <id> [--model m]  # check an agent CLI works
 mill mcp ls                            # configured MCP servers and their tools
@@ -67,11 +51,12 @@ mill secrets set | ls | rm | test
 mill cache ls | clear
 mill config list | get | set | reset | edit
 mill daemon start | stop [--drain] | status | restart [--drain] | logs [-f]   # stop: live node-runs crash (§15.7)
-mill import n8n <file> | mill export <pipeline> --to n8n|mermaid|gha
 mill stats [--since 30d] [--json] | mill digest [--date d]
 mill setup | doctor | update | uninstall
 mill completion bash|zsh|fish
 ```
+
+`import` and `export` in 1.0 move a `.mmd` + `.lua` pair and nothing else. Bundles (`.millpkg`), gists, n8n, and Mermaid and GitHub Actions export stay in 1.x (M9, v0.6) and are not specified here (§9.9, §9.10, §23.3).
 
 ### 17.2 Exit codes
 
@@ -84,7 +69,7 @@ Exit codes follow the error class (§29.6), so scripts can branch on them withou
 | 2 | Selector not found |
 | 3 | Ambiguous selector |
 | 4 | Daemon unreachable |
-| 5 | Invalid arguments or lint failure |
+| 5 | Invalid arguments or validation failure |
 | 6 | Operation refused (policy, trust, confirmation required in a non-interactive shell) |
 | 7 | Timed out (`mill wait`, `--timeout`) |
 | 8 | Reserved |
@@ -120,8 +105,8 @@ Each TUI screen has a CLI equivalent:
 | Run popup | `mill render <run>`, `mill watch <run>`, `mill items <run>/<node>` |
 | Log (in the run popup) | `mill logs <run> [-f] [--node n]` |
 | Agent screen | `mill attach <run>/<node>` (view-only) |
-| Editor | `mill show <p> --outline`, `mill node …`, `mill edge …`, `mill pipeline set`, `mill wrap`, `mill extract`, `mill pattern`, `mill lint --fix`, `mill refs`, `mill estimate`, `mill edit` (the full map is §18.7.16) |
-| New pipeline page | `mill new` (prompts in the terminal, or flags; `--from -` reads stdin) |
+| Pipeline view | `mill render <p>`, `mill edit <p>`, `mill validate <p>`, `mill show <p> --outline`, `mill refs`, `mill estimate` |
+| New pipeline page | `mill new <name> [--from template:<id>|pipeline:<p>]`, `mill import <file.mmd>` |
 | `:run`, `:pipe` | `mill run <p> --input k=v`, `mill pipe '…'` |
 | `:` commands | Each lists its CLI in `:help commands` |
 | Plugins | `mill plugin ls`, `mill part ls`, `mill agent ls`, `mill mcp ls` |
@@ -134,9 +119,11 @@ Each TUI screen has a CLI equivalent:
 | Mode | When | What you get |
 |---|---|---|
 | **Pretty** | stdout is a terminal | Aligned tables, color, state glyphs (`✓ ✗ ◈ ◌ ⠋`) |
-| **Plain** | not a terminal, `--plain`, or `NO_COLOR` set | Same columns, no color. Glyphs replaced by words if `MILL_ASCII=1`. |
+| **Plain** | not a terminal, `--plain`, `--no-color`, `NO_COLOR` set and not empty, or `TERM=dumb` | Same columns, no color. Glyphs replaced by words if `MILL_ASCII=1`. |
 | **JSON** | `--json` | One JSON document. The stable interface for scripts. |
 | **JSONL** | `--json` on streaming commands (`watch`, `events`, `logs -f`, `run --each`) | One object per line, flushed immediately |
+
+`CLICOLOR_FORCE=1` forces color when the stream is not a terminal (`less -R`). stdout and stderr decide on their own, so a redirected stream never gets ANSI codes. The colors are rex's state colors (§18.1 rule 8).
 
 Table rules: column order is stable and new columns are only ever added on the right, so `cut` and `awk` scripts keep working. `--fields id,state,cost` picks columns. Times are relative in pretty mode (`12m ago`) and RFC 3339 in plain and JSON modes.
 
@@ -182,7 +169,15 @@ issue-to-pr · 9 nodes · webhook /github
 ```
 Joins get a `◀ joins: a, b` note on the merging node.
 
-**`mill render issue-to-pr#42`**: the same box-and-arrow canvas the TUI draws, printed once as text with live states, at a fixed size (`-w`, `-h`). Deterministic, so it can go in a PR comment, a README, or a CI log. `--format svg` and `--format mermaid` use the same layout engine.
+**`mill render issue-to-pr`**: the diagram as Unicode box-drawing text, drawn by the renderer in §18.7: a layered layout in the file's direction (`TD` or `LR`), nodes as cards, edges with their port labels. The source already is Mermaid, so there is no SVG or Mermaid output and no browser.
+
+- **Width.** It fits the terminal's width, or 80 columns when stdout is not a terminal. `--width N` sets it.
+- **Big graphs.** On a terminal, a diagram wider or taller than the screen opens in a viewport: arrow keys or `h j k l` pan, `q` or `esc` quits. When stdout is not a terminal, it prints the whole diagram and one line on stderr (`render: 132 columns, wider than 80`).
+- **Input.** A pipeline name, a `.mmd` file, or `-` for stdin (§14.5).
+- **A run.** `mill render issue-to-pr#42` draws the diagram with each node's state from that run (glyph and color, §18.1 rule 8), as it was when the command ran.
+- **Deterministic.** The same file at the same width always prints the same text, so it can go in a PR comment, a README or a CI log.
+
+**`mill run issue-to-pr`** on a terminal draws the same diagram on stderr and repaints it as node states change: queued, working, done, failed, retrying, skipped. Items still go to stdout as JSONL. When stderr is not a terminal, there is no diagram (§14.1).
 
 **`mill watch issue-to-pr#42`**: a live view that only appends lines and never redraws the screen, so it works in CI logs, `tee`, tmux panes and slow SSH connections.
 ```
@@ -195,23 +190,22 @@ Joins get a `◀ joins: a, b` note on the merging node.
 
 ### 17.8 Building and editing pipelines from the CLI
 
-Pipelines are YAML files, so `$EDITOR` always works. The `node` and `edge` commands add safe, scriptable edits on top:
+A pipeline is two text files (§7): the `.mmd` diagram and the `.lua` spec. You edit them in `$EDITOR`. No command edits a pipeline for you, and there is no graph editor.
 
 ```sh
-mill new triage --describe "label new GitHub issues and post a summary to Slack"
-mill node add triage fetch  --uses gh.issue --with state=open --with since=1d
-mill node add triage label  --uses agent --after fetch \
-    --with model=haiku --with prompt=@prompts/label.md
-mill node set triage/label mode=each concurrency=4
-mill node add triage post   --uses mcp:slack/send_message --after label --with channel="#triage"
-mill lint triage && mill show triage --outline
+mill new triage                      # .mill/pipelines/triage.mmd + triage.lua, from a template
+mill edit triage                     # $EDITOR on triage.mmd; the diagram re-renders on every save
+mill edit triage --spec              # $EDITOR on triage.lua
+mill fmt -w .mill/pipelines/triage.mmd
+mill validate triage && mill render triage
 ```
 
-- Edits go through the daemon (`SavePipeline` with the file's current hash), so a CLI edit and an open TUI never overwrite each other. A stale edit fails with `conflict` (exit 6) and the change is not applied.
-- The YAML is edited in place, keeping comments, key order and formatting. You can keep hand-editing the same file.
-- `@path` reads a value from a file, which keeps long prompts in their own Markdown files.
-- Every edit runs `lint` and refuses to save a broken pipeline unless `--force` is given.
-- Every editor action has one of these commands, built on the same edit package (§18.7.16).
+- **`mill new <name>`** writes a pair that passes `mill validate` (a blank one-node pair, a template with `--from template:<id>`, or a copy of a pipeline with `--from pipeline:<p>`, whose triggers start as `manual`), into the project's pipelines directory (or the user's with `--scope user`, §7.1). It refuses a name that isn't kebab-case (`M1210`) or is taken (`M2205`). There is no wizard and no LLM drafting.
+- **`mill edit <pipeline>`** opens `$EDITOR` on the `.mmd` (`--spec`: the `.lua`). While the editor runs, mill polls the file's modification time and re-renders the diagram in the terminal after every save, with the codes of any problems (§7.8) under it. No file-watching library is involved.
+- **`mill fmt`** prints the `.mmd` in canonical form (§7.6); `-w` rewrites the file. It never touches the `.lua`.
+- **`mill import <file.mmd>`** validates the pair and copies it into the pipelines directory (`--scope`, default `project`). The spec is the `.lua` next to the `.mmd`, or `--spec <file.lua>`. A pair with validation errors, or a name that is taken (`M2205`), is refused and nothing is written. The `.mmd` is written through the canonical printer.
+- **`mill export <pipeline>`** writes the pair to `--dir` (default: the current directory).
+- **Read-only helpers:** `mill show <p> --outline` (§17.7), `mill refs <p>/<node>` (every spec field, output and edge that uses a node) and `mill estimate <p>` read a pipeline and change nothing.
 
 ### 17.9 Running and inspecting from the CLI
 
@@ -234,7 +228,7 @@ There are no approve or reply commands. Runs never wait on a person (§2).
 - Supported: every node part, runner, budget, cache and the full stdin/stdout piping.
 - Not supported: triggers (it's a one-shot run) and watching from another terminal.
 - `--dry-run` runs the pipeline without side effects outside its workspaces:
-  - `sh` and `exec` steps run for real (they build, test and check in workspaces), unless the node sets `destructive: true` (§7.3); then they report the command they would have run.
+  - `sh` and `exec` steps run for real (they build, test and check in workspaces), unless the node sets `destructive = true` (§7.3); then they report the command they would have run.
   - Agent nodes don't start the agent: they emit a stub item that matches their `output` schema, marked `dry_run: true`, so downstream expressions still evaluate. Nothing is spent.
   - `git.push`, `gh.*` and every other destructive part don't execute; they report what they would have done (`would open draft PR "fix: …" on acme/app`).
   - Steps see `MILL_DRY_RUN=1`.
@@ -260,7 +254,7 @@ watch -n 5 mill status
 
 ```sh
 # check a pipeline change without side effects
-mill lint && mill run docs-drift --local --dry-run --json > plan.json
+mill validate && mill run docs-drift --local --dry-run --json > plan.json
 
 # run it for real, no daemon
 mill run docs-drift --local --budget-tokens 300k --json > result.json

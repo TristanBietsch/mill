@@ -1,6 +1,6 @@
 ## Appendix B. Walkthrough: from install to result
 
-The whole loop: open mill, make a pipeline, have an agent use it, and get the result. Each step names the TUI keys and the equivalent command. The browser prototype follows the same keys.
+The whole loop: open mill, make a pipeline, have an agent use it, and get the result. Each step names the TUI keys or the command. The browser prototype follows the same keys.
 
 ### B.1 Install and load
 
@@ -10,27 +10,60 @@ The whole loop: open mill, make a pipeline, have an agent use it, and get the re
 
 ### B.2 Make a pipeline
 
-4. Press `n`. The wizard opens over the board.
-5. **describe:** type the name `fix-flaky-test`, then a sentence: *"every night find flaky tests, fix them, run the tests and open a draft PR"*. An agent proposes the trigger, agent and steps. (Or pick a template.)
-6. **trigger:** check what it picked (here "nightly 03:00"), or choose **manual** if an agent should start it on demand.
-7. **agent:** pick the agent that does the work, for example `claude · sonnet`.
-8. **limits:** pick a budget, keep the destructive steps it needs allowed (`gh.pr`), choose what happens on failure (a GitHub issue, or a rex session), keep **dry run first** on.
-9. **review:** check the steps (`space` toggles one) next to the YAML, then press `r` to create and dry-run.
-10. The editor opens on the new pipeline. Adjust anything with `hjkl` and the inspector, `a` to add a part, `E` for the YAML, `:w` to save, `esc` back to the board.
-11. On the board the pipeline sits under READY with `never run`. The dry run finishes and its text becomes `dry run ok · would open 1 draft PR`.
+A pipeline is two text files: a Mermaid diagram for its structure and a Lua spec file for its settings (§7). You write both in your own editor.
 
-Command-line equivalent:
+4. Run `mill new fix-flaky-test`. It writes `.mill/pipelines/fix-flaky-test.mmd` and `fix-flaky-test.lua` from a template.
+5. Run `mill edit fix-flaky-test`. `$EDITOR` opens on the diagram, and mill redraws it each time you save. Draw the steps; `check` is a diamond because it branches:
 
-```sh
-mill new fix-flaky-test --from 'describe:every night find flaky tests, fix them and open a draft PR' \
-  --agent claude/sonnet --budget medium --allow gh.pr --on-failure gh.issue --dry-run
-```
+    ```
+    %% mill: 1
+    flowchart LR
+        ws[worktree]
+        work[find and fix flaky tests]
+        check{tests pass?}
+        pr[draft PR]
+        issue[open an issue]
+        ws --> work --> check
+        check -->|true| pr
+        check -->|false| issue
+    ```
+
+6. Run `mill edit fix-flaky-test --spec` and say what each node does, keyed by its ID:
+
+    ```lua
+    return {
+      pipeline = {
+        description = "Find flaky tests, fix them and open a draft PR.",
+        inputs  = { test = { type = "string", default = "" } },
+        budget  = { max_tokens = 500000 },
+        policy  = { allow_destructive = { "gh.pr", "gh.issue" } },
+        outputs = { pr_url = "${{ nodes.pr.item.url }}", summary = "${{ nodes.work.item.summary }}" },
+      },
+      nodes = {
+        ws    = { uses = "git.worktree", with = { repo = "." } },
+        work  = {
+          uses = "agent", model = "sonnet",
+          with = { agent = { id = "claude" }, prompt = "@prompts/fix-flaky-test.md" },
+          output = { summary = "string" },
+        },
+        check = { uses = "check", with = { sh = "make test" } },
+        pr    = { uses = "gh.pr", with = { draft = true, title = "fix: flaky tests" } },
+        issue = { uses = "handoff", with = { to = "gh.issue" } },
+      },
+    }
+    ```
+
+7. **Trigger:** add a nightly `cron` trigger to `pipeline.on` (§13), or leave `on` out if an agent should start it on demand.
+8. Run `mill validate fix-flaky-test`. Each problem shows its file, line and column with a caret under the source, and `mill validate --fix` applies the safe fixes (§7.7).
+9. Run `mill render fix-flaky-test` to see the diagram as box-drawing text, then `mill run fix-flaky-test --dry-run`. A dry run skips destructive steps, so nothing is pushed.
+10. Commit both files. They are the whole pipeline, and the diff shows exactly what changed.
+11. On the board the pipeline sits under READY with `never run`. After the dry run its text becomes `dry run ok · would open 1 draft PR`.
 
 ### B.3 Make an agent use it
 
 There are two ways an agent works with a pipeline. Most setups use both.
 
-**Inside the pipeline.** The `work` node *is* an agent: mill starts it unattended with the prompt from `@prompts/fix-flaky-test.md`, gives it a git worktree, and collects its result. Edit the prompt and the output schema in the inspector or the YAML. If the agent asks a question mid-task, the node fails with `M6304` instead of waiting, and you tighten the prompt.
+**Inside the pipeline.** The `work` node *is* an agent: mill starts it unattended with the prompt from `@prompts/fix-flaky-test.md`, gives it a git worktree, and collects its result. Edit the prompt and the output schema in the `work` entry of `fix-flaky-test.lua`. If the agent asks a question mid-task, the node fails with `M6304` instead of waiting, and you tighten the prompt.
 
 **From outside: an agent starting the pipeline.**
 

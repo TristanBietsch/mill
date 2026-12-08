@@ -1,8 +1,10 @@
 ## 19. Configuration (Lua)
 
-mill is configured in **Lua**. Pipelines stay in YAML (§7) because the canvas has to read and write them losslessly. Everything else (settings, plugins, agents, MCP servers, secrets backends, runners, hooks, custom commands, keymaps and themes) is Lua.
+mill is configured in **Lua**: settings, plugins, agents, MCP servers, secrets backends, runners, hooks, custom commands, keymaps and themes. Pipelines are not config. A pipeline's structure is a Mermaid diagram, and its node specs are a Lua file that holds only data (§7, §19.7).
 
-Why Lua: config can use logic (different settings per machine, a loop to define ten similar agents), it supports comments, people already know it from Neovim, WezTerm and Hammerspoon, and it's tiny to embed. mill already uses Lua for transforms and Lua parts, so it's one language for every kind of extension.
+**When it arrives.** The config files (`init.lua`, `settings.lua`, a project's `.mill/mill.lua`) return at M2, where `milld` loads them and reloads them on change. Until then, 1.0's M1 `--local` mode reads no config file, only `MILL_*` variables (§19.2, layer 5). Node spec files are Lua from the start.
+
+Why Lua: config can use logic (different settings per machine, a loop to define ten similar agents), it supports comments, people already know it from Neovim, WezTerm and Hammerspoon, and it's tiny to embed. mill already uses Lua for transforms, Lua parts and node spec files, so it's one language for every kind of extension.
 
 ### 19.1 Files
 
@@ -95,7 +97,7 @@ mill.command("standup", function(args)
 end)
 
 -- TUI tweaks
-mill.keymap("canvas", "gp", ":run publish<cr>")
+mill.keymap("board", "gp", ":run publish<cr>")
 mill.theme { accent = "#4FB3BF", glyphs = { assert = "⊢", agent = "◆" } }
 mill.setup { sound = { set = "foundry", volume = 0.5, when = "unfocused" } }
 
@@ -116,7 +118,6 @@ pcall(require, "local")
 | `mill.runner(id){}` | Named runner configurations |
 | `mill.secrets{}` | Secret backends and their order |
 | `mill.part(def)` with `mill.node{}`, `mill.trigger{}`, `mill.sink{}` | Inline Lua parts |
-| `mill.pipeline(name){}` | A pipeline defined in Lua (generated, read-only in the canvas; §19.7) |
 | `mill.on(event, fn)` | Runtime hooks |
 | `mill.soundset(name){}` | A custom soundset: event name → sound file (§18.11) |
 | `mill.command(name, fn)` | Custom commands |
@@ -131,6 +132,7 @@ Hook events: `daemon_started`, `config_reloaded`, `run_added`, `run_updated`, `n
 ### 19.5 Execution model and safety
 
 - **Your config is trusted**, the same way an editor config is. `init.lua` and your `lua/` modules get the standard library, with `os.execute` and `io.popen` available.
+- **Node spec files always run in the data-only sandbox**, trusted project or not (§7.1, §19.7). They get only `string`, `table` and `math`: no `require`, `io`, `os`, network or clock, and capped instructions, memory and time. A result that is not plain data fails with `M2120`.
 - **Project config is not trusted by default.** A cloned repo's `.mill/mill.lua` is first evaluated in a data-only sandbox: it can declare plugins, agents, settings and defaults, but hooks, commands, inline parts and anything touching `os`, `io` or the network are ignored and listed as "needs trust". `mill trust .` reviews and approves it (recorded by hash, like pipelines; §22). The same command arms the project's pipelines, which stay disarmed until then.
 - The config phase must finish within 2 seconds. Hooks run on their own Lua state in `milld` with a per-call time limit. A hook that errors or times out is logged and skipped; it never fails a run or stops the daemon.
 - Lua parts run in separate sandboxed Lua states, one per plugin, and only get the API their manifest's permissions allow.
@@ -151,11 +153,6 @@ One registry defines every setting: id, type, default, section, help text and va
 | `trusted_dirs` | empty | Folders where agents' folder-trust dialogs may be answered automatically (refuses `/`, home, relative paths and `..`) |
 | `env.passthrough` | `PATH HOME USER LOGNAME SHELL LANG LC_* TERM TZ TMPDIR SSH_AUTH_SOCK XDG_* GIT_* EDITOR` (+ Windows essentials) | Variables from `milld`'s environment that steps see (§12.1). Everything else is dropped |
 | `agents.extract` | same agent, cheapest priced model | Agent and model for the extraction pass (§11.3), or `off` |
-| `drafter.backend` | `ollama` | Who drafts a pipeline from a sentence (the wizard's *describe it*, `mill new --describe`, §18.8): `ollama` (a local model through Ollama's HTTP API: free, offline), `agent` (a headless registry agent: costs tokens, opt-in) or `off` (local keyword rules only). An unavailable backend falls back to keyword rules with `M2212`; it never blocks |
-| `drafter.base_url` | `$OLLAMA_HOST`, else `http://127.0.0.1:11434` | Ollama's base URL. A URL off this machine receives your sentence |
-| `drafter.model` | `llama3.2:3b` | Resolved against the pulled models (`/api/tags`): if it isn't pulled, the first pulled one of `llama3.2:3b`, `qwen2.5:3b`, `gemma2:2b`, `llama3.2:1b`, `phi3:mini` is used and logged, never an arbitrary model; none pulled makes the backend unavailable (`ollama pull <model>` fixes it) |
-| `drafter.agent` | cheapest signed-in model | Agent and model for `drafter.backend = agent`, resolved at use from the agent registry's `price` entries among signed-in agents (for example `claude/haiku`) |
-| `drafter.timeout` | `20s` | Per request, 1s–2m. Only an unreachable server or a 5xx is retried, once; a timeout falls back to keyword rules |
 | `shutdown.drain_timeout` | `10m` | How long `mill daemon stop --drain` waits for live node-runs (§15.7) |
 | `plugins.sandbox` | `none` | `container` runs executable parts inside the container runner, with their declared permissions enforced |
 | `plugins.registry` | official | Registry URL, or a list for private registries |
@@ -175,12 +172,12 @@ One registry defines every setting: id, type, default, section, help text and va
 | `screensaver.keep_awake` | true | macOS only: keep the display awake while the screensaver shows |
 | `reduce_motion` | false | No spinners animating, no screensaver drift |
 | `theme`, `density` | `auto`, `normal` | TUI appearance |
-| `editor` | `$EDITOR` | For `E`, `mill edit` and `mill config edit` |
+| `editor` | `$EDITOR` | For `mill edit` and `mill config edit` |
 | `telemetry` | `off` | Never on by default |
 
-### 19.7 Pipelines in Lua (optional)
+### 19.7 Node spec files
 
-`mill.pipeline(name){}` builds a pipeline from Lua: useful for generating many similar pipelines (one per repo, one per customer). Lua-defined pipelines run like any other, appear in the library with a `λ` badge, and open in the canvas read-only with "defined in Lua: edit source" (`E` opens the Lua file). `mill show <p> --yaml` prints the YAML equivalent, and `mill export` writes them as YAML, so shared pipelines are always plain YAML.
+A pipeline's `<name>.lua` is a node spec file (§7.1–§7.3). Lua is data here: the file returns one table with `pipeline` settings and `nodes` keyed by the diagram's node IDs, and holds only strings, numbers, booleans and tables. It runs in the data-only sandbox every time (§19.5), gets no `mill.*` API, and never adds nodes or edges: the `.mmd` diagram is the only source of structure. Expressions inside it are CEL strings (§8). There is no Lua pipeline DSL.
 
 ### 19.8 Tooling
 

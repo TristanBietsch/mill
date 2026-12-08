@@ -2,7 +2,7 @@
 
 1. **Item streams everywhere, or single values by default?** The spec uses streams (best fit for Unix pipes). Check that simple pipelines don't feel heavier because of it (`nodes.x.item` as the shorthand helps).
 2. **Built-in handoff targets:** which ship with v1 (GitHub comment and issue, Slack message, email draft, an external session manager adapter), and which are left to plugins?
-3. **How far to take keyboard graph editing** before saying "press `E` and edit the YAML"? **Resolved 2026-11-11:** as far as §18.7 goes. The editor plan's open decisions are all decided (`docs/plans/editor.md` §5) and applied in §18.7.
+3. **How far to take keyboard graph editing?** Resolved 2026-11-11 as the §18.7 editor. **Superseded 2026-12-06:** there is no graph editor. A pipeline is two text files you edit in `$EDITOR`, and `mill fmt` keeps the diagram canonical (ADR-057, §7).
 4. **Parts protocol transport:** stdio only, or also a socket for parts that run elsewhere (a part on another host)? Leaning stdio-only, with remote work going through runners.
 5. **WASM parts:** worth the complexity before v1, or wait for demand?
 6. **Pipe expression branching:** stay strictly linear, or add a small `tee`/`join` syntax?
@@ -15,7 +15,7 @@
 
 
 
-**From rex v2's pages (v2.3, ADR-055).** These rex v2 choices would change something mill already decided, or add something new, so they wait for a decision. Each has a recommended default (first) and the alternatives. Sources: `rex/docs/plans/r2/R04-fullscreen-settings-help.md`, `rex/docs/plans/r2/R16-new-agent-flow.md`.
+**From rex v2's pages (v2.3, ADR-055).** These rex v2 choices would change something mill already decided, or add something new, so they wait for a decision. Each has a recommended default (first) and the alternatives. Sources: `rex/docs/plans/r2/R04-fullscreen-settings-help.md`, `rex/docs/plans/r2/R16-new-agent-flow.md`. Questions 13–17 were overtaken on 2026-12-06: the new-pipeline page only picks a source and a name, and there is no drafter (ADR-057, §18.8).
 
 13. **One compose screen instead of four steps?** rex's new-agent page has at most two screens and lands on one where the common path is `n`, type, `enter`. **Default:** keep the four steps (ADR-045), shown as the step rail (§18.8); `enter` already walks all the way through. Alternatives: fold shape and run into one scrolling pane after start; or rex's layout, with start, shape, run and review as sections of one pane. **Resolved 2026-11-12 (user):** keep the four steps on the step rail (ADR-045, ADR-056).
 14. **Remember the last choices?** rex starts from the agent, model and effort you launched last (R16 D3). **Default:** remember the agent, effort, budget preset and on-failure from the last create, in memory while the TUI runs, falling back to the ADR-050 defaults. Alternatives: always the ADR-050 defaults (today); remember them in the state folder across restarts. **Resolved 2026-11-12:** the default above, accepted by the user (ADR-056).
