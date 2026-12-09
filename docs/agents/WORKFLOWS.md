@@ -49,7 +49,7 @@ Parallel lint across worktrees can fail on golangci-lint's lock; run it with `--
 
 ```sh
 make build
-./mill run examples/hello.mill.yaml --local --json | jq .
+./mill run examples/hello.mmd --local --json | jq .
 ./milld -version
 ```
 

@@ -35,7 +35,7 @@ When the spec and a plan disagree, follow the spec and raise the conflict with t
 | Safe (usual feature work) | Careful (ask or plan first) |
 |---------------------------|-----------------------------|
 | A new built-in part behind the public parts protocol | The parts protocol or wire protocol: version and additive rules ([DECISIONS.md](DECISIONS.md#adr-005-one-jsonl-envelope-for-the-daemon-and-parts)) |
-| A new CLI subcommand or flag that follows [interfaces/cli.md](interfaces/cli.md) | The pipeline file format: changing a meaning needs a `mill:` version bump |
+| A new CLI subcommand or flag that follows [interfaces/cli.md](interfaces/cli.md) | The pipeline file format: changing a meaning needs a bump of the `%% mill:` version line |
 | A new setting in the settings registry | Exit codes, error codes and classes: never renumber or reuse |
 | A new error code with page and golden test | The event log format and the state machine: replay of old runs must still work |
 | Tests, docs, user doc stubs | Secrets broker, redactor, trust, path checks, Lua and CEL sandboxes |

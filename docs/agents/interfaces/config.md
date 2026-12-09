@@ -45,7 +45,7 @@ One registry defines every setting (id, type, default, section, help, validation
 | `~/.local/share/mill/plugins/` | Installed plugins, user lock |
 | `~/.local/state/mill/` | `milld.log`, `logs/tui.log`, `tui-state.json` |
 | `$XDG_RUNTIME_DIR/mill/milld.sock` | Socket |
-| `<repo>/.mill/` | `mill.lua`, `pipelines/`, `prompts/`, `mill.lock`, layout sidecars |
+| `<repo>/.mill/` | `mill.lua`, `pipelines/` (`.mmd` + `.lua` pairs), `prompts/`, `mill.lock` |
 
 ## Environment
 

@@ -78,25 +78,29 @@ Never in the log: secret values, item payloads (in `items/`), raw output (in `lo
 
 Run id: 32 lowercase hex characters, random (backend D6, decided). Run number: per-pipeline integer from 1, shown as `pipeline#42`.
 
-## Pipeline file (`*.mill.yaml`)
+## Pipeline files (`<name>.mmd` + `<name>.lua`)
 
-Keys and rules: [../interfaces/pipeline-format.md](../interfaces/pipeline-format.md) and [spec §7](../../spec/07-pipeline-format.md#7-pipeline-file-format). Minimal shape:
+Keys and rules: [../interfaces/pipeline-format.md](../interfaces/pipeline-format.md) and [spec §7](../../spec/07-pipeline-format.md#7-pipeline-file-format). The diagram holds the nodes and edges. The spec file holds each node's settings. Minimal pair, from `examples/hello.mmd` and `examples/hello.lua`:
 
-```yaml
-mill: 1
-name: hello
-nodes:
-  greet:
-    uses: sh
-    with: { run: "echo '{\"greeting\":\"hi\"}'" }
-    io: plain
-outputs:
-  greeting: ${{ nodes.greet.item.greeting }}
+```mermaid
+%% mill: 1
+flowchart LR
+    who[who] --> greet[greet]
 ```
 
-## Layout sidecar
+```lua
+return {
+  pipeline = {
+    outputs = { greeting = "${{ nodes.greet.item }}" },
+  },
+  nodes = {
+    who = { uses = "sh", with = { run = [[echo '{"name":"mill"}']] } },
+    greet = { uses = "sh", with = { run = [[jq -c '"hello, " + .name']] } },
+  },
+}
+```
 
-`<name>.mill.layout.json` next to the pipeline ([spec §7.6](../../spec/07-pipeline-format.md#7-pipeline-file-format)). Holds canvas positions only; missing means auto-layout; safe to delete or gitignore. Its fields are not specified yet; the editor plan ([../../plans/editor.md](../../plans/editor.md)) owns them. Rule: nothing in it may change what a pipeline does.
+There is no layout sidecar. `mill render` lays the diagram out each time.
 
 ## Lockfile
 

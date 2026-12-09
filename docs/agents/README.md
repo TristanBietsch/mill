@@ -33,7 +33,7 @@ All status: **planned**. Paths follow the backend plan's layout, accepted 2026-1
 | [plugins](modules/plugins.md) | `internal/plugins` | Resolver, installer, lockfile, import/export |
 | [parthost](modules/parthost.md) | `internal/parthost`, `internal/partproto` | Part processes, Lua part host, routing; protocol types and conformance suite |
 | [builtin](modules/builtin.md) | `internal/parts/builtin` | Built-in parts |
-| [pipeline](modules/pipeline.md) | `internal/pipeline` | Parse, lint, edges, compile, YAML edits, layout |
+| [pipeline](modules/pipeline.md) | `internal/pipeline` (+ `mermaid`, `luaapi`, `render`) | Check a `.mmd` diagram against its `.lua` spec, compile |
 | [expr](modules/expr.md) | `internal/expr` | CEL environment and helpers |
 | [settings](modules/settings.md) | `internal/config/settings` | Settings registry |
 | [agents](modules/agents.md) | `internal/agents` | Agent registry and merge |
@@ -76,7 +76,7 @@ All status: **planned**. Paths follow the backend plan's layout, accepted 2026-1
 | [interfaces/pipeline-format.md](interfaces/pipeline-format.md) | Pipeline file contract |
 | [interfaces/wire.md](interfaces/wire.md) | Daemon wire protocol contract |
 | [interfaces/parts-protocol.md](interfaces/parts-protocol.md) | Parts protocol contract |
-| [data/schemas.md](data/schemas.md) | Item envelope, event log, pipeline file, lockfile, layout sidecar |
+| [data/schemas.md](data/schemas.md) | Item envelope, event log, pipeline files, lockfile |
 
 ## Human documentation
 

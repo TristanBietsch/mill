@@ -132,7 +132,7 @@ Hook events: `daemon_started`, `config_reloaded`, `run_added`, `run_updated`, `n
 ### 19.5 Execution model and safety
 
 - **Your config is trusted**, the same way an editor config is. `init.lua` and your `lua/` modules get the standard library, with `os.execute` and `io.popen` available.
-- **Node spec files always run in the data-only sandbox**, trusted project or not (§7.1, §19.7). They get only `string`, `table` and `math`: no `require`, `io`, `os`, network or clock, and capped instructions, memory and time. A result that is not plain data fails with `M2120`.
+- **Node spec files always run in the data-only sandbox**, trusted project or not (§7.1, §19.7). They get `string`, `table`, `math` and the safe base functions, no `require`, `io`, `os`, network or clock, and run under the limits in §7.1. A result that is not plain data fails with `M2120`.
 - **Project config is not trusted by default.** A cloned repo's `.mill/mill.lua` is first evaluated in a data-only sandbox: it can declare plugins, agents, settings and defaults, but hooks, commands, inline parts and anything touching `os`, `io` or the network are ignored and listed as "needs trust". `mill trust .` reviews and approves it (recorded by hash, like pipelines; §22). The same command arms the project's pipelines, which stay disarmed until then.
 - The config phase must finish within 2 seconds. Hooks run on their own Lua state in `milld` with a per-call time limit. A hook that errors or times out is logged and skipped; it never fails a run or stops the daemon.
 - Lua parts run in separate sandboxed Lua states, one per plugin, and only get the API their manifest's permissions allow.

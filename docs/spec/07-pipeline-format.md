@@ -31,52 +31,52 @@ Every node in the diagram needs a spec, and every spec needs a node (`M3060`, `M
 
 A pipeline's id is its file name without `.mmd`: lowercase, kebab-case (`M1210` otherwise), unique within its scope. Project scope shadows user scope. A `.mmd` with no `.lua` next to it fails with `M2130`; a `.lua` with no `.mmd` is not a pipeline and is ignored by the library.
 
-**The spec file is data.** `<name>.lua` runs in the data-only sandbox, trusted project or not (§19.5): no `require`, `io`, `os`, `load`, `dofile`, network or clock; only `string`, `table` and `math`; capped instructions, memory and time. It must return one table with at most the keys `pipeline` and `nodes`, holding only strings, numbers, booleans and tables. A function or other value in the result, or a Lua error, fails with `M2120` and the file, line and column. Lua is never run per item: expressions inside the values are CEL strings (`${{ }}`, §8), evaluated by mill as before.
+**The spec file is data.** `<name>.lua` runs in the data-only sandbox, trusted project or not (§19.5): no `require`, `io`, `os`, `load`, `dofile`, network or clock. It gets the `string`, `table` and `math` libraries and the base functions `assert`, `error`, `ipairs`, `next`, `pairs`, `select`, `tonumber`, `tostring`, `type` and `unpack`. Limits: 1,000,000 instructions, 32 MiB of memory, 2 seconds and a 1 MiB file. It must return one table with at most the keys `pipeline` and `nodes`, holding only strings, numbers, booleans and tables. A function or other value in the result, a Lua error, a limit hit, a key written twice in one table, a table that mixes list items with named keys, nesting deeper than 64 tables, or more than 100,000 values fails with `M2120` and the file, line and column. Lua is never run per item: expressions inside the values are CEL strings (`${{ }}`, §8), evaluated by mill as before.
 
 Node IDs that are not Lua identifiers are written as `["keep-big"] = { … }`.
 
 ### 7.2 Pipeline keys
 
-The `pipeline` table in the spec file. All keys are optional.
+The `pipeline` table in the spec file. All keys are optional. **Ships** is the backend milestone that makes mill read the key ([milestones](../plans/backend/milestones.md)). Until then the key fails as `M3001` unknown key, so the §7.5 example does not load yet.
 
-| Key | Meaning |
-|---|---|
-| `description` | One line. Shown in the library and `mill ls`. |
-| `tags` | Free labels for filtering. |
-| `on` | One or more triggers (§13). No triggers means manual or piped runs only. |
-| `inputs` | Named inputs with a type, a default and a description. Passed with `--input` on the CLI, or bound from a trigger. |
-| `outputs` | Named expressions that become the run's result. Written to stdout when the pipeline is used as a filter, and returned to callers (sub-pipelines, MCP, webhooks). |
-| `env` | Environment variables for every node, added to the allowlisted base environment (§12.1). |
-| `secrets` | The secret names this pipeline may use (§21). Anything not declared can't be resolved. |
-| `budget` | Run limits (§15.5). In 1.0 the only key is `max_tokens`. |
-| `policy` | Safety rules: which destructive capabilities the pipeline may use (`allow_destructive`), allowed runners, network rules, `fail_fast` (default `true`: cancel in-flight siblings when a node fails, §15.8), `priority` (default 0, §15.2). |
-| `defaults` | Default `runner`, `retry`, `timeout`, `workspace` and `agent` settings for nodes. Without a `retry`, the default retry policy applies (§15.3). |
+| Key | Ships | Meaning |
+|---|---|---|
+| `description` | M1 | One line. Shown in the library and `mill ls`. |
+| `tags` | M5 | Free labels for filtering. |
+| `on` | M4; `webhook` M7 | One or more triggers (§13). No triggers means manual or piped runs only. |
+| `inputs` | M1: `type`, `description`, `default`; `from` M4 | Named inputs with a type, a default and a description. Passed with `--input` on the CLI, or bound from a trigger. |
+| `outputs` | M1 | Named expressions that become the run's result. Written to stdout when the pipeline is used as a filter, and returned to callers (sub-pipelines, MCP, webhooks). |
+| `env` | M3 | Environment variables for every node, added to the allowlisted base environment (§12.1). |
+| `secrets` | M3 | The secret names this pipeline may use (§21). Anything not declared can't be resolved. |
+| `budget` | M1 | Run limits (§15.5). In 1.0 the only key is `max_tokens`. |
+| `policy` | M3 | Safety rules: which destructive capabilities the pipeline may use (`allow_destructive`), allowed runners, network rules, `fail_fast` (default `true`: cancel in-flight siblings when a node fails, §15.8), `priority` (default 0, §15.2). |
+| `defaults` | M3 | Default `runner`, `retry`, `timeout`, `workspace` and `agent` settings for nodes. Without a `retry`, the default retry policy applies (§15.3). |
 
 The format version is not a key: it is the diagram's first line, `%% mill: 1` (§7.4).
 
 ### 7.3 Node keys
 
-One table per diagram node in the spec file's `nodes`. `in`, `needs` and `edges` are not keys: the diagram holds every edge (`M3001` if one is given).
+One table per diagram node in the spec file's `nodes`. `in`, `needs` and `edges` are not keys: the diagram holds every edge (`M3001` if one is given). **Ships** as in §7.2.
 
-| Key | Meaning |
-|---|---|
-| `uses` | Required. The part and capability: `sh`, `agent`, `http`, `assert`, `mcp:<server>/<tool>`, `part:<id>@<version>`. |
-| `with` | Configuration for the part. Validated against the part's JSON schema. |
-| `model` | Agent nodes only: the model (§11.1). Overrides the model in `with.agent`. |
-| `mode` | `batch`, `each` or `stream` (§6.2). |
-| `concurrency` | Max parallel node-runs in `each` mode. |
-| `when` | Expression, evaluated once per node, not per node-run, so `item` is not readable (use `filter` to gate items). If false, the node is `skipped`. |
-| `runner` | Where to execute (§12). |
-| `workspace` | `inherit` (default), `git`, `temp`, or `none`. |
-| `retry` | `max`, `backoff`, `on` (exit codes, error classes or error codes: `exit:1`, `class:transient`, `code:M4201`), `keep_workspace`. Default: the policy in §15.3. |
-| `timeout` | Wall-clock limit per node-run. |
-| `cache` | `true`, or a key expression. Reuse output when the key matches. |
-| `on_error` | The failure route: `fail` (default) or `continue`. `route` (send to the `error` port) arrives after 1.0. |
-| `discard` | Output ports whose items are dropped on purpose (`{ "false" }`). Without it, an unconnected branch port is a warning (`M3030`). |
-| `output` | The schema the node's output items must match: the shorthand below, or a full JSON Schema table. |
-| `env` | Environment variables for this node, added after the pipeline's `env` (§12.1). The only way a secret reaches an `sh` or `exec` process. |
-| `destructive` | `true` marks this node as destructive: `--dry-run` skips it, and it needs `policy.allow_destructive` like a destructive part (§22). For `sh` and `exec` steps that push, post or delete. |
-| `io` | For exec-style nodes: `envelope`, `plain` or `text` (§6.1). |
+| Key | Ships | Meaning |
+|---|---|---|
+| `uses` | M1 | Required. The part and capability: `sh`, `agent`, `http`, `assert`, `mcp:<server>/<tool>`, `part:<id>@<version>`. |
+| `with` | M1 | Configuration for the part. Validated against the part's JSON schema. |
+| `model` | M1 | Agent nodes only: the model (§11.1). Set the model once, in `model` or `with.model`: both, or `model` on a node that isn't an agent, is `M3004`. |
+| `mode` | M1; `stream` M7 | `batch`, `each` or `stream` (§6.2). |
+| `concurrency` | M1 | Max parallel node-runs in `each` mode. |
+| `when` | M1 | Expression, evaluated once per node, not per node-run, so `item` is not readable (use `filter` to gate items). If false, the node is `skipped`. |
+| `runner` | M6 (`pty`), M9 (`container`, `ssh`) | Where to execute (§12). |
+| `workspace` | M3 | `inherit` (default), `git`, `temp`, or `none`. |
+| `retry` | M1; `keep_workspace` M3 | `max`, `backoff`, `on` (exit codes, error classes or error codes: `exit:1`, `class:transient`, `code:M4201`), `keep_workspace`. Default: the policy in §15.3. |
+| `timeout` | M1 | Wall-clock limit per node-run. |
+| `cache` | M8 | `true`, or a key expression. Reuse output when the key matches. |
+| `on_error` | M1 | The failure route: `fail` (default) or `continue`. `route` (send to the `error` port) arrives after 1.0. |
+| `discard` | 1.x | Output ports whose items are dropped on purpose (`{ "false" }`). Until then, draw the port to an end node: `-->\|false\| done([done])`. |
+| `output` | M3 | The schema the node's output items must match: the shorthand below, or a full JSON Schema table. |
+| `env` | M3 | Environment variables for this node, added after the pipeline's `env` (§12.1). The only way a secret reaches an `sh` or `exec` process. |
+| `destructive` | M3 | `true` marks this node as destructive: `--dry-run` skips it, and it needs `policy.allow_destructive` like a destructive part (§22). For `sh` and `exec` steps that push, post or delete. |
+| `io` | M1 | For exec-style nodes: `envelope`, `plain` or `text` (§6.1). |
 
 **Output shorthand.** `output` is usually written in a short form that mill turns into JSON Schema:
 
@@ -97,7 +97,7 @@ mill reads a strict subset of Mermaid's flowchart syntax. Anything outside it is
 ```
 %% mill: 1                              version line, required, first
 flowchart TD                            or: graph; direction TD, TB (= TD) or LR
-    %% a comment                        %% comments anywhere, on their own line
+    %% a comment                        %% comments on their own line (after a statement: M2110)
     fetch[Fetch feeds]                  rect: a node
     sum(Summarize)                      rounded: a node, same meaning as rect
     ok{Tests pass?}                     diamond: a branch
@@ -112,7 +112,7 @@ flowchart TD                            or: graph; direction TD, TB (= TD) or LR
 
 **Version line.** The first line is `%% mill: 1`. Missing, it is `M2110`; a higher number is `M2302` (the file needs a newer mill).
 
-**Node IDs** match `^[A-Za-z0-9][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*$`: a single `-` may join two parts (`keep-big`), so `a-->b` reads as an edge. `end`, `graph`, `flowchart` and `subgraph` are reserved in any case. A node's shape and label are written once, at the node's first appearance; later mentions use the bare ID. Label text is free text, or a `"quoted string"` when it holds brackets or `|`. A label is display only; specs are keyed by ID.
+**Node IDs** match `^[A-Za-z0-9][A-Za-z0-9_]*(-[A-Za-z0-9_]+)*$`: a single `-` may join two parts (`keep-big`), so `a-->b` reads as an edge. `end`, `graph`, `flowchart` and `subgraph` are reserved in any case. A node's shape and label are written once, at the node's first appearance; later mentions use the bare ID. Label text is free text, or a `"quoted string"` when it holds `"`, brackets, braces, parentheses or `|`, or ends with `/`, `\`, or `-`. A bare first mention (`fetch`) is a rect labeled with its ID. A label is display only; specs are keyed by ID.
 
 **Shapes.**
 
@@ -120,8 +120,8 @@ flowchart TD                            or: graph; direction TD, TB (= TD) or LR
 |---|---|---|
 | rect | `id[Label]` | A node. Needs a spec. |
 | rounded | `id(Label)` | A node, same as rect. Pick it for looks. |
-| diamond | `id{Label}` | A branch. Its spec must use a part with branch ports (`check`, `if`, `assert`; later `switch`), and every edge out of it carries a port label. A branch part in a non-diamond node, or a non-branch part in a diamond, is `M3063`. |
-| stadium | `id([Label])` | A terminal. No spec (`M3064` if one is given). A **start** has outgoing edges only: the run's input items (from `--stdin` or the trigger) go to its successors. An **end** has incoming edges only and marks where branches finish; it does nothing at run time. A diagram has at most one start. A stadium with edges both in and out is `M3064`. |
+| diamond | `id{Label}` | A branch. Its spec must use a part with branch ports (`check`, `if`, `assert`; later `switch`), and every solid edge out of it carries a port label. A branch part in a non-diamond node, or a non-branch part in a diamond, is `M3063`. |
+| stadium | `id([Label])` | A terminal. No spec (`M3064` if one is given). A **start** has outgoing edges only, solid and unlabeled (a dotted edge out of it is `M3064`, a label `M3011`): the run's input items (from `--stdin` or the trigger) go to its successors. A successor that also has other incoming edges is skipped like any node when all of those inputs are skipped: the start adds the run's items, it never keeps a node alive. An **end** has incoming edges only and marks where branches finish; it does nothing at run time. A diagram has at most one start. A stadium with edges both in and out is `M3064`. |
 | subgraph | `subgraph id [Title]` … `end` | A sub-pipeline: its nodes and their specs are part of this file. Parsed, validated and drawn; `mill run` refuses a pipeline with a subgraph (`M3065`) until the `pipeline` part ships (§10.3). |
 
 **Edges.**
@@ -138,7 +138,7 @@ A node with several incoming edges reads their items concatenated, in the order 
 
 **Cycles.** Every cycle in the diagram is an error (`M3020`). Repeating work happens inside one node (`agent.loop`, §10.4).
 
-**Not in v1.** `&` (`a --> b & c`), text edges (`a -- text --> b`), other arrows (`==>`, `--o`, `--x`, `<-->`), the `RL` and `BT` directions, other shapes, `classDef`, `class`, `style`, `linkStyle`, `click`, `:::`, front matter and `%%{init}%%` directives. Each is `M2111` with its line and column.
+**Not in v1.** `&` (`a --> b & c`), text edges (`a -- text --> b`), other arrows (`==>`, `--o`, `--x`, `<-->`), the `RL` and `BT` directions, other shapes, `classDef`, `class`, `style`, `linkStyle`, `click`, `:::`, front matter and `%%{init}%%` directives, other diagram types, a header with no direction, `;` separators, `@{ }` node data, markdown strings, a second shape on a later mention, nested subgraphs, edges to or from a subgraph, a subgraph title outside brackets, and mentioning an outer node inside a subgraph block. Each is `M2111` with its line and column.
 
 ### 7.5 Full example
 
@@ -267,9 +267,9 @@ Nothing in this pipeline waits. An out-of-scope plan becomes a comment on the is
 
 `mill fmt` rewrites a `.mmd` in one canonical form, so the same graph always prints the same bytes and diffs show only real changes. Parsing the output gives the same graph, and formatting it again changes nothing.
 
-1. The version line, then the header: `flowchart`, a space, `TD` or `LR` (`graph` becomes `flowchart`, `TB` becomes `TD`).
-2. Each node declared once, with its shape and label, in order of first appearance, indented four spaces.
-3. Then the edges, one per line, in file order: chains are split, arrows have one space on each side, labels have no inner spaces (`-->|true|`).
+1. The version line, any comments that follow it, then the header: `flowchart`, a space, `TD` or `LR` (`graph` becomes `flowchart`, `TB` becomes `TD`).
+2. Each node declared once, with its shape and label, in order of first appearance, indented four spaces. A bare node prints as `id[id]`. A label is quoted when it needs quotes (§7.4) or starts or ends with a space, `/`, `\` or `-`.
+3. Then the edges, one per line, in file order within the scope that holds both ends (the file, or the innermost subgraph): chains are split, arrows have one space on each side, labels have no inner spaces (`-->|true|`).
 4. A subgraph keeps its place; its nodes and its internal edges go inside it, indented four more spaces.
 5. Comments stay above the statement that followed them. Blank lines collapse to none; trailing spaces go; the file ends with one newline.
 
@@ -293,6 +293,7 @@ Fed from a pipe (`cat p.mmd | mill validate`), it checks the diagram only, unles
 | `M3001` | error | Unknown key in a spec, a node or its `with` (including `in`, `needs` and `edges`) | Rename to the closest key · remove it |
 | `M3002` | error | Required setting missing | Add it with a placeholder |
 | `M3003` | error | Placeholder `‹…›` not filled | |
+| `M3004` | error | A setting has a value mill can't use: `mode` not `batch` or `each`, `concurrency` without `mode = "each"`, `model` on a non-agent node or set twice, a bad `on_error`, `retry`, `timeout` or `budget` value | Use one of the values the message names |
 | `M3010` | error | Unknown part or version | Closest part id · `mill plugin add` for a known plugin |
 | `M3011` | error | Edge label is not a port of the source node's part | Closest port |
 | `M3012` | error | Unknown node in an expression | Closest node id |
@@ -301,8 +302,8 @@ Fed from a pipe (`cat p.mmd | mill validate`), it checks the diagram only, unles
 | `M3020` | error | Cycle in the diagram | Remove the closing edge |
 | `M3022` | error | Orphan: a node with no incoming edge in a diagram that has a start node, or a node with no edges at all in a diagram with more than one node | Connect after the nearest node · delete |
 | `M3023` | warning | A data part's result is used by nothing and isn't in `outputs` | Add to `outputs` |
-| `M3024` | error | Unreachable: only fed by a handoff, a `fail`, an end node, or a port that never emits | Reconnect to the nearest upstream |
-| `M3030` | warning | Branch port not connected (`false`, `else`, `case.*`, `default`, `exhausted`, `error`): items there are dropped | Add a handoff · connect to an existing node · add the port to `discard` |
+| `M3024` | error | Unreachable: only fed by dotted edges, a handoff, a `fail`, an end node, or a port that never emits | Reconnect to the nearest upstream |
+| `M3030` | warning | Branch port not read (`false`, `else`, `case.*`, `default`, `exhausted`): no edge out of it and no expression reads the node, so items there are dropped. The `error` port joins the check with `on_error = "route"` (1.x) | Connect it to a node · draw it to an end node to drop the items on purpose (`-->\|false\| done([done])`) |
 | `M3031` | error | Edge out of a `handoff` or `fail` | Move the edge to the handoff's upstream |
 | `M3032` | warning | `merge` with fewer than two inputs | Replace with a direct edge |
 | `M3033` | hint | A dotted edge to a node that is already downstream | Remove it |

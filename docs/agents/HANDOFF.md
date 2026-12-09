@@ -1,10 +1,23 @@
 # Handoff: start here
 
-For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-12-06 (M1 slice F built, uncommitted, see §0). Before that, 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slices A (errors, `mill explain`), B (parts contract, ports, eight new parts) C (run actor, parallel node-runs, `each`, `when`, `on_error`, replayable event log) and D (retries, node timeouts, token budget) are built on `feat/M1a-errors` (`../mill-M1`), `feat/M1b-parts` (`../mill-M1b`), `feat/M1c-engine` (`../mill-M1c`) and `feat/M1d-reliability` (`../mill-M1d`), each stacked on the one before.
+For the next coding agent on mill. Read this first, then follow the onboarding order. Last updated 2026-12-07 (Mermaid pipelines P2 to P9 built on `feat/mermaid-compile`, uncommitted, see §0 "Mermaid pipelines"); before that 2026-12-06 (M1 slice F built, uncommitted). Before that, 2026-11-13: M0 weekend prototype code is complete on branch `feat/M0-weekend-prototype` (worktree `../mill-M0`); the nightly dogfood run (plan Task 11) is in progress. M1 slices A (errors, `mill explain`), B (parts contract, ports, eight new parts) C (run actor, parallel node-runs, `each`, `when`, `on_error`, replayable event log) and D (retries, node timeouts, token budget) are built on `feat/M1a-errors` (`../mill-M1`), `feat/M1b-parts` (`../mill-M1b`), `feat/M1c-engine` (`../mill-M1c`) and `feat/M1d-reliability` (`../mill-M1d`), each stacked on the one before.
 
 ## 0. Session handoff (2026-12-06): where the work stands
 
 Written by the agent that built M0 and M1 slices A to D (2026-11-13), updated 2026-12-06 after slice E and again after slice F were built, for the agent that continues. **This section is the current truth; where a later section disagrees, this one wins.** The copy of this file on `main` is stale (it still says "no code"): read the one on the tip branch, in `../mill-M1e`.
+
+### Mermaid pipelines (2026-12-07)
+
+Plan: [../plans/backend/mermaid.md](../plans/backend/mermaid.md) (owner answers §4.0). Worktree `../mill-mm-compile`, branch `feat/mermaid-compile`, all uncommitted (the manager signs). `make check` is green.
+
+- **The format.** A pipeline is `<name>.mmd` (Mermaid, the v1 subset) plus `<name>.lua` (a data-only spec file). YAML is gone: the parser, input inference, `go.yaml.in/yaml/v4` and every `*.mill.yaml`. `M2101` and `M3021` are retired (`retired` in `internal/errs/codes.go`; `mill explain` still answers for them). User docs: [../pipeline-format.md](../pipeline-format.md), [../quickstart.md](../quickstart.md).
+- **Packages.** `internal/mermaid` (lexer, parser, canonical printer, P2), `internal/luaapi` (sandbox loader, P3), `internal/pipeline` (`CompileMermaid`, `CheckDiagram`, P4), `internal/render` (layout and canvas, P6), `internal/surface/cli/local/pair.go` (reads the pair, resolves names in `.mill/pipelines` then `~/.config/mill/pipelines`).
+- **Commands (P7).** `validate` (alias `lint`), `render`, `fmt`, `new`, `edit`, `import`, `export`; `render`/`validate`/`fmt` read stdin only when it is a FIFO or a regular file (or `-` is given), never a terminal, `/dev/null` or a socket; `run` reads the pipeline only from a file.
+- **Live run (P8).** On a terminal `mill run` draws the diagram on stderr and repaints node states from `engine.Options.OnEvent` (no new layout); a resize (SIGWINCH) lays it out again; a diagram taller than the terminal shows its top rows and a note. Items stay on stdout.
+- **Owner rules added 2026-12-07.** A start's successor that also has other edges in is skipped like any node when those inputs are skipped (spec §7.4, `TestEngine_StartSuccessorSkippedWithItsInputs`).
+- **Built after P9 (2026-12-07).** `new --from template:<id>|pipeline:<p>` (templates `blank`, `branch`), `validate --fix [--code] [--node]` (typo fixes with one close match: `errs.Fix`, `FixTypo`), `render <run>` (each run freezes its pair in `runs/<id>/pipeline/`; states replayed through the live view's fold), `--help`/`-h`/`mill help <cmd>` on every command. README, STRUCTURE.md and the docs/agents interface and glossary docs now describe the pair.
+- **Not built.** The spinner animation, part names on render cards, policy fixes (`M3203`/`M3204` need policy first), run selectors like `issue-to-pr#43` (render takes a run id or prefix).
+- **Worker notes:** `notes-P5-P8.md` in the worktree (untracked).
 
 ### The stack
 
@@ -30,8 +43,8 @@ Ask about these first. Item 3 (spec edits) and item 4 (D2–D4) were answered on
    ```sh
    cd ~/Documents/personal/dev/mill-M1g && go install ./cmd/mill && mkdir -p ~/.local/state/mill
    # then, with crontab -e:
-   30 3 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill-M1g/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
-   0 7 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill-M1g/examples/morning-brief-lite.mill.yaml >> $HOME/.local/state/mill/morning-brief.log 2>&1
+   30 3 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill-M1g/examples/nightly-vuln-sweep-lite.mmd >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
+   0 7 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill-M1g/examples/morning-brief-lite.mmd >> $HOME/.local/state/mill/morning-brief.log 2>&1
    ```
    `morning-brief-lite`'s feed defaults (`go.dev/blog/feed.atom`, `github.blog/feed/`) were never fetched by an agent (no network approved); the 40 000-byte cut bounds the prompt whatever they hold. Its first real run is the user's. Then finish `docs/plans/backend/m0-findings.md` (run log rows 1 to 3 and the empty sections).
 2. **Push.** The repo is public; pushing and opening PRs needs the user's word ("push"). Then: rebase the stack onto `main`, push the five branches, open stacked PRs (M0 into `main`, each slice into the one below), and get an independent code review of each PR. **The code of M0 and of slices A, B and C has had no independent code review yet** (their plans were reviewed; only slice D's engine diff was code-reviewed).

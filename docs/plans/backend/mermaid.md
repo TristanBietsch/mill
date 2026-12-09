@@ -1,7 +1,7 @@
 # Mermaid pipelines: the plan
 
-Date: 2026-12-06. Status: answered by the owner on 2026-12-06 (§4); P1, the spec update, done on branch `docs/mermaid-spec` (uncommitted). Was `mermaid-proposal.md`. Source brief: `~/Documents/personal/dev/exec/briefs/mill-mermaid-owner-brief.md`.
-Tree read: `~/Documents/personal/dev/mill-M1g` (M0 to slice F, slice F uncommitted). Brief path fixes applied: spec is `docs/spec/`, mockups are `mockups/v2/index.html`.
+Date: 2026-12-06. Status: answered by the owner on 2026-12-06 (§4); P1, the spec update, merged to `main` in PR #11. Was `mermaid-proposal.md`. Source: the owner's brief of 2026-12-06 (not in this repo).
+Tree read: this repo at M1 slice F. Brief path fixes applied: spec is `docs/spec/`, mockups are `mockups/v2/index.html`.
 
 ## 0. Summary
 
@@ -135,12 +135,12 @@ Evidence for the questions in §4. Every quote re-checked.
 3. **YAML is a principle and two ADRs.** `docs/spec/02-principles.md:22`: "JSONL on the wire, YAML for pipelines, Lua for config"; `docs/agents/DECISIONS.md:35,75`; `docs/spec/19-config-lua.md:3`: "Pipelines stay in YAML (§7) because the canvas has to read and write them losslessly." The brief overrides these; the spec update supersedes them (no question needed).
 4. **The engine runs DAGs only.** `internal/pipeline/compile.go:189-196` rejects any cycle (`M3020` "cycle outside a loop"). Loops are the `loop` part (ADR-032), cut to 1.x; only `agent.loop` comes in M3. The brief rejects only "cycles with no exit condition", which implies some cycles run.
 5. **Subgraph is not a sub-pipeline today.** The `pipeline` part (`docs/spec/10-builtin-parts.md:35`) runs another pipeline by name as a child run; it is not built, and sub-pipelines are out of slice C (`M1-engine-core.md:320`). A Mermaid subgraph is inline, with no file, name, inputs or outputs.
-6. **M2 assumes one YAML file per pipeline.** `~/Documents/personal/dev/mill-M2plan/docs/plans/backend/M2-daemon.md:161` freezes `pipeline/<name>.mill.yaml`; recovery (`:286-288`) and rerun (N11, `:111`) compile the frozen copy; C1, C4 (`:70,73`) rest on "M1 E1 cut Lua altogether" and "There are no config files"; C3 (`:72`) moves fsnotify reload to M4. Two source files change the hash, the frozen layout and the naming rule.
+6. **M2 assumes one YAML file per pipeline.** The M2 daemon plan (`docs/plans/backend/M2-daemon.md`, PR #10) `:161` freezes `pipeline/<name>.mill.yaml`; recovery (`:286-288`) and rerun (N11, `:111`) compile the frozen copy; C1, C4 (`:70,73`) rest on "M1 E1 cut Lua altogether" and "There are no config files"; C3 (`:72`) moves fsnotify reload to M4. Two source files change the hash, the frozen layout and the naming rule.
 7. **CLI names collide.** `mill lint` is specified and built (`docs/spec/17-cli.md:17`, slice F, F4); the brief says `validate`. `import`/`export` mean bundles, gists and n8n (`17-cli.md:59-60,70`). `mill new` is the LLM wizard (`17-cli.md:9-13`). `render --format mermaid` (`:184`) duplicates `fmt`.
 8. **Stdin is items.** `docs/spec/14-piping.md:17`: "`--stdin` (or `-` as the input) reads items from stdin"; `:19`: progress goes to stderr so pipes stay clean. `cat p.mmd | mill run` is ambiguous, a piped `validate` cannot find the spec file, and a live diagram cannot go to stdout.
-9. **Glyphs differ from rex.** mill: `⊘` disabled, `◌` not trusted, `↯` crashed (`docs/spec/04-concepts.md:59-67`). rex: `⊘` crashed, `◌` queued (`~/Documents/personal/dev/rex/docs/themes.md:179`). mill rule 8 (`docs/spec/18-tui.md:18`): "Red failed · amber retrying … · blue running · green ok · grey everything else."
+9. **Glyphs differ from rex.** mill: `⊘` disabled, `◌` not trusted, `↯` crashed (`docs/spec/04-concepts.md:59-67`). rex: `⊘` crashed, `◌` queued (rex's theme docs). mill rule 8 (`docs/spec/18-tui.md:18`): "Red failed · amber retrying … · blue running · green ok · grey everything else."
 
-rex state colors (`~/Documents/personal/dev/rex/internal/catalog/theme/builtin.go:36-39`): working and queued `#6EA8FE` (ansi 4), done `#4E9E6E` (ansi 10), failed `#F26B6B` (ansi 1), crashed `#8B91A1`, warn `#F5B94A` (ansi 3). Glyph before color (`themes.md:38`): meaning must survive with no color. Color only on a terminal with `NO_COLOR` unset, `TERM` not `dumb`, no `--no-color`; `CLICOLOR_FORCE=1` forces it (`rex/docs/cli.md:85`). rex's READY state has no mill counterpart, since mill never waits on a person.
+rex state colors (rex's built-in theme): working and queued `#6EA8FE` (ansi 4), done `#4E9E6E` (ansi 10), failed `#F26B6B` (ansi 1), crashed `#8B91A1`, warn `#F5B94A` (ansi 3). Glyph before color (rex's theme docs): meaning must survive with no color. Color only on a terminal with `NO_COLOR` unset, `TERM` not `dumb`, no `--no-color`; `CLICOLOR_FORCE=1` forces it (rex's CLI docs). rex's READY state has no mill counterpart, since mill never waits on a person.
 
 ## 4. Questions for the owner
 

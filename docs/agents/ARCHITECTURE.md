@@ -34,7 +34,7 @@ Agent-oriented summary of [spec §5](../spec/05-architecture.md#5-architecture).
 | Component | Owns | Planned package (spec §27.4, backend layout) |
 |-----------|------|------------------------------|
 | Server | Socket, handshake, intent handlers, per-connection ordered queues | `daemon/server` |
-| Pipeline loader | Parse, lint, compile `*.mill.yaml` and pipe expressions; watch and reload | `pipeline`, `pipeline/pipe` |
+| Pipeline loader | Parse each `.mmd` + `.lua` pair, validate and compile it, and pipe expressions; watch and reload | `mermaid`, `luaapi`, `pipeline`, `pipeline/pipe` |
 | Scheduler | Ready queue, concurrency caps, budgets, when a node-run starts | `engine`, `engine/sched` |
 | Part host | Start, pool, health-check, stop parts; route messages | `parthost` |
 | Runner layer | Process groups, PTYs, containers, SSH sessions | `runner` |
@@ -48,7 +48,7 @@ Agent-oriented summary of [spec §5](../spec/05-architecture.md#5-architecture).
 ## Main flow: a run, trigger to result
 
 1. A trigger fires (or `mill run` sends `StartRun`).
-2. The loader compiles the pipeline at a fixed content hash; parts resolve from the lockfile; edges are inferred; lint runs. The hash goes on the run.
+2. The loader compiles the pipeline at a fixed content hash; parts resolve from the lockfile; edges come from the diagram; validation runs. The hash goes on the run.
 3. The scheduler queues ready node-runs. One starts only when it holds every slot it needs: global, per-runner, per-agent, run budget.
 4. The part host opens a context on the part with resolved `with`, workspace, granted secrets, budget and a scratch dir. Items flow in; items, logs, progress, usage and artifacts flow out.
 5. Every change is appended to the run's `events.jsonl`; items and raw output are written beside it; the index is updated.

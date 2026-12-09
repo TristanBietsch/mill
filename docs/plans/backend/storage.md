@@ -20,7 +20,7 @@ Base dirs from `internal/paths` (spec §20). XDG variables are honored on Linux 
     run.lock                        held by the run's owner (milld actor or a --local process)
     run.json                        derived snapshot, atomically rewritten on each run/node state change
     events.jsonl                    append-only event log (source of truth)
-    pipeline/                       frozen copy of the pipeline bundle: <name>.mill.yaml + referenced files
+    pipeline/                       frozen copy of the pipeline: <name>.mmd + <name>.lua (what `mill render <run>` draws)
     inputs.json                     run inputs (redacted)
     event.json                      trigger payload (redacted), if any
     items/<node-run>/<port>.jsonl   output items, one core.Item per line

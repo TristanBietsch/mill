@@ -5,7 +5,7 @@ XDG on Linux and macOS: mill honors `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STA
 | Path | Contents |
 |---|---|
 | `~/.config/mill/` | `init.lua`, `settings.lua` (managed), `lua/` (config, from M2), `pipelines/` (`<name>.mmd` + `<name>.lua`) |
-| `~/.local/share/mill/runs/<run-id>/` | `run.json`, `events.jsonl`, `items/<node>/<n>.jsonl`, `logs/<node-run>.log` (raw output), `transcripts/` |
+| `~/.local/share/mill/runs/<run-id>/` | `run.json`, `events.jsonl`, `items/<node>/<n>.jsonl`, `logs/<node-run>.log` (raw output), `transcripts/`, `pipeline/` (the `.mmd` and `.lua` the run used, for `mill render <run>`) |
 | `~/.local/share/mill/artifacts/` | Content-addressed artifact store |
 | `~/.local/share/mill/cache/` | Node output cache |
 | `~/.local/share/mill/index.db` | SQLite index (rebuild with `mill doctor --reindex`) |

@@ -2,7 +2,7 @@
 
 mill (Machine Intelligence Logistics Layer) is a terminal-native pipeline engine for agents, code and automations. You describe a pipeline as a graph of steps: agent calls, shell commands, HTTP requests, MCP tools, checks, branches, loops. A local daemon runs it by hand, on a schedule, or when something happens.
 
-Two binaries: `mill` (CLI and TUI) and `milld` (daemon). Pipelines are YAML files in git. Run history is an append-only event log. Every step is a filter: items in, items out, so mill pipes into `jq`, `grep` and other pipelines.
+Two binaries: `mill` (CLI and TUI) and `milld` (daemon). A pipeline is two text files in git: a Mermaid flowchart (`<name>.mmd`) for the steps and edges, and a Lua file (`<name>.lua`) that returns each step's settings as plain data. Run history is an append-only event log. Every step is a filter: items in, items out, so mill pipes into `jq`, `grep` and other pipelines.
 
 mill is hands-off. A run never waits on a person. Decisions inside a run are made by checks, judges and policies. Work that needs a human is handed off (an issue, a message, a ticket) and that branch ends.
 
@@ -10,11 +10,18 @@ It is built to sit next to [rex](https://github.com/tristanbietsch/rex): rex hol
 
 ## Status
 
-**Specification stage. No code yet.** The spec (v2.1, with the open decisions settled) and an HTML mockup exist. The next milestone is the weekend prototype: a single `mill run` that parses YAML, runs `sh` and headless `agent` nodes in topological order, and pipes JSONL between them. Its first real job is a nightly vulnerability sweep run from cron ([roadmap](docs/spec/28-roadmap.md#28-roadmap)).
+Early and unreleased. Only the `mill` CLI exists: `run`, `validate` (alias `lint`), `render`, `fmt`, `new`, `edit`, `import`, `export` and `explain`. Runs happen in-process on your machine. There is no daemon, no TUI and no triggers yet, so scheduled runs go through cron. Pipelines use the Mermaid and Lua format described in [docs/pipeline-format.md](docs/pipeline-format.md). Start with the [quickstart](docs/quickstart.md) or the [examples](examples/README.md). What comes next is in the [roadmap](docs/spec/28-roadmap.md#28-roadmap).
 
 Source: [github.com/TristanBietsch/mill](https://github.com/TristanBietsch/mill). Once released it installs with `brew install tristanbietsch/tap/mill` (Homebrew's own `mill` formula is an unrelated Scala build tool).
 
-## What it will look like
+## What it looks like
+
+Works today:
+
+```sh
+mill validate examples/hello.mmd && mill render examples/hello.mmd
+mill run examples/hello.mmd | jq .greeting
+```
 
 Planned, not built:
 
@@ -33,7 +40,7 @@ mill status    # ≋ 1 failed · 1 retrying · 1 working · 14 done today · $6.
 - [docs/plans/README.md](docs/plans/README.md): plans and how they are written
 - [CONTRIBUTING.md](CONTRIBUTING.md): gate, commits, pull requests
 
-Until code exists, the spec is the reference. Once code exists, Go source wins when docs disagree with behavior, and the spec gets fixed.
+Go source wins when docs disagree with behavior, and the spec gets fixed. For features not built yet, the spec is the reference.
 
 ## License
 

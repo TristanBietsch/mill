@@ -2,7 +2,7 @@
 
 mill is a **two-binary Go application**: `mill` (CLI + Bubble Tea TUI) and `milld` (daemon). Clients talk to the daemon over newline-delimited JSON on a local socket. Parts (plugins) talk to the daemon with the same envelope over stdio.
 
-This document is the map for where docs and code go. **No code exists yet**: the code layout below is the backend plan's layout ([plans/backend/architecture.md](plans/backend/architecture.md) §2), accepted on 2026-11-11 and mirrored in [spec §27.4](spec/27-tech-stack.md#274-repository-layout). Once code exists, Go source wins on any conflict and this file gets fixed.
+This document is the map for where docs and code go. So far the code is `cmd/mill` and some of the packages under `internal/` (run `ls internal` for the current list). The layout below is the backend plan's layout ([plans/backend/architecture.md](plans/backend/architecture.md) §2), accepted on 2026-11-11 and mirrored in [spec §27.4](spec/27-tech-stack.md#274-repository-layout). Go source wins on any conflict, and this file gets fixed.
 
 ## Project kind
 
@@ -21,6 +21,9 @@ Today:
 ```
 mill/
 ├── README.md  CONTRIBUTING.md  CHANGELOG.md  SECURITY.md  AGENTS.md  TODO.md  LICENSE
+├── cmd/mill/               # the CLI (package main)
+├── internal/               # library code: see the domain tree below
+├── examples/               # example pipelines, a .mmd + .lua pair each
 ├── docs/
 │   ├── index.md            # documentation map
 │   ├── design.md           # product and UX overview (one page)
@@ -62,12 +65,11 @@ internal/
 │   ├── protocol/           # daemon intents and events
 │   └── client/             # socket dial, handshake, request/ack
 ├── partproto/              # parts protocol messages, Part interface, transports, conformance suite
-├── pipeline/               # parse, lint, edge inference, compile
+├── mermaid/                # .mmd lexer, parser, canonical printer
+├── pipeline/               # check a diagram against its spec, compile
 │   ├── ir/                 # the compiled graph
 │   ├── pipe/               # pipe-expression parser
-│   ├── edit/               # edit operations and quick fixes (CLI, daemon, TUI)
-│   ├── yamledit/           # text-splice YAML edits
-│   └── layout/             # slots, pins, edge routing into a cell grid
+│   └── edit/               # quick fixes for mill validate --fix
 ├── expr/  schema/          # CEL environment; output shorthand → JSON Schema
 ├── engine/                 # run actor, reducer, readiness
 │   └── sched/ budget/ retry/ cache/
@@ -76,13 +78,13 @@ internal/
 ├── parthost/               # part registry and resolution, process pool, health, PartCall
 ├── parts/builtin/          # sh, exec, check, data, control, agent*, git, gh, http, mcp, file …
 ├── agents/  agents/detect/ # agent registry; terminal-agent state detection
-├── drafter/                # wizard's describe drafter: local Ollama, keyword fallback, validation
 ├── runner/                 # local, pty, container, ssh; process groups per OS
 ├── workspace/              # worktrees, temp dirs, cleanup, retry snapshots, path safety
 ├── secrets/  secrets/redact/
 ├── trigger/                # trigger host + one package per kind
 ├── config/  config/settings/
-├── luaapi/                 # the mill.* Lua API, sandboxes, LuaLS type generation
+├── luaapi/                 # Lua sandboxes: the data-only spec loader today; the mill.* API and LuaLS types later
+├── render/                 # diagram layout and box-drawing canvas (mill render, live run)
 ├── plugins/                # resolver, installer, manifest, permissions, lockfile, pack, import/export
 ├── daemon/
 │   ├── server/             # socket handlers, per-connection queues
@@ -92,8 +94,8 @@ internal/
 ├── gateway/                # HTTP + WebSocket front door (later)
 ├── surface/
 │   ├── cli/                # subcommands, selectors, exit codes, output modes; cli/core output kit; cli/local
-│   ├── tui/                # boot splash, board, run popup, log, editor, settings
-│   │   └── canvas/  editor/  settings/
+│   ├── tui/                # boot splash, board, run popup, log, read-only pipeline view, settings
+│   │   └── settings/
 │   ├── sound/              # soundsets, event mixer, debounce, silent fallback
 │   └── mcpserver/          # mill mcp serve
 └── testutil/               # test env, golden files, fakes, echo agent harness
@@ -107,11 +109,12 @@ The spec's earlier tree (with `sched`, `store`, `runner`, `trigger`, `workspace`
 |-----------|----------------|
 | `core/`, `errs/`, `clock/`, `paths/`, `mlog/` | Base layer every package may import |
 | `wire/`, `partproto/` | One envelope and codec shared by clients, daemon and parts |
-| `pipeline/`, `expr/`, `schema/` | The file format and expressions, independent of how runs execute |
+| `mermaid/`, `pipeline/`, `expr/`, `schema/` | The file format and expressions, independent of how runs execute |
 | `engine/`, `store/`, `runner/`, `workspace/`, `secrets/`, `trigger/` | Execution as a library, hosted by `milld` and by `mill run --local` |
 | `parthost/`, `parts/builtin/`, `plugins/` | Everything mill can do comes from parts; built-ins use the public protocol |
 | `config/`, `luaapi/` | Lua config and the one extension language |
 | `daemon/`, `daemonctl/`, `gateway/` | Only what exists because there's a daemon |
+| `render/` | One diagram drawing shared by `mill render`, `mill edit` and the live run view |
 | `surface/` | Everything the user runs directly (`mill`, the TUI, sound, the MCP server) |
 
 ## Where new code goes (planned)
@@ -127,7 +130,7 @@ Add a daemon intent handler             → daemon/server/
 Add a built-in part                     → parts/builtin/ (+ spec §10, its manifest flags)
 Add a runner or trigger                 → runner/ or trigger/ (they are parts too)
 Change scheduling, retries or budgets   → engine/ (+ spec §15)
-Change the pipeline format or lint      → pipeline/ (+ spec §7, bump `mill:` only on a meaning change)
+Change the pipeline format or checks   → mermaid/ (diagram), luaapi/ (spec file), pipeline/ (checks) (+ spec §7; bump `%% mill:` only on a meaning change)
 Add a CEL helper                        → expr/
 Add a setting                           → config/settings/ only
 Add a built-in agent entry              → agents/
@@ -174,4 +177,4 @@ make test
 make check   # vet + race tests + lint (host + windows) + coverage floors + govulncheck + errors-check + layering
 ```
 
-Smoke: `mill run examples/hello.mill.yaml --local`, `mill status`, `milld -version`.
+Smoke: `mill validate examples/hello.mmd`, `mill run examples/hello.mmd --local`. Later: `mill status`, `milld -version`.

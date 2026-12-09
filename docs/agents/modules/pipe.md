@@ -8,16 +8,16 @@
 
 ## Purpose
 
-Lexer and parser for one-line pipe expressions (`a | b | c`). Produces the same spec as YAML.
+Lexer and parser for one-line pipe expressions (`a | b | c`). Produces the same graph as a `.mmd` + `.lua` pair.
 
 ## Owns
 
 - Grammar: `part-id key=value "positional"`, `sh '…'`, `agent id/model "prompt"`, `each`/`batch`, `assert`, `as name`.
-- `--save` to YAML, `--dry-run` graph.
+- `--save <name>` writes the pair (`<name>.mmd` + `<name>.lua`); `--dry-run` shows the graph.
 
 ## Invariants
 
-- Pipe expressions are linear; branches and joins need YAML.
+- Pipe expressions are linear; branches and joins need a diagram.
 
 ## Spec
 

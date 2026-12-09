@@ -13,7 +13,7 @@ The whole loop: open mill, make a pipeline, have an agent use it, and get the re
 A pipeline is two text files: a Mermaid diagram for its structure and a Lua spec file for its settings (§7). You write both in your own editor.
 
 4. Run `mill new fix-flaky-test`. It writes `.mill/pipelines/fix-flaky-test.mmd` and `fix-flaky-test.lua` from a template.
-5. Run `mill edit fix-flaky-test`. `$EDITOR` opens on the diagram, and mill redraws it each time you save. Draw the steps; `check` is a diamond because it branches:
+5. Run `mill edit fix-flaky-test`. `$EDITOR` opens on the diagram, and mill draws it when you quit the editor. Draw the steps; `check` is a diamond because it branches:
 
     ```
     %% mill: 1

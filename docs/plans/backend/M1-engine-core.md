@@ -355,7 +355,7 @@ A separate agent reviewed slice C before the engine work. Where a task below dis
 | Failure wording | With fail-fast (the only mode, see C8) nothing new starts after a failure. Outputs are evaluated for every finished run; an output that reads a node that did not finish with items is `null` instead of an error |
 | The vuln-sweep fix cannot work: skipping `triage` skips `write` | A separate `no-findings` node with the opposite `when` writes the fallback line |
 | `when` refs left out of input inference, against spec §7.4 | They count like any reference. `when` may read `inputs`, `nodes`, `items` and `now`; `item` in `when` is a compile error. A `when` that fails or is not true or false fails the node (`M3101`), under its `on_error` |
-| Bad `mode` or `on_error` used `M2101` (YAML parse error) | New code `M3201` invalid setting value, with its page and golden in the same commit |
+| Bad `mode` or `on_error` used `M2101` (YAML parse error) | New code `M3201` invalid setting value, with its page and golden in the same commit (renumbered `M3004` on 2026-12-07: `M3201` is the budget check, spec §7.8) |
 | goleak is not a dependency | `go.uber.org/goleak` added (test-only, already on the allowlist) |
 | Keys accepted before the engine honours them | The pipeline keys and the engine land in one commit |
 | Node state under `on_error: continue` | One rule: the failed node-runs are recorded `failed`; the node counts as finished for its readers, with the items of the node-runs that succeeded; `nodes.x.state` is `failed` |

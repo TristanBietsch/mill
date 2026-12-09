@@ -48,7 +48,7 @@ Unix domain socket on macOS, Linux **and Windows** (AF_UNIX works on Windows 10 
 | `ListPipelines` | `scope?`, `filter?` | `Pipelines{items[]}` | |
 | `GetPipeline` | `name` | `Pipeline{source, hash, layout, graph, lint}` | |
 | `SavePipeline` | `name`, `source`, `layout?`, `base_hash`, `force?` | `Ack{hash}` / `Error{conflict}` M2201 / `Error{lint_failed}` | lint runs first unless `force` |
-| `EditPipeline` | `name`, `base_hash`, `ops[]` (node add/set/rm/mv, edge add/rm) | `Ack{hash, diff}` | **new**: server-side `yamledit` so CLI and TUI edits share one implementation |
+| ~~`EditPipeline`~~ | ~~`name`, `base_hash`, `ops[]` (node add/set/rm/mv, edge add/rm)~~ | ~~`Ack{hash, diff}`~~ | **dropped** by ADR-057: no command edits a pipeline; clients save the `.mmd` + `.lua` pair with `SavePipeline` |
 | `Lint` | `source` or `name` | `LintResult{diagnostics[]}` | |
 | `Compile` | `pipe` | `Pipeline` | pipe expressions |
 | `DraftPipeline` | `sentence`, `base?` | `Draft{steps, trigger, agent, effort, name, description, reasons, drafter}` | spec §16.3 (wizard, ADR-047); runs `drafter` (L5) in the daemon; M2212 on fallback |
