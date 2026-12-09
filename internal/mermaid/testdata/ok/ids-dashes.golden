@@ -1,0 +1,14 @@
+%% mill: 1
+flowchart TD
+    keep-big[Keep big]
+    a[a]
+    b[b]
+    a_1[a_1]
+    2nd-step[2nd-step]
+    end-x[end-x]
+    x-y-z[x-y-z]
+    a --> b
+    a_1 --> keep-big
+    2nd-step -.-> a
+    end-x --> a
+    x-y-z --> b

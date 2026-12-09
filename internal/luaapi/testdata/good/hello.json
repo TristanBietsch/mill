@@ -1,0 +1,99 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "who",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "echo world"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 5,
+          "Col": 44
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 5,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 5,
+        "Col": 23
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      }
+    },
+    {
+      "ID": "greet",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "sed 's/^/hello /'"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 6,
+          "Col": 44
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 6,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 6,
+        "Col": 23
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "Name": "greeting",
+      "Expr": "${{ nodes.greet.item }}",
+      "Pos": {
+        "Line": 3,
+        "Col": 40
+      }
+    }
+  ]
+}

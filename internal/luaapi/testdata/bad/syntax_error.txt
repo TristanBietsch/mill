@@ -1,0 +1,6 @@
+error[M2120]: Lua syntax error: syntax error near "pipeline"
+   ┌─ testdata/bad/syntax_error.lua:5:3
+   │
+ 5 │   pipeline = {},
+   │   ^
+  help: mill explain M2120

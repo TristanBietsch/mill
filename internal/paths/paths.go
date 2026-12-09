@@ -12,3 +12,13 @@ func DataDir() (string, error) {
 	}
 	return defaultDataDir()
 }
+
+// ConfigDir returns mill's config directory: $MILL_CONFIG_DIR, else
+// $XDG_CONFIG_HOME/mill or ~/.config/mill on Unix, %APPDATA%\mill on
+// Windows (spec §20). User pipelines live in its pipelines/ folder.
+func ConfigDir() (string, error) {
+	if d := os.Getenv("MILL_CONFIG_DIR"); d != "" {
+		return d, nil
+	}
+	return defaultConfigDir()
+}

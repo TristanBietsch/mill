@@ -1,0 +1,9 @@
+# width=80 canvas=80x8
+┌ lint ─────────┐    ╭ docs ─────────╮    ┌ audit ────────┐    ┌ build ────────┐
+│lint sources   │    │build docs     │    │audit deps     │    │build binary   │
+└───────────────┘    ╰───────────────╯    └───────────────┘    └───────┬───────┘
+                                                                       │
+                                                                       ▼
+                                                               ┌ test ─────────┐
+                                                               │run tests      │
+                                                               └───────────────┘

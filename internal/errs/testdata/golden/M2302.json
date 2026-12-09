@@ -1,0 +1,1 @@
+{"error":{"code":"M2302","class":"user","message":"the diagram needs mill format 2; this mill reads format 1","where":{"file":"nightly.mmd","line":1,"col":10},"suggestions":[],"help":["upgrade mill"],"retryable":false,"cause":null,"docs":"mill explain M2302"}}

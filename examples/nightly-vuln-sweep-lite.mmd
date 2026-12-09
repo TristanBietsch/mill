@@ -1,0 +1,10 @@
+%% mill: 1
+flowchart TD
+    scan[govulncheck]
+    triage[triage]
+    no-findings[no findings]
+    write[write note]
+    scan --> triage
+    scan --> no-findings
+    triage --> write
+    no-findings --> write

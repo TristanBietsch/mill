@@ -1,6 +1,6 @@
 # A node whose script fails with exit 7 twice is tried again; the third
 # attempt passes. The node-run ids carry the attempt.
-exec mill run p.mill.yaml --json
+exec mill run p.mmd --json
 stdout '"state":"done"'
 stderr -count=2 '↻ flaky@[23] retry [23]/3 in '
 stderr '\(exit:7\)'
@@ -12,37 +12,53 @@ stdout 'flaky@3'
 
 # One retry is not enough for a script that needs three tries.
 rm count.txt
-! exec mill run one.mill.yaml
+! exec mill run one.mmd
 stderr -count=1 '↻ flaky@2 retry 2/2 in '
 stderr 'error\[M5201\]'
 exec sh -c 'cat count.txt'
 stdout '^2$'
 
--- p.mill.yaml --
-mill: 1
-name: retry-demo
-nodes:
-  flaky:
-    uses: sh
-    retry: {max: 2, on: [exit:7], backoff: "fixed(10ms)"}
-    with:
-      run: |
-        n=$(cat count.txt 2>/dev/null || echo 0)
-        n=$((n + 1))
-        echo $n > count.txt
-        if [ $n -lt 3 ]; then exit 7; fi
-        echo '{"tries":'$n'}'
--- one.mill.yaml --
-mill: 1
-name: retry-one
-nodes:
-  flaky:
-    uses: sh
-    retry: {max: 1, on: [exit:7], backoff: "fixed(10ms)"}
-    with:
-      run: |
-        n=$(cat count.txt 2>/dev/null || echo 0)
-        n=$((n + 1))
-        echo $n > count.txt
-        if [ $n -lt 3 ]; then exit 7; fi
-        echo '{"tries":'$n'}'
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    flaky
+-- p.lua --
+return {
+  nodes = {
+    flaky = {
+      uses = "sh",
+      retry = { max = 2, on = { "exit:7" }, backoff = "fixed(10ms)" },
+      with = {
+        run = [[
+n=$(cat count.txt 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n > count.txt
+if [ $n -lt 3 ]; then exit 7; fi
+echo '{"tries":'$n'}'
+]],
+      },
+    },
+  },
+}
+-- one.mmd --
+%% mill: 1
+flowchart TD
+    flaky
+-- one.lua --
+return {
+  nodes = {
+    flaky = {
+      uses = "sh",
+      retry = { max = 1, on = { "exit:7" }, backoff = "fixed(10ms)" },
+      with = {
+        run = [[
+n=$(cat count.txt 2>/dev/null || echo 0)
+n=$((n + 1))
+echo $n > count.txt
+if [ $n -lt 3 ]; then exit 7; fi
+echo '{"tries":'$n'}'
+]],
+      },
+    },
+  },
+}

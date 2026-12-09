@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "prompt" },
+  },
+}
+-- want --
+error[M3206]: part "prompt" waits for a person; a pipeline never does
+   ┌─ p.lua:4:19
+   │
+ 4 │     b = { uses = "prompt" },
+   │                   ^^^^^^
+  help: replace it with a handoff  ·  mill explain M3206

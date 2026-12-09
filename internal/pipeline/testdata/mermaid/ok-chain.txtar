@@ -1,0 +1,21 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+    b -.-> c[c]
+    a --> c
+-- p.lua --
+return {
+  pipeline = { outputs = { r = "${{ nodes.c.item }}" } },
+  nodes = {
+    a = { uses = "sh", with = { run = "echo 1" } },
+    b = { uses = "sh", with = { run = "cat" } },
+    c = { uses = "map", with = { expr = "${{ nodes.b.items }}" } },
+  },
+}
+-- want --
+graph p (p.mmd)
+a 3:5 uses=sh in=[] after=[] source=true
+b 3:14 uses=sh in=[a] after=[a] source=false
+c 4:12 uses=map in=[a] after=[a b] source=false
+output r

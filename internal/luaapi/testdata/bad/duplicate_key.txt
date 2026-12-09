@@ -1,0 +1,6 @@
+error[M2120]: key "a" is written twice in this table
+   ┌─ testdata/bad/duplicate_key.lua:6:5
+   │
+ 6 │     a = { uses = "sh", with = { run = "echo" } },
+   │     ^
+  help: Lua keeps only the last one; remove the other  ·  mill explain M2120

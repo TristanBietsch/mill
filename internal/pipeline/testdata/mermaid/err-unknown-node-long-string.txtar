@@ -1,0 +1,19 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = [[
+echo one
+  echo ${{ nodes.nope.item }}]] } },
+  },
+}
+-- want --
+error[M3012]: unknown node "nope" in expression
+   ┌─ p.lua:5:18
+   │
+ 5 │   echo ${{ nodes.nope.item }}]] } },
+   │                  ^^^^
+  help: known nodes: a  ·  mill explain M3012

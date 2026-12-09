@@ -1,0 +1,21 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    subgraph grp [Group]
+        b[b]
+    end
+    a[a] --> b
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "sh", with = { run = "cat" } },
+  },
+}
+-- want --
+error[M3065]: subgraph "grp" is a sub-pipeline, which mill cannot run yet
+   ┌─ p.mmd:3:5
+   │
+ 3 │     subgraph grp [Group]
+   │     ^^^^^^^^
+  help: move its nodes out of the subgraph to run it; validate accepts it  ·  mill explain M3065

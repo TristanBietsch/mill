@@ -1,0 +1,172 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "empty",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {},
+      "WithPos": {},
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 4,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 4,
+        "Col": 26
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "exp(2s, x2, max 5m0s)",
+        "max": 2,
+        "on": [
+          "class:transient",
+          "class:rate_limited"
+        ]
+      }
+    },
+    {
+      "ID": "none",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {},
+      "WithPos": {},
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 5,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 5,
+        "Col": 26
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "exp(2s, x2, max 5m0s)",
+        "max": 0,
+        "on": [
+          "class:transient",
+          "class:rate_limited"
+        ]
+      }
+    },
+    {
+      "ID": "on_list",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {},
+      "WithPos": {},
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 6,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 6,
+        "Col": 26
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "exp(2s, x2, max 5m0s)",
+        "max": 2,
+        "on": [
+          "class:transient",
+          "class:rate_limited"
+        ]
+      }
+    },
+    {
+      "ID": "on_text",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {},
+      "WithPos": {},
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 7,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 7,
+        "Col": 26
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "exp(2s, x2, max 5m0s)",
+        "max": 2,
+        "on": [
+          "class:transient",
+          "class:rate_limited"
+        ]
+      }
+    }
+  ],
+  "outputs": null
+}

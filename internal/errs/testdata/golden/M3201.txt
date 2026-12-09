@@ -1,6 +1,0 @@
-error[M3201]: `mode` must be batch or each, not "stream"
-   ┌─ nightly.mill.yaml:11:11
-   │
-11 │     mode: stream
-   │           ^
-  help: mill explain M3201

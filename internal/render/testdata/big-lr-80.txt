@@ -1,0 +1,22 @@
+# width=80 canvas=421x21 (view at 0,0)
+                                                                    ┌ unit-test
+                                                                  ┌▶│unit tests
+                                                                  │ └───────────
+                                                                  │
+                                                                  │ ┌ lint ─────
+                                                                  ├▶│
+                                                                  │ └───────────
+                                                                  │
+           ┌ checkout ─────┐  ╭ restore-cac… ─╮  ┌ deps ─────────┐│ ┌ typecheck
+( start )─▶│checkout repo  ├─▶│restore cache  ├─▶│install deps   ├┼▶│
+           └───────────────┘  ╰───────────────╯  └───────────────┘│ └───────────
+                                                                  │
+                                                                  │ ╭ build ────
+                                                                  ├▶│build binar
+                                                                  │ ╰───────────
+                                                                  │
+                                                                  │ ╭ save-cache
+                                                                  └▶│save cache
+                                                                    ╰───────────
+
+

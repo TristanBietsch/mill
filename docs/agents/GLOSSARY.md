@@ -44,10 +44,6 @@ A backend milestone, M0 (weekend prototype) to M11 (hardening), in [../plans/bac
 
 The agent or person who currently edits a file. Files with another owner are read-only for you ([HANDOFF.md](HANDOFF.md) §5).
 
-## primary upstream
-
-The edge-inference rule (spec §7.4): the node a step takes its items from when it references several nodes. Other references only order. Ambiguity is lint error `M3021` (backend D9, spec issue S7; spec §7.4).
-
 ## reducer
 
 The pure function that folds a run's `events.jsonl` into its current state, live and during recovery.
@@ -63,6 +59,10 @@ A spec issue found by the backend plan (S1–S31): contradiction, under-specifie
 ## slot
 
 A unit of capacity a node-run must hold to start: global, per-runner, per-agent, per-run. Released at the terminal state on every path (invariant 7).
+
+## spec (two meanings)
+
+The product spec is `docs/spec/` (cite it as "spec §7"). A node spec is one entry in a pipeline's `.lua` spec file ([../glossary.md](../glossary.md#spec-file)). Say which one you mean.
 
 ## spec split
 

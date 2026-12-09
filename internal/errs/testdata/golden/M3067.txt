@@ -1,0 +1,6 @@
+error[M3067]: node "notify" reads nodes.lint, but "lint" is not upstream of it in the diagram
+   ┌─ nightly.lua:14:60
+   │
+14 │     notify = { uses = "sh", with = { run = "echo ${{ nodes.lint.item }}" } },
+   │                                                            ^^^^
+  help: add an order edge: lint -.-> notify  ·  mill explain M3067

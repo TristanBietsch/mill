@@ -1,0 +1,7 @@
+%% mill: 1
+flowchart TD
+    a[A]
+    b[B]
+    %% on re-mention
+    %% on edge
+    a --> b

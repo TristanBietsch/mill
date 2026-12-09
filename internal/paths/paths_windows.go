@@ -16,3 +16,6 @@ func defaultDataDir() (string, error) {
 	}
 	return filepath.Join(base, "mill"), nil
 }
+
+// defaultConfigDir is %APPDATA%\mill, the same folder as the data.
+func defaultConfigDir() (string, error) { return defaultDataDir() }

@@ -35,6 +35,7 @@ type Error struct {
 	Where       Where
 	Notes       []string // detail lines under the headline ("looked in …")
 	Suggestions []string // did-you-mean candidates
+	Fix         *Fix     // the safe fix, when there is exactly one
 	Help        []string // next commands
 	Retryable   bool
 	RetryAfter  time.Duration
@@ -100,6 +101,21 @@ func (e *Error) Note(format string, args ...any) *Error {
 // Suggest appends did-you-mean candidates.
 func (e *Error) Suggest(s ...string) *Error {
 	e.Suggestions = append(e.Suggestions, s...)
+	return e
+}
+
+// Fix is a safe fix (spec §7.8): the text Old, at the error's position or
+// up to two bytes after it (a quote or `["`), becomes New. `mill validate
+// --fix` applies it.
+type Fix struct{ Old, New string }
+
+// FixTypo records the safe fix for a typo: when near holds exactly one
+// candidate, old becomes it. With none or several it does nothing, since
+// picking one would be a guess.
+func (e *Error) FixTypo(old string, near []string) *Error {
+	if len(near) == 1 {
+		e.Fix = &Fix{Old: old, New: near[0]}
+	}
 	return e
 }
 

@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+    c[c]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "sh", with = { run = "cat" } },
+    c = { uses = "sh", with = { run = "echo" } },
+  },
+}
+-- want --
+error[M3022]: node "c" has no edges
+   ┌─ p.mmd:4:5
+   │
+ 4 │     c[c]
+   │     ^
+  help: connect it, or delete it  ·  mill explain M3022

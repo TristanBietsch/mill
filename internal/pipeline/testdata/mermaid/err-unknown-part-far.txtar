@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "http" } } }
+-- want --
+error[M3010]: unknown part "http"
+   ┌─ p.lua:1:34
+   │
+ 1 │ return { nodes = { a = { uses = "http" } } }
+   │                                  ^^^^
+  help: parts: agent, assert, check, fail, if, map, prompt, sh, stdout  ·  mill explain M3010

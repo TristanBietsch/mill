@@ -1,6 +1,6 @@
-error[M3020]: cycle: scan → triage → scan
-   ┌─ nightly.mill.yaml:8:3
+error[M3020]: cycle in the diagram: scan → triage → scan
+   ┌─ nightly.mmd:8:12
    │
- 8 │   scan:
-   │   ^
-  help: mill explain M3020
+ 8 │     triage --> scan
+   │            ^^^
+  help: remove the edge triage --> scan; repeat work inside one node instead  ·  mill explain M3020

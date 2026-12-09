@@ -1,0 +1,6 @@
+error[M3001]: unknown key "extra"
+   ┌─ testdata/bad/unknown_top_key.lua:5:3
+   │
+ 5 │   extra = true,
+   │   ^^^^^
+  help: allowed here: pipeline, nodes  ·  mill explain M3001

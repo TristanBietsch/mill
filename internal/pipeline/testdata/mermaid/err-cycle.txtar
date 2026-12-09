@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b] --> c[c]
+    c -.-> a
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "sh", with = { run = "cat" } },
+    c = { uses = "sh", with = { run = "cat" } },
+  },
+}
+-- want --
+error[M3020]: cycle in the diagram: a → b → c → a
+   ┌─ p.mmd:4:7
+   │
+ 4 │     c -.-> a
+   │       ^^^
+  help: remove the edge c --> a; repeat work inside one node instead  ·  mill explain M3020

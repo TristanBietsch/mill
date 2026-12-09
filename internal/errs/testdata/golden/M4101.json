@@ -1,1 +1,1 @@
-{"error":{"code":"M4101","class":"budget","message":"token budget 500000 reached (512340 used)","where":{},"suggestions":[],"help":["raise it: mill run … --budget-tokens \u003cn\u003e, or budget.max_tokens in the pipeline"],"retryable":false,"cause":null,"docs":"mill explain M4101"}}
+{"error":{"code":"M4101","class":"budget","message":"token budget 500000 reached (512340 used)","where":{},"suggestions":[],"help":["raise it: mill run … --budget-tokens \u003cn\u003e, or budget.max_tokens in the spec file"],"retryable":false,"cause":null,"docs":"mill explain M4101"}}

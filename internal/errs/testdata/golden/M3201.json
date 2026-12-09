@@ -1,1 +1,0 @@
-{"error":{"code":"M3201","class":"user","message":"`mode` must be batch or each, not \"stream\"","where":{"file":"nightly.mill.yaml","line":11,"col":11},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3201"}}

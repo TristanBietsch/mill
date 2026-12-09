@@ -353,3 +353,22 @@ func TestCostLimit(t *testing.T) {
 		t.Errorf("got %v", err)
 	}
 }
+
+func TestTemplateString(t *testing.T) {
+	if got := mustCompile(t, "a ${{1+1}} b").String(); got != "a ${{ 1+1 }} b" {
+		t.Errorf("String = %q", got)
+	}
+}
+
+// An error on a later line of a multi-line expression lands on that line.
+func TestCompileErrorMultiline(t *testing.T) {
+	env, err := expr.NewEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = env.Compile("${{ 1 +\n  é + }}")
+	var e *errs.Error
+	if !errors.As(err, &e) || e.Code != "M3101" || e.Where.Line != 2 {
+		t.Errorf("got %+v", e)
+	}
+}

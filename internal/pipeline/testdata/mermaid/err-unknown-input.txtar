@@ -1,0 +1,14 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { pipeline = { inputs = { repo = { type = "string" } } }, nodes = { a = { uses = "sh", with = { run = "echo ${{ inputs.rep }}" } } } }
+-- want --
+error[M3013]: unknown input "rep" in expression
+   ┌─ p.lua:1:127
+   │
+ 1 │ return { pipeline = { inputs = { repo = { type = "string" } } }, nodes = { a = { uses = "sh", with = { run = "echo ${{ inputs.rep }}" } } } }
+   │                                                                                                                               ^^^
+  did you mean  inputs.repo
+  help: mill explain M3013

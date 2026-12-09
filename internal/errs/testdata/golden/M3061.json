@@ -1,0 +1,1 @@
+{"error":{"code":"M3061","class":"user","message":"spec \"publsh\" has no node in the diagram","where":{"file":"nightly.lua","line":12,"col":5,"span":6},"suggestions":["publish"],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3061"}}

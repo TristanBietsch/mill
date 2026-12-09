@@ -5,60 +5,71 @@
 chmod 755 guard/claude
 env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
 
-! exec mill run p.mill.yaml --budget-tokens 10
+! exec mill run p.mmd --budget-tokens 10
 stderr 'error\[M4101\]: token budget 10 reached \('
 stderr 'budget'
 stderr 'run dir: '
 ! stdout .
 
 # --json: the run record says cancelled, why, and carries the error object.
-! exec mill run p.mill.yaml --budget-tokens=10 --json
+! exec mill run p.mmd --budget-tokens=10 --json
 stdout '"state":"cancelled"'
 stdout '"reason":"budget"'
 stdout '"error":\{"code":"M4101"'
 
 # Under the budget the run is done.
-exec mill run p.mill.yaml --budget-tokens 1m
+exec mill run p.mmd --budget-tokens 1m
 stdout 'echo: '
 ! stderr 'M4101'
 
 # budget.max_tokens in the pipeline stops it too; the flag overrides it.
-! exec mill run q.mill.yaml
+! exec mill run q.mmd
 stderr 'error\[M4101\]: token budget 10 reached'
-exec mill run q.mill.yaml --budget-tokens 500k
+exec mill run q.mmd --budget-tokens 500k
 stdout 'echo: '
 
 # A bad value is an argument error; a missing one is M1308.
-! exec mill run p.mill.yaml --budget-tokens lots
+! exec mill run p.mmd --budget-tokens lots
 stderr 'error\[M1305\]'
 stderr 'invalid count "lots"'
-! exec mill run p.mill.yaml --budget-tokens
+! exec mill run p.mmd --budget-tokens
 stderr 'error\[M1308\]'
 
 -- guard/claude --
 #!/bin/sh
 echo 'test bug: the real claude must never run' >&2
 exit 99
--- p.mill.yaml --
-mill: 1
-name: spend
-nodes:
-  ask:
-    uses: agent
-    with:
-      agent: echo
-      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens
-outputs:
-  reply: ${{ nodes.ask.item }}
--- q.mill.yaml --
-mill: 1
-name: spend-capped
-budget: {max_tokens: 10}
-nodes:
-  ask:
-    uses: agent
-    with:
-      agent: echo
-      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens
-outputs:
-  reply: ${{ nodes.ask.item }}
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    ask
+-- p.lua --
+return {
+  pipeline = { outputs = { reply = "${{ nodes.ask.item }}" } },
+  nodes = {
+    ask = {
+      uses = "agent",
+      with = {
+        agent = "echo",
+        prompt = "a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens",
+      },
+    },
+  },
+}
+-- q.mmd --
+%% mill: 1
+flowchart TD
+    ask
+-- q.lua --
+return {
+  pipeline = { budget = { max_tokens = 10 }, outputs = { reply = "${{ nodes.ask.item }}" } },
+  nodes = {
+    ask = {
+      uses = "agent",
+      with = {
+        agent = "echo",
+        prompt = "a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens",
+      },
+    },
+  },
+}

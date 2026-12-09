@@ -1,0 +1,14 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "shh", with = { run = "echo" } } } }
+-- want --
+error[M3010]: unknown part "shh"
+   ┌─ p.lua:1:34
+   │
+ 1 │ return { nodes = { a = { uses = "shh", with = { run = "echo" } } } }
+   │                                  ^^^
+  did you mean  sh
+  help: mill explain M3010

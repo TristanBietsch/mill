@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with.argv` is a list with gaps; it needs items 1 to n
+   ┌─ testdata/bad/list_gaps.lua:5:40
+   │
+ 5 │     a = { uses = "sh", with = { argv = { "a", nil, "c" } } },
+   │                                        ^
+  help: mill explain M2120

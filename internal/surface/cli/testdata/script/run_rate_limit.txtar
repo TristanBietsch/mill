@@ -4,7 +4,7 @@
 # real claude can never run (PATH must keep testscript's own mill dir).
 chmod 755 guard/claude
 env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
-exec mill run $EXAMPLES/retry-rate-limit.mill.yaml --json
+exec mill run $EXAMPLES/retry-rate-limit.mmd --json
 stdout '"state":"done"'
 stdout '"answer":"echo: @echo:rate-limit 1 1 say hi"'
 stderr '↻ ask@2 retry .*\(class:rate_limited\)'

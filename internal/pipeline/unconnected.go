@@ -16,11 +16,11 @@ const codeUnconnected = "M3030"
 // nothing reads, for nodes with two or more declared ports (Node.Ports
 // minus "error"). Sorted by node position, then port.
 //
-// A port is read by an `in:` entry naming it (an entry with no port covers
-// "out", or every port of a part with no "out"), or by any `nodes.x`
-// reference in a node's `with`, `when` or an output, which sees every port
-// of x. `needs` alone connects nothing. assert's "else" port counts only
-// with `else: route` (spec §10).
+// A port is read by a solid edge labeled with it (an unlabeled edge covers
+// "out", or every port of a part with no "out"), by an edge to an end node,
+// or by any `nodes.x` reference in a node's `with`, `when` or an output,
+// which sees every port of x. A dotted edge alone connects nothing. assert's
+// "else" port counts only with `else = "route"` (spec §10).
 func Unconnected(g *Graph) []*errs.Error {
 	ports := map[string][]string{}
 	for _, n := range g.Nodes {
@@ -42,6 +42,10 @@ func Unconnected(g *Graph) []*errs.Error {
 		for _, id := range t.Refs().Nodes {
 			all(id)
 		}
+	}
+	for k := range g.ended {
+		id, port, _ := strings.Cut(k, ".")
+		mark(id, port)
 	}
 	for _, n := range g.Nodes {
 		for _, r := range n.In {
@@ -89,7 +93,7 @@ func Unconnected(g *Graph) []*errs.Error {
 			}
 			e := errs.New(codeUnconnected, "port %s of node %s is not read by any node", strconv.Quote(p), strconv.Quote(n.ID)).
 				At(g.File, n.Pos.Line, n.Pos.Col).InNode(n.ID).WithSpan(len(n.ID)).
-				WithHelp(`read it with "in: <node>.<port>", or ignore this warning: items sent there are dropped`)
+				WithHelp(`draw an edge from it: ` + n.ID + ` -->|` + p + `| <node>, or ignore this warning: items sent there are dropped`)
 			if n.Pos.Line >= 1 && n.Pos.Line <= len(g.lines) {
 				_ = e.Src(strings.TrimRight(g.lines[n.Pos.Line-1], "\r"))
 			}

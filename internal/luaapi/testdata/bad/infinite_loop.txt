@@ -1,0 +1,6 @@
+error[M2120]: the spec file ran past its limit of 100000 instructions
+   ┌─ testdata/bad/infinite_loop.lua:4:1
+   │
+ 4 │ while true do end
+   │ ^
+  help: mill explain M2120

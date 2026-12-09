@@ -148,7 +148,6 @@ type actor struct {
 	stopReason string // why the run is stopping, "" while it is not (stop)
 	failure    error  // the error that goes with stopReason
 	limits     budget.Limits
-	stdin      bool // the run's stdin items were handed to a source
 
 	workers sync.WaitGroup
 }
@@ -211,6 +210,11 @@ func (a *actor) loop() {
 	if err := a.rd.WriteJSON("inputs.json", a.inputs); err != nil {
 		a.stop(reasonInternal, err)
 	}
+	if len(a.opt.Freeze) > 0 {
+		if err := a.rd.Freeze(a.opt.Freeze); err != nil {
+			a.stop(reasonInternal, err)
+		}
+	}
 	a.append("", event.RunCreated{
 		LogV: event.LogV, Run: a.id, Pipeline: a.g.Name, BundleHash: a.g.BundleHash, Local: true,
 	})
@@ -263,7 +267,19 @@ func (a *actor) append(nr string, p event.Payload) {
 	}
 	if err := fold.ApplyInPlace(&a.state, e); err != nil {
 		a.stop(reasonInternal, errs.Internal(err))
+		return
 	}
+	a.notify(e)
+}
+
+// notify hands e to Options.OnEvent. The observer is a display: a panic in
+// it is dropped, never the run's failure.
+func (a *actor) notify(e event.Event) {
+	if a.opt.OnEvent == nil {
+		return
+	}
+	defer func() { _ = recover() }()
+	a.opt.OnEvent(e)
 }
 
 // schedule decides every pending node whose upstream is settled, in
@@ -327,7 +343,9 @@ func (a *actor) upstream(n *pipeline.Node, f func(*nodeState) bool) bool {
 // skipReason says why n does not run, or "" when it does. A node is skipped
 // when every input it reads is closed to it: the upstream node was skipped,
 // or the input is a port of a branching part that got no items. A plain
-// part that emitted nothing does not skip its readers.
+// part that emitted nothing does not skip its readers. A source with other
+// inputs (a start's successor that also has edges in) is skipped the same
+// way: the start adds the run's items, it never keeps a node alive (§7.4).
 func (a *actor) skipReason(n *pipeline.Node) string {
 	if len(n.In) == 0 {
 		return ""
@@ -346,18 +364,15 @@ func (a *actor) skipReason(n *pipeline.Node) string {
 	return reason
 }
 
-// gather collects n's input items. Only the first source in the run gets
-// the run's stdin items.
+// gather collects n's input items: the run's stdin items when n is a
+// source, then its inputs (a diagram's start node can feed several nodes,
+// and a node that has more edges in).
 func (a *actor) gather(n *pipeline.Node) []core.Item {
 	var in []core.Item
 	if n.Source {
-		if !a.stdin {
-			for _, raw := range a.opt.Stdin {
-				in = append(in, core.Item{Data: raw})
-			}
+		for _, raw := range a.opt.Stdin {
+			in = append(in, core.Item{Data: raw})
 		}
-		a.stdin = true
-		return in
 	}
 	for _, ref := range n.In {
 		in = append(in, a.nodes[ref.Node].input(ref)...)
@@ -573,7 +588,7 @@ func (a *actor) finished(m report) {
 	case o.timedOut:
 		run.state, run.exit = core.StateFailed, 0
 		run.err = errs.New(codeNodeTimeout, "node %q timed out after %s", ns.n.ID, ns.n.Timeout).InNode(ns.n.ID).
-			WithHelp("raise it with `timeout:` on the node")
+			WithHelp("raise it with `timeout` in the node's spec")
 		if o.fail != nil {
 			run.exit = o.fail.ExitCode
 		}
@@ -642,7 +657,7 @@ func (a *actor) checkBudget() {
 	}
 	a.append("", event.BudgetExceeded{Limit: hit.Limit, Used: hit.Used, Max: hit.Max})
 	a.stop(reasonBudget, errs.New(codeBudgetTokens, "token budget %d reached (%d used)", hit.Max, hit.Used).
-		WithHelp("raise it: mill run … --budget-tokens <n>, or budget.max_tokens in the pipeline"))
+		WithHelp("raise it: mill run … --budget-tokens <n>, or pipeline.budget.max_tokens in the spec file"))
 }
 
 // retry replaces the failed node-run with its next attempt when the node's
@@ -858,6 +873,8 @@ func (a *actor) finish(started time.Time) Result {
 		}
 	} else if ferr := fold.ApplyInPlace(&a.state, e); ferr != nil && res.Err == nil {
 		res.State, res.Err = core.StateFailed, errs.Internal(ferr)
+	} else {
+		a.notify(e)
 	}
 	rec := map[string]any{
 		"run": string(a.id), "pipeline": a.g.Name, "state": string(res.State), "outputs": outputs,

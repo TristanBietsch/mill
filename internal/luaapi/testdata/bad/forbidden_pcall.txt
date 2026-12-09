@@ -1,0 +1,6 @@
+error[M2120]: `pcall` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_pcall.lua:3:1
+   │
+ 3 │ local ok = pcall(tostring, 1)
+   │ ^
+  help: mill explain M2120

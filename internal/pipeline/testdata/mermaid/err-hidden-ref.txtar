@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+    c[c] --> b
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "sh", with = { run = "cat" } },
+    c = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } },
+  },
+}
+-- want --
+error[M3067]: node "c" reads nodes.a, but "a" is not upstream of it in the diagram
+   ┌─ p.lua:5:55
+   │
+ 5 │     c = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } },
+   │                                                       ^
+  help: add an order edge: a -.-> c  ·  mill explain M3067

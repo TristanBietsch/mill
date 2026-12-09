@@ -30,7 +30,7 @@ Max line 16 MiB. Bytes are base64. Unknown fields ignored; unknown intent types 
 
 There is no input intent. Clients never type into a node (hands-off, [ADR-022](../DECISIONS.md#adr-022-view-only-attach)).
 
-Spec v2.1 adds the intents the CLI needs (trigger fire/list, stats, cache, prune, part list, logs, streamed stdin, node/edge edits; backend S13, spec §16.3).
+Spec v2.1 adds the intents the CLI needs (trigger fire/list, stats, cache, prune, part list, logs, streamed stdin; backend S13, spec §16.3). There are no node or edge edit intents: a pipeline is the `.mmd` + `.lua` pair written in `$EDITOR`, and clients save it whole with `SavePipeline` ([ADR-057](../DECISIONS.md#adr-057-mermaid-pipelines-with-lua-node-specs)).
 
 ## Events
 

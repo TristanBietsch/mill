@@ -1,0 +1,6 @@
+error[M3004]: `retry.on` entries must be text such as exit:7 or class:transient
+   ┌─ testdata/bad/retry_on_entry_not_text.lua:5:41
+   │
+ 5 │     a = { uses = "sh", retry = { on = { { 1 } } } },
+   │                                         ^
+  help: mill explain M3004

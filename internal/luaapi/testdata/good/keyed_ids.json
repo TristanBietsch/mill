@@ -1,0 +1,99 @@
+{
+  "budget": {
+    "MaxTokens": 0,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "keep-big",
+      "Uses": "agent",
+      "Model": "opus",
+      "IO": "",
+      "With": {
+        "prompt": "Summarize ${{ inputs.text }} in ${{ inputs.words }} words."
+      },
+      "WithPos": {
+        "prompt": {
+          "Line": 11,
+          "Col": 1
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 8,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 9,
+        "Col": 15
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 9,
+        "Col": 64
+      }
+    },
+    {
+      "ID": "fan.out",
+      "Uses": "agent",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "prompt": "Keep ]] and ${{ item.body }} as written."
+      },
+      "WithPos": {
+        "prompt": {
+          "Line": 15,
+          "Col": 29
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 13,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 14,
+        "Col": 15
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      }
+    }
+  ],
+  "outputs": [
+    {
+      "Name": "summary",
+      "Expr": "${{ nodes['keep-big'].item }}",
+      "Pos": {
+        "Line": 5,
+        "Col": 28
+      }
+    }
+  ]
+}

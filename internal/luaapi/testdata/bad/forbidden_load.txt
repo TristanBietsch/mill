@@ -1,0 +1,6 @@
+error[M2120]: `load` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_load.lua:3:1
+   │
+ 3 │ local f = load("return 1")
+   │ ^
+  help: mill explain M2120

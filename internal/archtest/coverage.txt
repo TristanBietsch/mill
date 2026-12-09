@@ -13,6 +13,8 @@ internal/engine 90
 internal/engine/sched 97
 internal/errs 95
 internal/expr 90
+internal/luaapi 93
+internal/mermaid 96
 internal/parthost 94
 internal/partproto 96
 internal/partproto/conformance 98
@@ -23,8 +25,9 @@ internal/parts/builtin/internal/cmdio 88
 internal/parts/builtin/sh 100
 internal/parts/builtin/stdout 80
 internal/paths 87
-internal/pipeline 92
+internal/pipeline 93
 internal/proc 100
+internal/render 97
 internal/store 86
 internal/surface/cli 92
 internal/surface/cli/core 93

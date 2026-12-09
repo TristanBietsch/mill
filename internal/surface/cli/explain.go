@@ -63,7 +63,10 @@ func explainCmd(o core.IO, args []string) int {
 			Suggest(errs.Nearest(errs.Normalize(code), known)...).WithHelp("mill explain --list"))
 	}
 	if o.JSON {
-		in, _ := errs.Lookup(errs.Normalize(code))
+		in, ok := errs.Lookup(errs.Normalize(code))
+		if !ok { // a retired code: its page, no class
+			in.Code, in.Title = errs.Normalize(code), "retired"
+		}
 		a, _ := errs.AreaOf(in.Code)
 		return lineOrFail(o, struct {
 			explainRow

@@ -18,7 +18,7 @@ func newIO(asJSON bool) (core.IO, *bytes.Buffer, *bytes.Buffer) {
 
 func TestFail_Human(t *testing.T) {
 	o, out, errw := newIO(false)
-	code := o.Fail(errs.New("M1201", "pipeline file not found").At("x.mill.yaml", 0, 0))
+	code := o.Fail(errs.New("M1201", "pipeline file not found").At("x.mmd", 0, 0))
 	if code != 2 {
 		t.Errorf("exit %d, want 2 (not_found)", code)
 	}
@@ -32,7 +32,7 @@ func TestFail_Human(t *testing.T) {
 
 func TestIO_WarnKeepsExit(t *testing.T) {
 	o, out, errw := newIO(false)
-	o.Warn(errs.New("M3030", "port %q of node %q is not read by any node", "false", "t").At("p.yaml", 4, 3).Src("  t:"))
+	o.Warn(errs.New("M3030", "port %q of node %q is not read by any node", "false", "t").At("p.mmd", 4, 3).Src("  t:"))
 	if out.Len() != 0 || !strings.HasPrefix(errw.String(), "warning[M3030]: ") || !strings.HasSuffix(errw.String(), "\n") {
 		t.Errorf("stdout %q stderr %q", out, errw)
 	}

@@ -15,7 +15,7 @@ Layers ([layers.md](layers.md)): compile is L2 (`pipeline`, `expr`, `schema`); t
 | 3. Parse | `pipeline` (yaml/v4 Node API) | `Spec` with a `Pos{File, Line, Col}` on every field; unknown keys → warning with did-you-mean | M2101, M3001 unknown key |
 | 4. Templates | `expr` | Every string scanned for `${{ … }}`. The scanner is CEL-aware: it tracks string literals so `"}}"` inside a CEL string doesn't close the expression. Each expression is parsed and type-checked with cel-go, and its references are collected by walking the checked AST (`nodes.X…`, `inputs.Y`, `secrets.Z`, `item`, `items`, `event`, `env`, `run`). | M3012 unknown node, M3013 unknown input, M3101 type error, M9201 undeclared secret |
 | 5. Resolve parts | `pipeline.Resolver` port, implemented by `parthost` (L5) | `uses` → `PartRef{ID, Version, Capability, Manifest}` via resolution order and lockfile | M5101 not found, M5102 version |
-| 6. Validate `with` | `schema` | Literal values validated against the part's config schema now; expression-valued fields validated against the schema's type when CEL can infer it, otherwise at runtime after evaluation | M3201 config invalid |
+| 6. Validate `with` | `schema` | Literal values validated against the part's config schema now; expression-valued fields validated against the schema's type when CEL can infer it, otherwise at runtime after evaluation | M3004 invalid setting value |
 | 7. Infer edges | `pipeline` | data edges + order edges (§2) | M3020 cycle, M3021 ambiguous input |
 | 8. Lint | `pipeline` | §7.7 checks + policy (destructive, runners), secrets in argv, unreachable nodes | M32xx, M9xxx |
 | 9. Build IR | `pipeline/ir` | immutable `Graph` | |

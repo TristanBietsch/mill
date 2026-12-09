@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -19,10 +20,13 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	coreevent "github.com/TristanBietsch/mill/internal/core/event"
 	"github.com/TristanBietsch/mill/internal/core/fold"
 	"github.com/TristanBietsch/mill/internal/engine"
 	"github.com/TristanBietsch/mill/internal/errs"
 	"github.com/TristanBietsch/mill/internal/expr"
+	"github.com/TristanBietsch/mill/internal/luaapi"
+	"github.com/TristanBietsch/mill/internal/mermaid"
 	"github.com/TristanBietsch/mill/internal/parthost"
 	"github.com/TristanBietsch/mill/internal/partproto"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/sh"
@@ -104,19 +108,27 @@ func needJQ(t *testing.T) {
 	}
 }
 
-func compile(t testing.TB, parts reg, src string) *pipeline.Graph {
+// compile builds a Graph from a diagram (t.mmd) and its spec file (t.lua).
+// The pipeline is named "t", after the diagram file.
+func compile(t testing.TB, parts reg, mmd, lua string) *pipeline.Graph {
 	t.Helper()
-	spec, err := pipeline.Parse("t.mill.yaml", []byte(src))
+	d, err := mermaid.Parse("t.mmd", []byte(mmd))
 	if err != nil {
-		t.Fatalf("parse: %v", err)
+		t.Fatalf("parse: %v", errs.Human(err))
+	}
+	sf, err := luaapi.Load(t.Context(), "t.lua", []byte(lua))
+	if err != nil {
+		t.Fatalf("load: %v", errs.Human(err))
 	}
 	env, err := expr.NewEnv()
 	if err != nil {
 		t.Fatal(err)
 	}
-	g, err := pipeline.Compile(spec, env, parts)
+	g, err := pipeline.CompileMermaid(pipeline.Mermaid{
+		DiagramPath: "t.mmd", DiagramSrc: []byte(mmd), Diagram: d, Spec: sf, SpecSrc: []byte(lua),
+	}, env, parts)
 	if err != nil {
-		t.Fatalf("compile: %v", err)
+		t.Fatalf("compile: %v", errs.Human(err))
 	}
 	return g
 }
@@ -201,6 +213,18 @@ func runEngine(t *testing.T, ctx context.Context, g *pipeline.Graph, o engine.Op
 	if o.Sched == nil {
 		o.Sched = engine.NewScheduler()
 	}
+	// OnEvent sees every logged event once, in log order (the live diagram).
+	var seen []uint64
+	var seenMu sync.Mutex
+	user := o.OnEvent
+	o.OnEvent = func(e coreevent.Event) {
+		seenMu.Lock()
+		seen = append(seen, e.Seq)
+		seenMu.Unlock()
+		if user != nil {
+			user(e)
+		}
+	}
 	res := engine.Run(ctx, g, o)
 	if err := o.Sched.AssertDrained(); err != nil {
 		t.Error(err)
@@ -212,6 +236,11 @@ func runEngine(t *testing.T, ctx context.Context, g *pipeline.Graph, o engine.Op
 	if err != nil {
 		t.Fatal(err)
 	}
+	seenMu.Lock()
+	if n := bytes.Count(bytes.TrimSpace(b), []byte("\n")) + 1; len(seen) != n || !slices.IsSorted(seen) || len(slices.Compact(slices.Clone(seen))) != n {
+		t.Errorf("OnEvent saw seqs %v; the log has %d events", seen, n)
+	}
+	seenMu.Unlock()
 	replayed, err := fold.Replay(bytes.SplitSeq(bytes.TrimSpace(b), []byte("\n")))
 	if err != nil {
 		t.Errorf("replay: %v", err)
@@ -250,18 +279,18 @@ func TestRunLinear(t *testing.T) {
 	needJQ(t)
 	clk := clock.NewFake(time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC))
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: lin
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo '{\"n\":1}'"}
-  b:
-    uses: sh
-    in: [a]
-    with: {run: "jq -c '{n: (.n+1)}'"}
-outputs:
-  n: ${{ nodes.b.item.n }}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    a --> b
+`, `return {
+  pipeline = { outputs = { n = "${{ nodes.b.item.n }}" } },
+  nodes = {
+    a = { uses = "sh", with = { run = "echo '{\"n\":1}'" } },
+    b = { uses = "sh", with = { run = "jq -c '{n: (.n+1)}'" } },
+  },
+}
 `)
 	o := opts(t, parts, clk)
 	var prog bytes.Buffer
@@ -280,7 +309,7 @@ outputs:
 		t.Fatalf("events = %s", got)
 	}
 	rc := dataOf(t, evs[0])
-	if rc["log_v"] != float64(1) || rc["run"] != string(res.RunID) || rc["pipeline"] != "lin" || rc["local"] != true {
+	if rc["log_v"] != float64(1) || rc["run"] != string(res.RunID) || rc["pipeline"] != "t" || rc["local"] != true {
 		t.Fatalf("RunCreated data = %v", rc)
 	}
 	if _, ok := rc["bundle_hash"]; !ok {
@@ -331,14 +360,14 @@ outputs:
 			t.Errorf("run.json lacks %q: %v", k, rec)
 		}
 	}
-	if rec["state"] != "done" || rec["pipeline"] != "lin" {
+	if rec["state"] != "done" || rec["pipeline"] != "t" {
 		t.Errorf("run.json = %v", rec)
 	}
 	if _, err := os.Stat(filepath.Join(res.Dir, "inputs.json")); err != nil {
 		t.Error(err)
 	}
 	lines := strings.Split(strings.TrimSpace(prog.String()), "\n")
-	if len(lines) != 3 || !strings.HasPrefix(lines[0], "≋ lin ") ||
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "≋ t ") ||
 		!strings.HasPrefix(lines[1], "  ✓ a 1 items ") || !strings.HasPrefix(lines[2], "  ✓ b 1 items ") {
 		t.Fatalf("progress = %q", prog.String())
 	}
@@ -347,18 +376,20 @@ outputs:
 func TestRunStdinFirstSourceOnly(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: two
-nodes:
-  one:
-    uses: sh
-    with: {run: "cat | wc -l | tr -d ' '"}
-  two:
-    uses: sh
-    with: {run: "cat | wc -l | tr -d ' '"}
-outputs:
-  one: ${{ nodes.one.item }}
-  two: ${{ nodes.two.item }}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    one
+    two
+    done([done])
+    one --> done
+    two --> done
+`, `return {
+  pipeline = { outputs = { one = "${{ nodes.one.item }}", two = "${{ nodes.two.item }}" } },
+  nodes = {
+    one = { uses = "sh", with = { run = "cat | wc -l | tr -d ' '" } },
+    two = { uses = "sh", with = { run = "cat | wc -l | tr -d ' '" } },
+  },
+}
 `)
 	o := opts(t, parts, clk)
 	o.Stdin = []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`2`)}
@@ -371,18 +402,50 @@ outputs:
 	}
 }
 
+// A diagram's start can feed a node that has other edges in: it reads the
+// run's items and then its inputs.
+func TestRunSourceAlsoReadsIn(t *testing.T) {
+	clk := clock.Real{}
+	parts := realParts(clk)
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    a --> b
+`, `return {
+  pipeline = { outputs = { b = "${{ nodes.b.item }}" } },
+  nodes = {
+    a = { uses = "sh", with = { run = "echo 3" } },
+    b = { uses = "sh", with = { run = "cat | wc -l | tr -d ' '" } },
+  },
+}
+`)
+	g.Nodes[1].Source = true // as start --> a, start --> b, a --> b compiles: both are sources
+	o := opts(t, parts, clk)
+	o.Stdin = []json.RawMessage{json.RawMessage(`1`), json.RawMessage(`2`)}
+	res := runEngine(t, context.Background(), g, o)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	if res.Outputs["b"] != int64(3) {
+		t.Fatalf("outputs = %#v; want b to read 2 run items and 1 from a", res.Outputs)
+	}
+}
+
 func TestRunFailureStops(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: fail
-nodes:
-  a:
-    uses: sh
-    with: {run: "exit 1"}
-  b:
-    uses: sh
-    with: {run: "echo ${{ nodes.a.item }}"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    a --> b
+`, `return {
+  nodes = {
+    a = { uses = "sh", with = { run = "exit 1" } },
+    b = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } },
+  },
+}
 `)
 	o := opts(t, parts, clk)
 	var prog bytes.Buffer
@@ -419,14 +482,13 @@ nodes:
 func TestRunMissingInput(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: need
-inputs:
-  who: {type: string}
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo '\"${{ inputs.who }}\"'"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  pipeline = { inputs = { who = { type = "string" } } },
+  nodes = { a = { uses = "sh", with = { run = "echo '\"${{ inputs.who }}\"'" } } },
+}
 `)
 	o := opts(t, parts, clk)
 	res := runEngine(t, context.Background(), g, o)
@@ -444,16 +506,16 @@ nodes:
 func TestRunInputDefault(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: dflt
-inputs:
-  who: {type: string, default: world}
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo '${{ json(inputs.who) }}'"}
-outputs:
-  o: ${{ nodes.a.item }}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  pipeline = {
+    inputs = { who = { type = "string", default = "world" } },
+    outputs = { o = "${{ nodes.a.item }}" },
+  },
+  nodes = { a = { uses = "sh", with = { run = "echo '${{ json(inputs.who) }}'" } } },
+}
 `)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.Err != nil || res.Outputs["o"] != "world" {
@@ -464,15 +526,17 @@ outputs:
 func TestRunCancel(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: slow
-nodes:
-  a:
-    uses: sh
-    with: {run: "sleep 308"}
-  b:
-    uses: sh
-    with: {run: "echo ${{ nodes.a.item }}"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    a --> b
+`, `return {
+  nodes = {
+    a = { uses = "sh", with = { run = "sleep 308" } },
+    b = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } },
+  },
+}
 `)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -524,12 +588,12 @@ func (w cancelOn) Write(p []byte) (int, error) {
 func TestRunCancelAfterLastNodeIsDone(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: quick
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo 1"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "sh", with = { run = "echo 1" } } },
+}
 `)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
@@ -547,7 +611,13 @@ func TestRunCancelIgnoresErrorText(t *testing.T) {
 		<-ctx.Done()
 		return fakeResult{}, errors.New("something unrelated")
 	})}
-	g := compile(t, parts, "mill: 1\nname: c\nnodes:\n  a: {uses: p}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "p" } },
+}
+`)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	time.AfterFunc(20*time.Millisecond, cancel)
@@ -560,17 +630,13 @@ func TestRunCancelIgnoresErrorText(t *testing.T) {
 func TestRunWithTemplating(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: tpl
-inputs:
-  msg: {type: string}
-nodes:
-  a:
-    uses: sh
-    with:
-      run: "echo '${{ json(inputs.msg) }}'"
-outputs:
-  o: ${{ nodes.a.item }}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  pipeline = { inputs = { msg = { type = "string" } }, outputs = { o = "${{ nodes.a.item }}" } },
+  nodes = { a = { uses = "sh", with = { run = "echo '${{ json(inputs.msg) }}'" } } },
+}
 `)
 	o := opts(t, parts, clk)
 	o.Inputs = map[string]any{"msg": "hi"}
@@ -600,19 +666,26 @@ func TestRunWithTreeAndNumbers(t *testing.T) {
 			return fakeResult{}, nil
 		}),
 	}
-	g := compile(t, parts, `mill: 1
-name: tree
-inputs:
-  k: {type: number}
-nodes:
-  e: {uses: emit}
-  s:
-    uses: see
-    with:
-      sum: ${{ nodes.e.item.i + inputs.k }}
-      half: ${{ nodes.e.item.f * 2.0 }}
-      list: ["x ${{ nodes.e.item.i }}", 7, true]
-      nested: {lit: plain}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    e
+    s
+    e --> s
+`, `return {
+  pipeline = { inputs = { k = { type = "number" } } },
+  nodes = {
+    e = { uses = "emit" },
+    s = {
+      uses = "see",
+      with = {
+        sum = "${{ nodes.e.item.i + inputs.k }}",
+        half = "${{ nodes.e.item.f * 2.0 }}",
+        list = { "x ${{ nodes.e.item.i }}", 7, true },
+        nested = { lit = "plain" },
+      },
+    },
+  },
+}
 `)
 	o := opts(t, parts, clk)
 	o.Inputs = map[string]any{"k": 2.0} // whole float64 must behave as int
@@ -635,12 +708,12 @@ nodes:
 func TestRunEvalErrorFailsNode(t *testing.T) {
 	clk := clock.Real{}
 	parts := realParts(clk)
-	g := compile(t, parts, `mill: 1
-name: ev
-nodes:
-  bad:
-    uses: sh
-    with: {run: "echo ${{ 1 / 0 }}"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    bad
+`, `return {
+  nodes = { bad = { uses = "sh", with = { run = "echo ${{ 1 / 0 }}" } } },
+}
 `)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M3101" || !strings.Contains(res.Err.Error(), `"bad"`) {
@@ -654,7 +727,13 @@ nodes:
 func TestRunUnknownPart(t *testing.T) {
 	clk := clock.Real{}
 	full := reg{"sh": sh.New(clk)}
-	g := compile(t, full, "mill: 1\nname: u\nnodes:\n  a: {uses: sh, with: {run: x}}\n")
+	g := compile(t, full, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "sh", with = { run = "x" } } },
+}
+`)
 	o := opts(t, reg{}, clk) // runtime registry lacks sh
 	res := runEngine(t, context.Background(), g, o)
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M5101" {
@@ -668,15 +747,14 @@ func TestRunStdoutNodeAndPlainError(t *testing.T) {
 	parts["boom"] = fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) {
 		return fakeResult{}, errors.New("plain go error")
 	})
-	g := compile(t, parts, `mill: 1
-name: so
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo '{\"x\":1}'"}
-  show:
-    uses: stdout
-    in: [a]
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    show
+    a --> show
+`, `return {
+  nodes = { a = { uses = "sh", with = { run = "echo '{\"x\":1}'" } }, show = { uses = "stdout" } },
+}
 `)
 	o := opts(t, parts, clk)
 	var out bytes.Buffer
@@ -686,7 +764,13 @@ nodes:
 		t.Fatalf("err=%v out=%q", res.Err, out.String())
 	}
 
-	g2 := compile(t, parts, "mill: 1\nname: b\nnodes:\n  a: {uses: boom}\n")
+	g2 := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "boom" } },
+}
+`)
 	res = runEngine(t, context.Background(), g2, opts(t, parts, clk))
 	if errCode(t, res.Err) != "M5201" || !strings.Contains(errs.Human(res.Err), "caused by: plain go error") {
 		t.Fatalf("err = %v", res.Err)
@@ -703,7 +787,13 @@ func TestRunStepEnvAndLogs(t *testing.T) {
 		_, _ = c.Stderr.Write([]byte("err-line\n"))
 		return fakeResult{}, nil
 	})}
-	g := compile(t, parts, "mill: 1\nname: e\nnodes:\n  a: {uses: p}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "p" } },
+}
+`)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clk))
 	if res.Err != nil {
 		t.Fatal(res.Err)
@@ -755,19 +845,30 @@ func emitPart(data ...string) partproto.Part {
 	})
 }
 
-const portsPipeline = `mill: 1
-name: ports
-nodes:
-  src: {uses: emit}
-  split:
-    uses: even
-    in: src
-    with: {n: "${{ item.n }}"}
-  evens: {uses: see, in: split.even}
-  odds: {uses: see, in: split.odd}
-  all: {uses: see, with: {count: "${{ size(nodes.split.items) }}"}}
-outputs:
-  first: ${{ nodes.split.item.n }}
+const portsMMD = `%% mill: 1
+flowchart TD
+    src
+    split{split}
+    evens
+    odds
+    all
+    src --> split
+    split -->|even| evens
+    split -->|odd| odds
+    split -->|even| all
+    split -->|odd| all
+`
+
+const portsLua = `return {
+  pipeline = { outputs = { first = "${{ nodes.split.item.n }}" } },
+  nodes = {
+    src = { uses = "emit" },
+    split = { uses = "even", with = { n = "${{ item.n }}" } },
+    evens = { uses = "see" },
+    odds = { uses = "see" },
+    all = { uses = "see", with = { count = "${{ size(nodes.split.items) }}" } },
+  },
+}
 `
 
 func TestEngine_PortsAndPerItemFields(t *testing.T) {
@@ -793,7 +894,7 @@ func TestEngine_PortsAndPerItemFields(t *testing.T) {
 			return fakeResult{}, nil
 		}),
 	}
-	g := compile(t, parts, portsPipeline)
+	g := compile(t, parts, portsMMD, portsLua)
 	var prog bytes.Buffer
 	o := opts(t, parts, clk)
 	o.Progress = &prog
@@ -804,9 +905,9 @@ func TestEngine_PortsAndPerItemFields(t *testing.T) {
 	if calls != 3 {
 		t.Errorf("per-item function ran %d times, want 3", calls)
 	}
-	// in: split.even gets only that port; an inferred input from a part
-	// with no "out" gets every item, in emit order.
-	for _, want := range []string{`{"n":2}`, `{"n":1}{"n":3}`, `{"n":1}{"n":2}{"n":3}`} {
+	// An edge labeled even gets only that port; edges from both ports get
+	// each port's items, in edge order.
+	for _, want := range []string{`{"n":2}`, `{"n":1}{"n":3}`, `{"n":2}{"n":1}{"n":3}`} {
 		if _, ok := seen[want]; !ok {
 			t.Errorf("no node saw input %s; saw %v", want, seen)
 		}
@@ -848,7 +949,7 @@ func TestEngine_PortsAndPerItemFields(t *testing.T) {
 func TestEngine_PerItemFieldSkippedAtOpen(t *testing.T) {
 	calls := 0
 	parts := reg{"emit": emitPart(), "even": evenPart(&calls), "see": emitPart()}
-	g := compile(t, parts, portsPipeline)
+	g := compile(t, parts, portsMMD, portsLua)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	// outputs.first reads nodes.split.item of zero items: that fails, the node does not.
 	nf := lastNodeFinished(t, res.Dir, "split@1")
@@ -865,7 +966,15 @@ func TestEngine_WorkspaceCarriedFromParents(t *testing.T) {
 		}),
 		"plain": emitPart(`2`),
 	}
-	g := compile(t, parts, "mill: 1\nname: w\nnodes:\n  a: {uses: mk}\n  b: {uses: plain, in: a}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    a --> b
+`, `return {
+  nodes = { a = { uses = "mk" }, b = { uses = "plain" } },
+}
+`)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	if res.Err != nil {
 		t.Fatal(res.Err)
@@ -926,16 +1035,33 @@ func TestEngine_SkipsBranchNotTaken(t *testing.T) {
 		"emit": emitPart(`{"n":2}`), "even": evenPart(&calls),
 		"a": see("a"), "b": see("b"), "c": see("c"), "d": see("d"), "e": see("e"),
 	}
-	g := compile(t, parts, `mill: 1
-name: skip
-nodes:
-  src: {uses: emit}
-  split: {uses: even, in: src, with: {n: "${{ item.n }}"}}
-  taken: {uses: a, in: split.even}
-  not-taken: {uses: b, in: split.odd}
-  after: {uses: c, in: not-taken}
-  mixed: {uses: d, in: [split.odd, split.even]}
-  after-empty: {uses: e, in: taken}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    src
+    split{split}
+    taken
+    not-taken
+    after
+    mixed
+    after-empty
+    src --> split
+    split -->|even| taken
+    split -->|odd| not-taken
+    not-taken --> after
+    split -->|odd| mixed
+    split -->|even| mixed
+    taken --> after-empty
+`, `return {
+  nodes = {
+    src = { uses = "emit" },
+    split = { uses = "even", with = { n = "${{ item.n }}" } },
+    taken = { uses = "a" },
+    ["not-taken"] = { uses = "b" },
+    after = { uses = "c" },
+    mixed = { uses = "d" },
+    ["after-empty"] = { uses = "e" },
+  },
+}
 `)
 	var prog bytes.Buffer
 	o := opts(t, parts, clock.Real{})
@@ -965,15 +1091,25 @@ nodes:
 func TestRunStringInputKeepsText(t *testing.T) {
 	var got map[string]any
 	parts := reg{"see": fakePart(func(_ context.Context, c fakeCall) (fakeResult, error) { got = c.With; return fakeResult{}, nil })}
-	g := compile(t, parts, `mill: 1
-name: s
-inputs:
-  a: {type: string}
-  b: {type: string}
-  c: {type: string}
-  n: {type: number}
-nodes:
-  x: {uses: see, with: {a: "${{ inputs.a }}", b: "${{ inputs.b }}", c: "${{ inputs.c }}", n: "${{ inputs.n }}"}}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    x
+`, `return {
+  pipeline = {
+    inputs = {
+      a = { type = "string" },
+      b = { type = "string" },
+      c = { type = "string" },
+      n = { type = "number" },
+    },
+  },
+  nodes = {
+    x = {
+      uses = "see",
+      with = { a = "${{ inputs.a }}", b = "${{ inputs.b }}", c = "${{ inputs.c }}", n = "${{ inputs.n }}" },
+    },
+  },
+}
 `)
 	o := opts(t, parts, clock.Real{})
 	o.Inputs = map[string]any{"a": true, "b": json.Number("1.50"), "c": map[string]any{"k": json.Number("1")}, "n": json.Number("2")}

@@ -46,6 +46,12 @@ type Flags struct {
 	// Light marks a part that only computes on items in memory. Its
 	// node-runs take no slot in the "nodes" pool.
 	Light bool
+	// Silent marks a part that never emits an item (fail; later handoff):
+	// a node fed only by it is unreachable (M3024).
+	Silent bool
+	// Interactive marks a part that waits for a person. No pipeline may
+	// use one (M3206, hands-off).
+	Interactive bool
 }
 
 // Ports returns the output ports, applying the default.

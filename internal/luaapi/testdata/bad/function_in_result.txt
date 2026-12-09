@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with.f` is a function; a spec file returns only strings, numbers, booleans and tables
+   ┌─ testdata/bad/function_in_result.lua:5:37
+   │
+ 5 │     a = { uses = "sh", with = { f = function() return 1 end } },
+   │                                     ^
+  help: mill explain M2120

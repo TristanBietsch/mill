@@ -1,4 +1,4 @@
 error[M1201]: pipeline file not found
-   ┌─ nightly.mil.yaml
+   ┌─ nightyl.mmd
   looked in  the current directory
-  help: mill run <pipeline.mill.yaml>  ·  mill explain M1201
+  help: mill run <pipeline.mmd>  ·  mill explain M1201

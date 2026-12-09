@@ -1,0 +1,6 @@
+%% mill: 1
+flowchart TD
+    style[Style]
+    class[class]
+    click[click]
+    style -->|x| class

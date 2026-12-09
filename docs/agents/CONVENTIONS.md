@@ -75,7 +75,7 @@ Spec: [§17.4](../spec/17-cli.md#174-conventions), [§17.6](../spec/17-cli.md#17
 | Settings | `snake_case`, dot-grouped | `max_concurrent_agents`, `sound.volume` |
 | Env vars | `MILL_` + upper snake | `MILL_OUTPUT`, `MILL_SOCKET` |
 | Error codes | `M` + 4 digits | `M6304` |
-| Commit subjects | Conventional Commits | `feat(pipeline): infer edges from in:` |
+| Commit subjects | Conventional Commits | `feat(pipeline): check edge labels against ports` |
 
 ## Logging
 

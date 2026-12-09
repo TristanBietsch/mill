@@ -1,0 +1,1 @@
+{"error":{"code":"M3064","class":"user","message":"stadium \"done\" has edges in and out","where":{"file":"nightly.mmd","line":6,"col":5,"span":4},"suggestions":[],"help":["a start has only edges out and an end only edges in; draw it as id[label] to make it a node"],"retryable":false,"cause":null,"docs":"mill explain M3064"}}

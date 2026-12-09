@@ -1,0 +1,6 @@
+error[M3001]: unknown key "in"
+   ┌─ testdata/bad/node_key_in.lua:6:24
+   │
+ 6 │     b = { uses = "sh", ["in"] = { "a" } },
+   │                        ^^^^^^
+  help: the diagram (.mmd) holds every edge; draw it there  ·  mill explain M3001

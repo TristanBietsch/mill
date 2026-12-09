@@ -1,0 +1,14 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    s1([s1]) --> a[a]
+    s2([s2]) --> a
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { run = "cat" } } } }
+-- want --
+error[M3064]: the diagram has two starts: "s1" and "s2"
+   ┌─ p.mmd:4:5
+   │
+ 4 │     s2([s2]) --> a
+   │     ^^
+  help: keep one start node  ·  mill explain M3064

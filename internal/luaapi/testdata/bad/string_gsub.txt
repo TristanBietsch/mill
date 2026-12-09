@@ -1,0 +1,6 @@
+error[M2120]: `string.gsub` is not available in a spec file: pattern matching has no time bound
+   ┌─ testdata/bad/string_gsub.lua:3:1
+   │
+ 3 │ local s = string.gsub("a-b", "-", "_")
+   │ ^
+  help: mill explain M2120

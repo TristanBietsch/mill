@@ -1,0 +1,6 @@
+error[M3004]: `retry.on` entry is not valid: matcher "class:weird": unknown class "weird"
+   ┌─ testdata/bad/retry_bad_on_string.lua:5:40
+   │
+ 5 │     a = { uses = "sh", retry = { on = "class:weird" } },
+   │                                        ^
+  help: mill explain M3004

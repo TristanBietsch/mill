@@ -1,0 +1,1 @@
+{"error":{"code":"M3206","class":"user","message":"part \"approve\" waits for a person; a pipeline never does","where":{"file":"nightly.lua","line":9,"col":22,"span":7},"suggestions":[],"help":["replace it with a handoff"],"retryable":false,"cause":null,"docs":"mill explain M3206"}}

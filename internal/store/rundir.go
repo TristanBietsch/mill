@@ -166,9 +166,31 @@ func (d *RunDir) WriteJSON(name string, v any) (err error) {
 	if err != nil {
 		return fmt.Errorf("store: marshal %s: %w", name, err)
 	}
-	b = append(b, '\n')
-	path := filepath.Join(d.Path, name)
-	tmp, err := os.CreateTemp(d.Path, name+".*.tmp") // created 0600
+	return writeAtomic(d.Path, name, append(b, '\n'))
+}
+
+// Freeze writes files, base name → content, into <run dir>/pipeline/: the
+// frozen copy of the pipeline the run used (storage.md §1).
+func (d *RunDir) Freeze(files map[string][]byte) error {
+	dir := filepath.Join(d.Path, "pipeline")
+	if err := mkdirAll(dir); err != nil {
+		return err
+	}
+	for name, b := range files {
+		if err := checkName("file name", name); err != nil {
+			return err
+		}
+		if err := writeAtomic(dir, name, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeAtomic replaces dir/name with b: temp file, fsync, rename.
+func writeAtomic(dir, name string, b []byte) (err error) {
+	path := filepath.Join(dir, name)
+	tmp, err := os.CreateTemp(dir, name+".*.tmp") // created 0600
 	if err != nil {
 		return osErr(err, "write "+name, path)
 	}

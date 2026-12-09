@@ -1,0 +1,6 @@
+error[M2302]: the diagram needs mill format 2; this mill reads format 1
+   ┌─ nightly.mmd:1:10
+   │
+ 1 │ %% mill: 2
+   │          ^
+  help: upgrade mill  ·  mill explain M2302

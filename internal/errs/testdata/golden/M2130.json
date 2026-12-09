@@ -1,0 +1,1 @@
+{"error":{"code":"M2130","class":"user","message":"the diagram has no spec file next to it","where":{"file":"nightly.mmd"},"suggestions":[],"help":["write nightly.lua, or start a pair with mill new \u003cname\u003e"],"retryable":false,"cause":null,"docs":"mill explain M2130"}}

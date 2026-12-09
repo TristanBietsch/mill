@@ -1,6 +1,6 @@
 error[M3011]: node "test" (check) has no port "fail"
-   ┌─ nightly.mill.yaml:22:9
+   ┌─ nightly.mmd:9:10
    │
-22 │     in: test.fail
-   │         ^
-  help: in: test.true  ·  in: test.false  ·  mill explain M3011
+ 9 │     test -->|fail| fix
+   │          ^^^
+  help: ports: true, false  ·  mill explain M3011

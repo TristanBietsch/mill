@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    start([start]) --> a[a]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "cat" } },
+    start = { uses = "sh" },
+  },
+}
+-- want --
+error[M3064]: node "start" is a stadium, a start or end, and takes no spec
+   ┌─ p.lua:4:5
+   │
+ 4 │     start = { uses = "sh" },
+   │     ^^^^^
+  help: remove the spec, or draw the node as id[label]  ·  mill explain M3064

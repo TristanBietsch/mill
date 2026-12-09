@@ -1,0 +1,6 @@
+error[M3004]: `budget.max_tokens` must be a whole number above 0, or text such as 500k or 2m
+   ┌─ testdata/bad/budget_zero.lua:4:40
+   │
+ 4 │   pipeline = { budget = { max_tokens = 0 } },
+   │                                        ^
+  help: mill explain M3004

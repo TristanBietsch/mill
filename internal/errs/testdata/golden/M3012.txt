@@ -1,7 +1,7 @@
 error[M3012]: unknown node "scann" in expression
-   ┌─ nightly.mill.yaml:14:21
+   ┌─ nightly.lua:10:61
    │
-14 │       prompt: ${{ nodes.scann.items }}
-   │                     ^
+10 │     triage = { uses = "agent", with = { prompt = "${{ nodes.scann.items }}" } },
+   │                                                             ^^^^^
   did you mean  nodes.scan
   help: mill explain M3012

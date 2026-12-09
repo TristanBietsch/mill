@@ -1,0 +1,21 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> c{c}
+    c -->|true| d[d]
+    c -->|false| d
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh" },
+    c = { uses = "check", with = { sh = "grep ${{ item.title }} f.txt" } },
+    d = { uses = "sh" },
+  },
+}
+-- want --
+error[M3101]: `check` `sh` cannot read `item`: item data would become shell syntax
+   ┌─ p.lua:4:42
+   │
+ 4 │     c = { uses = "check", with = { sh = "grep ${{ item.title }} f.txt" } },
+   │                                          ^
+  help: use the `exec` part: its argv runs no shell  ·  mill explain M3101

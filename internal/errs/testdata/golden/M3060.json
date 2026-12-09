@@ -1,0 +1,1 @@
+{"error":{"code":"M3060","class":"user","message":"node \"publish\" has no spec","where":{"file":"nightly.mmd","line":5,"col":5,"span":7},"suggestions":[],"help":["add publish = { uses = \"…\" } to nodes in nightly.lua"],"retryable":false,"cause":null,"docs":"mill explain M3060"}}

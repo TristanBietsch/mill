@@ -1,0 +1,6 @@
+error[M3004]: `uses` must be text, not a list
+   ┌─ testdata/bad/uses_not_text.lua:5:18
+   │
+ 5 │     a = { uses = { "sh" } },
+   │                  ^
+  help: mill explain M3004

@@ -1,0 +1,6 @@
+error[M2120]: the spec file returns 2 values, not one table
+   ┌─ testdata/bad/returns_two.lua:3:1
+   │
+ 3 │ return { nodes = { a = { uses = "sh" } } }, 2
+   │ ^
+  help: mill explain M2120

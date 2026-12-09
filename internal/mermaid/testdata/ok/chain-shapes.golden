@@ -1,0 +1,9 @@
+%% mill: 1
+flowchart TD
+    s([start])
+    f[Fetch]
+    d{ok?}
+    e(Done)
+    s --> f
+    f --> d
+    d -->|true| e

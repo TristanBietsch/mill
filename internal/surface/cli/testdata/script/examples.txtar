@@ -7,12 +7,20 @@ chmod 755 guard/claude
 env PATH=$WORK/guard${:}$ECHOBIN${:}$PATH
 
 # hello: two sh nodes and an output.
-exec mill run $EXAMPLES/hello.mill.yaml --local
+exec mill run $EXAMPLES/hello.mmd --local
 stdout '^\{"greeting":"hello, mill"\}$'
+
+# demo: a start, a diamond, JSONL on stdout; no live diagram off a terminal.
+exec mill run $EXAMPLES/demo.mmd --local --input pause=0
+stdout -count=3 '^\{"kept":(true|false),"n":[123]\}$'
+! stderr '\x1b\['
+exec mill validate $EXAMPLES/demo.mmd
+exec mill render $EXAMPLES/demo.mmd
+stdout '◇ n > 1\?'
 
 # pipe-demo: three items in, transformed by jq, filtered, printed by stdout.
 stdin three.jsonl
-exec mill run $EXAMPLES/pipe-demo.mill.yaml --local --stdin
+exec mill run $EXAMPLES/pipe-demo.mmd --local --stdin
 stdout -count=2 '^\{"n":'
 stdout '"n":20'
 stdout '"n":30'
@@ -22,70 +30,70 @@ stdout '"n":30'
 # canned govulncheck stream (no network in tests).
 chmod 755 bin/go
 env PATH=$WORK/guard${:}$WORK/bin${:}$ECHOBIN${:}$PATH
-exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --local --input agent=echo --input repo=$WORK/repo --input notes=$WORK/notes
+exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mmd --local --input agent=echo --input repo=$WORK/repo --input notes=$WORK/notes
 stdout '"report":".*/notes/vuln-.*\.md"'
 exec sh -c 'cat "$WORK"/notes/vuln-*.md'
 stdout '^echo: Triage these govulncheck findings'
 
 # retry-and-budget: two failed tries, then a pass; each try is a node-run.
-exec mill run $EXAMPLES/retry-and-budget.mill.yaml --local --input state=$WORK/tries
+exec mill run $EXAMPLES/retry-and-budget.mmd --local --input state=$WORK/tries
 stdout '^\{"result":"passed on try 3"\}$'
 stderr '↻ flaky@2 retry 2/4 in .* \(exit:7\)'
 stderr '↻ flaky@3 retry 3/4 in .* \(exit:7\)'
 
 # check-and-branch: one branch runs, the other is skipped.
-exec mill run $EXAMPLES/check-and-branch.mill.yaml --local --input repo=$WORK --input 'test=exit 3'
+exec mill run $EXAMPLES/check-and-branch.mmd --local --input repo=$WORK --input 'test=exit 3'
 stdout '^\{"result":"tests FAIL in .* \(exit 3\)"\}$'
 stderr '– passed skipped \(branch not taken\)'
-exec mill run $EXAMPLES/check-and-branch.mill.yaml --local --input repo=$WORK --input test=true
+exec mill run $EXAMPLES/check-and-branch.mmd --local --input repo=$WORK --input test=true
 stdout '^\{"result":"tests pass in '
 
 # each-fanout: one node-run per item, output in input order; `when` gates a node.
-exec mill run $EXAMPLES/each-fanout.mill.yaml --local
+exec mill run $EXAMPLES/each-fanout.mmd --local
 stdout '^\{"many":\["ALPHA!","BETA!","GAMMA!","DELTA!"\],"shouted":\["ALPHA","BETA","GAMMA","DELTA"\]\}$'
 stderr '✓ shout ×4 4 items '
-exec mill run $EXAMPLES/each-fanout.mill.yaml --local --input 'words=one two'
+exec mill run $EXAMPLES/each-fanout.mmd --local --input 'words=one two'
 stdout '^\{"many":\[\],"shouted":\["ONE","TWO"\]\}$'
 stderr '– many skipped \(when false\)'
 
 # nightly-vuln-sweep-lite with no findings: the agent is not called.
 cp bin/go-clean bin/go
 chmod 755 bin/go
-exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mill.yaml --local --input agent=echo --input repo=$WORK/repo --input notes=$WORK/clean
+exec mill run $EXAMPLES/nightly-vuln-sweep-lite.mmd --local --input agent=echo --input repo=$WORK/repo --input notes=$WORK/clean
 stderr '– triage skipped \(when false\)'
 exec sh -c 'cat "$WORK"/clean/vuln-*.md'
 stdout '^No findings\.$'
 
 # retry-rate-limit: the echo agent is rate limited once; the default policy
 # (no retry key) tries it again.
-exec mill run $EXAMPLES/retry-rate-limit.mill.yaml --local
+exec mill run $EXAMPLES/retry-rate-limit.mmd --local
 stdout '^\{"answer":"echo: @echo:rate-limit 1 1 say hi"\}$'
 stderr '↻ ask@2 retry .*\(class:rate_limited\)'
 
 # budget-stop: the echo agent reads more than the 10-token budget.
 # TestMainRunBudgetStopExample asserts exit 9.
-! exec mill run $EXAMPLES/budget-stop.mill.yaml --local
+! exec mill run $EXAMPLES/budget-stop.mmd --local
 stderr 'M4101'
 
 # morning-brief-lite with the echo agent and file:// feeds (no network).
 # Happy path: the brief gets a dated heading and both feed lines; a second
 # run appends a second heading.
-exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/notes
+exec mill run $EXAMPLES/morning-brief-lite.mmd --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/notes
 stdout '"brief":".*/notes/brief\.md"'
 exec sh -c 'grep -qx "## $(date +%F)" "$WORK/notes/brief.md"'
 exec grep 'entry alpha https://a.example/1' notes/brief.md
 exec grep 'entry beta https://b.example/2' notes/brief.md
-exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/notes
+exec mill run $EXAMPLES/morning-brief-lite.mmd --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/notes
 exec sh -c '[ "$(grep -c "^## " "$WORK/notes/brief.md")" = 2 ]'
 
 # Failure: a missing feed fails the fetch node (M5201); brief.md is untouched.
 cp notes/brief.md brief.before
-! exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/missing.xml --input notes=$WORK/notes
+! exec mill run $EXAMPLES/morning-brief-lite.mmd --local --input agent=echo --input feed_a=file://$WORK/a.xml --input feed_b=file://$WORK/missing.xml --input notes=$WORK/notes
 stderr 'M5201'
 cmp notes/brief.md brief.before
 
 # Injection: feed text and URLs never reach a shell.
-exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --input agent=echo --input feed_a=file://$WORK/inject-a.xml --input feed_b=file://$WORK/inject-b.xml --input notes=$WORK/inotes
+exec mill run $EXAMPLES/morning-brief-lite.mmd --local --input agent=echo --input feed_a=file://$WORK/inject-a.xml --input feed_b=file://$WORK/inject-b.xml --input notes=$WORK/inotes
 ! exists pwned
 ! exists inotes/pwned
 exec grep -F 'touch pwned' inotes/brief.md
@@ -94,8 +102,8 @@ exec grep -F 'touch pwned' inotes/brief.md
 # agent reports the bytes it read as tokens, so a 41k budget passes (an uncut
 # feed would stop at M4101) and a 30k budget stops.
 exec sh -c 'head -c 50000 /dev/zero | tr "\0" x > "$WORK/big.xml"'
-exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --budget-tokens 41k --input agent=echo --input feed_a=file://$WORK/big.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/bnotes
-! exec mill run $EXAMPLES/morning-brief-lite.mill.yaml --local --budget-tokens 30k --input agent=echo --input feed_a=file://$WORK/big.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/bnotes2
+exec mill run $EXAMPLES/morning-brief-lite.mmd --local --budget-tokens 41k --input agent=echo --input feed_a=file://$WORK/big.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/bnotes
+! exec mill run $EXAMPLES/morning-brief-lite.mmd --local --budget-tokens 30k --input agent=echo --input feed_a=file://$WORK/big.xml --input feed_b=file://$WORK/b.xml --input notes=$WORK/bnotes2
 stderr 'M4101'
 
 -- a.xml --

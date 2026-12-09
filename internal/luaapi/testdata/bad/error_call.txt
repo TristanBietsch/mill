@@ -1,0 +1,6 @@
+error[M2120]: need a value
+   ┌─ testdata/bad/error_call.lua:3:1
+   │
+ 3 │ local function need(v) if not v then error("need a value") end return v end
+   │ ^
+  help: mill explain M2120

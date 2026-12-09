@@ -16,10 +16,10 @@ var Version = "0.0.0-dev"
 
 const exitOK = 0
 
-const usage = "mill run <pipeline.mill.yaml>  ·  mill lint <pipeline.mill.yaml>  ·  mill explain <code>"
+const usage = "mill run|validate|render|fmt|new|edit|import|export <pipeline.mmd>  ·  mill explain <code>  ·  mill <command> --help"
 
 // commands lists the subcommands, for did-you-mean.
-var commands = []string{"run", "lint", "explain"}
+var commands = []string{"run", "validate", "lint", "render", "fmt", "new", "edit", "import", "export", "explain"}
 
 // Main runs the mill CLI and returns the process exit code. Results go to
 // stdout; errors and progress go to stderr.
@@ -28,14 +28,34 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
 		return o.Fail(errs.New("M1308", "no command given").WithHelp(usage))
 	}
+	switch {
+	case args[0] == "--help" || args[0] == "-h" || (args[0] == "help" && len(args) == 1):
+		return help(o, "")
+	case args[0] == "help":
+		return help(o, args[1])
+	case slices.Contains(commands, args[0]) && wantsHelp(args[1:]):
+		return help(o, args[0])
+	}
 	switch args[0] {
 	case "--version":
 		o.Text("mill %s\n", Version)
 		return exitOK
 	case "run":
 		return runCmd(o, args[1:])
-	case "lint":
+	case "validate", "lint": // lint is the alias (spec §17.1)
 		return lintCmd(o, args[1:])
+	case "render":
+		return renderCmd(o, args[1:])
+	case "fmt":
+		return fmtCmd(o, args[1:])
+	case "new":
+		return newCmd(o, args[1:])
+	case "edit":
+		return editCmd(o, args[1:])
+	case "import":
+		return importCmd(o, args[1:])
+	case "export":
+		return exportCmd(o, args[1:])
 	case "explain":
 		return explainCmd(o, args[1:])
 	default:

@@ -1,6 +1,6 @@
-error[M3001]: unknown key "retries" in node "scan"
-   ┌─ nightly.mill.yaml:9:5
+error[M3001]: unknown key "retries"
+   ┌─ nightly.lua:9:27
    │
- 9 │     retries: 3
-   │     ^
-  help: allowed keys: uses, with, in, io  ·  mill explain M3001
+ 9 │     scan = { uses = "sh", retries = 3 },
+   │                           ^^^^^^^
+  help: allowed here: uses, with, model, mode, concurrency, when, on_error, io, retry, timeout  ·  mill explain M3001

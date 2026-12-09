@@ -1,0 +1,6 @@
+error[M2120]: `os` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ nightly.lua:4:3
+   │
+ 4 │   local host = os.getenv("HOST")
+   │   ^
+  help: mill explain M2120

@@ -19,3 +19,15 @@ func defaultDataDir() (string, error) {
 	}
 	return filepath.Join(home, ".local", "share", "mill"), nil
 }
+
+// defaultConfigDir is $XDG_CONFIG_HOME/mill, else ~/.config/mill.
+func defaultConfigDir() (string, error) {
+	if x := os.Getenv("XDG_CONFIG_HOME"); x != "" {
+		return filepath.Join(x, "mill"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".config", "mill"), nil
+}

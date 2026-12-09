@@ -1,0 +1,6 @@
+error[M2120]: a `..` chain joins 20 values; the limit is 8 (use table.concat)
+   ┌─ testdata/bad/concat_chain.lua:4:1
+   │
+ 4 │ local s = x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x .. x
+   │ ^
+  help: mill explain M2120

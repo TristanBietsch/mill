@@ -1,1 +1,1 @@
-{"error":{"code":"M4201","class":"timeout","message":"node \"triage\" timed out after 30m0s","where":{"node":"triage"},"suggestions":[],"help":["raise it with `timeout:` on the node"],"retryable":false,"cause":null,"docs":"mill explain M4201"}}
+{"error":{"code":"M4201","class":"timeout","message":"node \"triage\" timed out after 30m0s","where":{"node":"triage"},"suggestions":[],"help":["raise it with `timeout` on the node"],"retryable":false,"cause":null,"docs":"mill explain M4201"}}

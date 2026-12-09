@@ -1,13 +1,13 @@
 stdin items.jsonl
-exec mill run up.mill.yaml --stdin
+exec mill run up.mmd --stdin
 cmp stdout want.txt
 
 stdin words.txt
-exec mill run up.mill.yaml --stdin --text
+exec mill run up.mmd --stdin --text
 cmp stdout want.txt
 
 stdin words.txt
-! exec mill run up.mill.yaml --stdin
+! exec mill run up.mmd --stdin
 stderr 'error\[M1311\]'
 stderr 'line 1'
 ! stdout .
@@ -21,13 +21,13 @@ b
 -- want.txt --
 "A"
 "B"
--- up.mill.yaml --
-mill: 1
-name: up
-nodes:
-  up:
-    uses: sh
-    with: {run: "tr a-z A-Z"}
-  show:
-    uses: stdout
-    in: [up]
+-- up.mmd --
+%% mill: 1
+flowchart TD
+    up
+    show
+    up --> show
+-- up.lua --
+return {
+  nodes = { up = { uses = "sh", with = { run = "tr a-z A-Z" } }, show = { uses = "stdout" } },
+}

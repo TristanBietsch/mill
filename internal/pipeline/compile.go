@@ -1,8 +1,6 @@
 package pipeline
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"regexp"
@@ -21,27 +19,23 @@ const open = "${{"
 
 const (
 	codeCycle       = "M3020"
-	codeAmbiguous   = "M3021"
 	codeUnknownNode = "M3012"
 	codeUnknownIn   = "M3013"
 	codeExpr        = "M3101"
 	codeUnknownPart = "M3010"
 	codeUnknownPort = "M3011"
-	codeValue       = "M3201"
+	codeValue       = "M3004"
 )
 
-// Compile validates s and builds the Graph. Every string leaf of `with` and
-// every output is compiled with env; each nodes.X reference is an order edge
-// X -> node; the data input is `in:` if given, else the primary upstream (the
-// referenced node every other referenced node is upstream of), else M3021.
-// Nodes come out topologically sorted, ties broken by file order. The first
-// error found is returned.
-func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
-	c := &compiler{s: s, env: env, nodeIdx: map[string]int{}, inputs: map[string]bool{}}
+// compile validates s, which CompileMermaid built from a checked diagram
+// and its spec file, and builds the Graph. Every string leaf of `with` and
+// every output is compiled with env; a node's expressions may read nodes.x
+// only when upstream[node][x] (M3067). In and Needs come from the diagram's
+// edges. Nodes come out topologically sorted, ties broken by file order. The
+// first error found is returned.
+func compile(s *Spec, env *expr.Env, parts PartSet, upstream [][]bool) (*Graph, error) {
+	c := &compiler{s: s, env: env, nodeIdx: map[string]int{}, inputs: map[string]bool{}, upstream: upstream, cur: -1}
 	for i, n := range s.Nodes {
-		if _, dup := c.nodeIdx[n.ID]; dup {
-			return nil, s.errAt(codeUnknown, "duplicate node "+strconv.Quote(n.ID), n.Pos.Line, n.Pos.Col, "")
-		}
 		c.nodeIdx[n.ID] = i
 	}
 	for _, in := range s.Inputs {
@@ -50,21 +44,14 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 
 	n := len(s.Nodes)
 	nodes := make([]*Node, n)
-	refIdx := make([][]int, n) // nodes referenced from with, file order
-	deps := make([][]int, n)   // refs plus explicit in, file order
-	ins := make([][]InRef, n)  // explicit in, as written
+	deps := make([][]int, n) // refs plus in and needs, file order
 	manifests := make([]partproto.Manifest, n)
 	ports := make([][]string, n) // output ports per node: the part's, plus "error"
 	for i := range s.Nodes {
 		ns := &s.Nodes[i]
-		m, ok := parts.Manifest(ns.Uses)
-		if !ok {
-			p := posOr(ns.usesPos, ns.Pos)
-			e := s.errAt(codeUnknownPart, "unknown part "+strconv.Quote(ns.Uses), p.Line, p.Col, "").WithSpan(len(ns.Uses))
-			if near := errs.Nearest(ns.Uses, parts.IDs()); len(near) > 0 {
-				return nil, e.Suggest(near...)
-			}
-			return nil, e.WithHelp("parts: " + strings.Join(parts.IDs(), ", "))
+		m, err := s.part(ns, parts)
+		if err != nil {
+			return nil, err
 		}
 		manifests[i] = m
 		ports[i] = m.Ports()
@@ -75,6 +62,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 	}
 	for i := range s.Nodes {
 		ns := &s.Nodes[i]
+		c.cur = i
 		refs := map[string]bool{}
 		batch, perItem, perItemSrc := splitPerItem(ns.With, manifests[i].PerItem)
 		with, err := c.compileTree(ns, batch, "", refs)
@@ -111,47 +99,18 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 					"use `items`, or a filter node to choose per item")
 			}
 		}
-		inSet := map[int]bool{}
-		for k, ref := range ns.In {
-			id, port, _ := strings.Cut(ref, ".")
-			p := posOr(at(ns.inPos, k), ns.Pos)
-			j, ok := c.nodeIdx[id]
-			if !ok {
-				return nil, c.unknownNode(id, p.Line, p.Col, "")
-			}
-			up := manifests[j]
-			if port == "" && !hasPort(ports[j], partproto.PortOut) || port != "" && !hasPort(ports[j], port) {
-				msg := "node " + strconv.Quote(id) + " (" + up.ID + ") has no port " + strconv.Quote(port)
-				if port == "" {
-					msg = "node " + strconv.Quote(id) + " (" + up.ID + ") has no \"out\" port; name one"
-				}
-				var choices []string
-				for _, pt := range ports[j] {
-					choices = append(choices, id+"."+pt)
-				}
-				e := s.errAt(codeUnknownPort, msg, p.Line, p.Col, "in: "+strings.Join(choices, "  ·  in: ")).WithSpan(len(id))
-				if port != "" { // the caret goes under the port, after "id."
-					e.Where.Col, e.Where.Span = p.Col+len(id)+1, len(port)
-				}
-				return nil, e
-			}
-			inSet[j] = true
-			ins[i] = append(ins[i], InRef{Node: id, Port: port})
-		}
-		refIdx[i] = c.idxOf(refs)
+		// The diagram's edges: checked against the parts' ports already.
 		set := map[string]bool{}
 		for id := range refs {
 			set[id] = true
 		}
-		for j := range inSet {
-			set[s.Nodes[j].ID] = true
+		var in []InRef
+		for _, ref := range ns.In {
+			id, port, _ := strings.Cut(ref, ".")
+			set[id] = true
+			in = append(in, InRef{Node: id, Port: port})
 		}
-		// `needs` orders the node but never chooses its input.
-		for k, id := range ns.Needs {
-			if _, ok := c.nodeIdx[id]; !ok {
-				p := posOr(at(ns.needsPos, k), ns.Pos)
-				return nil, c.unknownNode(id, p.Line, p.Col, "")
-			}
+		for _, id := range ns.Needs {
 			set[id] = true
 		}
 		deps[i] = c.idxOf(set)
@@ -161,7 +120,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 			Mode: ModeBatch, When: when, OnError: OnErrorFail,
 			Retry: retry.DefaultPolicy(), Timeout: DefaultTimeout,
 			Light: manifests[i].Flags.Light, Agent: manifests[i].Flags.Agent,
-			Idempotent: manifests[i].Flags.Idempotent,
+			Idempotent: manifests[i].Flags.Idempotent, In: in,
 		}
 		if ns.Mode == ModeEach {
 			nd.Mode, nd.Concurrency = ModeEach, DefaultConcurrency
@@ -184,6 +143,7 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		nodes[i] = nd
 	}
 
+	c.cur = -1
 	outs := make([]Output, 0, len(s.Outputs))
 	for _, o := range s.Outputs {
 		tpl, err := c.compileString(o.Expr, o.Pos, map[string]bool{})
@@ -193,78 +153,21 @@ func Compile(s *Spec, env *expr.Env, parts PartSet) (*Graph, error) {
 		outs = append(outs, Output{Name: o.Name, Expr: tpl})
 	}
 
-	if cyc := findCycle(deps); cyc != nil {
-		names := make([]string, len(cyc))
-		for i, j := range cyc {
-			names[i] = s.Nodes[j].ID
-		}
-		p := s.Nodes[cyc[0]].Pos
-		return nil, s.errAt(codeCycle, "dependency cycle: "+strings.Join(names, " → "), p.Line, p.Col,
-			"remove one of the references or in: entries in the cycle")
-	}
-	order := topoOrder(deps)
-
-	// Upstream closure, built in topological order.
-	anc := make([][]bool, n)
-	for _, i := range order {
-		anc[i] = make([]bool, n)
-		for _, d := range deps[i] {
-			anc[i][d] = true
-			for k, v := range anc[d] {
-				if v {
-					anc[i][k] = true
-				}
-			}
-		}
-	}
-
 	for i := range s.Nodes {
-		ns, nd := &s.Nodes[i], nodes[i]
 		for _, d := range deps[i] {
-			nd.After = append(nd.After, s.Nodes[d].ID)
-		}
-		switch {
-		case ns.In != nil:
-			nd.In = append([]InRef{}, ins[i]...)
-		case len(refIdx[i]) == 0:
-			nd.Source = true
-		default:
-			var maximal []int
-			for _, r := range refIdx[i] {
-				shadowed := false
-				for _, r2 := range refIdx[i] {
-					if r2 != r && anc[r2][r] {
-						shadowed = true
-						break
-					}
-				}
-				if !shadowed {
-					maximal = append(maximal, r)
-				}
-			}
-			if len(maximal) != 1 {
-				names := make([]string, len(maximal))
-				for k, j := range maximal {
-					names[k] = s.Nodes[j].ID
-				}
-				return nil, s.errAt(codeAmbiguous,
-					"node "+strconv.Quote(ns.ID)+" references independent nodes ("+strings.Join(names, ", ")+") and has no single input",
-					ns.Pos.Line, ns.Pos.Col, "in: ["+strings.Join(names, ", ")+"]")
-			}
-			nd.In = []InRef{{Node: s.Nodes[maximal[0]].ID}}
+			nodes[i].After = append(nodes[i].After, s.Nodes[d].ID)
 		}
 	}
 
 	g := &Graph{
-		Name:       s.Name,
-		BundleHash: s.bundleHash(),
-		Inputs:     append([]InputDecl(nil), s.Inputs...),
-		Outputs:    outs,
-		Budget:     s.Budget,
-		File:       s.Path,
-		lines:      s.lines,
+		Name:    s.Name,
+		Inputs:  append([]InputDecl(nil), s.Inputs...),
+		Outputs: outs,
+		Budget:  s.Budget,
+		File:    s.Path,
+		lines:   s.lines,
 	}
-	for _, i := range order {
+	for _, i := range topoOrder(deps) {
 		g.Nodes = append(g.Nodes, nodes[i])
 	}
 	return g, nil
@@ -308,10 +211,27 @@ func hasPort(ports []string, port string) bool {
 }
 
 type compiler struct {
-	s       *Spec
-	env     *expr.Env
-	nodeIdx map[string]int
-	inputs  map[string]bool
+	s        *Spec
+	env      *expr.Env
+	nodeIdx  map[string]int
+	inputs   map[string]bool
+	upstream [][]bool // nil, or upstream[i][j]: node j is upstream of node i in the diagram
+	cur      int      // the node being compiled; -1 for outputs
+}
+
+// part returns the manifest of ns's part, or M3010 at its uses.
+func (s *Spec) part(ns *NodeSpec, parts PartSet) (partproto.Manifest, error) {
+	m, ok := parts.Manifest(ns.Uses)
+	if ok {
+		return m, nil
+	}
+	p := posOr(ns.usesPos, ns.Pos)
+	e := s.errAt(codeUnknownPart, "unknown part "+strconv.Quote(ns.Uses), p.Line, p.Col, "").WithSpan(len(ns.Uses))
+	e.Where.Node = ns.ID
+	if near := errs.Nearest(ns.Uses, parts.IDs()); len(near) > 0 {
+		return m, e.Suggest(near...).FixTypo(ns.Uses, near)
+	}
+	return m, e.WithHelp("parts: " + strings.Join(parts.IDs(), ", "))
 }
 
 // idxOf returns the file-order indices of the node ids in set.
@@ -322,13 +242,6 @@ func (c *compiler) idxOf(set map[string]bool) []int {
 	}
 	sort.Ints(out)
 	return out
-}
-
-func at(ps []Pos, i int) Pos {
-	if i < len(ps) {
-		return ps[i]
-	}
-	return Pos{}
 }
 
 func posOr(p, fallback Pos) Pos {
@@ -389,9 +302,20 @@ func (c *compiler) compileString(str string, base Pos, refs map[string]bool) (*e
 	}
 	r := tpl.Refs()
 	for _, id := range r.Nodes {
-		if _, ok := c.nodeIdx[id]; !ok {
+		j, ok := c.nodeIdx[id]
+		if !ok {
 			line, col := c.s.strPos(base, str, refOffset(str, "nodes", id))
 			return nil, c.unknownNode(id, line, col, "in expression")
+		}
+		if c.upstream != nil && c.cur >= 0 && !c.upstream[c.cur][j] {
+			line, col := c.s.strPos(base, str, refOffset(str, "nodes", id))
+			me := c.s.Nodes[c.cur].ID
+			if j == c.cur {
+				return nil, c.s.errAt(codeHidden, "node "+strconv.Quote(me)+" reads its own items", line, col,
+					"read item or items, the node's input").WithSpan(len(id))
+			}
+			return nil, c.s.errAt(codeHidden, "node "+strconv.Quote(me)+" reads nodes."+id+", but "+strconv.Quote(id)+
+				" is not upstream of it in the diagram", line, col, "add an order edge: "+id+" -.-> "+me).WithSpan(len(id))
 		}
 		refs[id] = true
 	}
@@ -409,18 +333,20 @@ func (c *compiler) unknownNode(id string, line, col int, where string) *errs.Err
 	for i, n := range c.s.Nodes {
 		ids[i] = n.ID
 	}
-	msg := "unknown node " + strconv.Quote(id)
-	prefix := ""
-	if where != "" {
-		msg += " " + where
-		prefix = "nodes."
-	} else {
-		msg += " in `in`"
-	}
+	msg := "unknown node " + strconv.Quote(id) + " " + where
 	if m := closest(id, ids); m != "" {
-		return c.s.errAt(codeUnknownNode, msg, line, col, "").WithSpan(len(id)).Suggest(prefix + m)
+		return c.onNode(c.s.errAt(codeUnknownNode, msg, line, col, "").WithSpan(len(id)).Suggest("nodes."+m).
+			FixTypo(id, errs.Nearest(id, ids)))
 	}
-	return c.s.errAt(codeUnknownNode, msg, line, col, "known nodes: "+strings.Join(ids, ", ")).WithSpan(len(id))
+	return c.onNode(c.s.errAt(codeUnknownNode, msg, line, col, "known nodes: "+strings.Join(ids, ", ")).WithSpan(len(id)))
+}
+
+// onNode puts the node being compiled, if any, in e's position.
+func (c *compiler) onNode(e *errs.Error) *errs.Error {
+	if c.cur >= 0 && c.cur < len(c.s.Nodes) {
+		e.Where.Node = c.s.Nodes[c.cur].ID
+	}
+	return e
 }
 
 func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
@@ -428,15 +354,16 @@ func (c *compiler) unknownInput(name string, line, col int) *errs.Error {
 	for i, in := range c.s.Inputs {
 		names[i] = in.Name
 	}
-	help := "declare it under inputs:"
+	help := "declare it in pipeline.inputs in the spec file"
 	if len(names) > 0 {
 		help = "known inputs: " + strings.Join(names, ", ")
 	}
 	msg := "unknown input " + strconv.Quote(name) + " in expression"
 	if m := closest(name, names); m != "" {
-		return c.s.errAt(codeUnknownIn, msg, line, col, "").WithSpan(len(name)).Suggest("inputs." + m)
+		return c.onNode(c.s.errAt(codeUnknownIn, msg, line, col, "").WithSpan(len(name)).Suggest("inputs."+m).
+			FixTypo(name, errs.Nearest(name, names)))
 	}
-	return c.s.errAt(codeUnknownIn, msg, line, col, help).WithSpan(len(name))
+	return c.onNode(c.s.errAt(codeUnknownIn, msg, line, col, help).WithSpan(len(name)))
 }
 
 var offsetRe = regexp.MustCompile(` \(offset (\d+)\)$`)
@@ -630,21 +557,27 @@ func topoOrder(deps [][]int) []int {
 	done := make([]bool, n)
 	order := make([]int, 0, n)
 	for len(order) < n {
-		for i := 0; i < n; i++ {
+		next := -1
+		for i := 0; i < n && next < 0; i++ {
 			if !done[i] && indeg[i] == 0 {
-				done[i] = true
-				order = append(order, i)
-				for _, u := range users[i] {
-					indeg[u]--
-				}
-				break
+				next = i
 			}
+		}
+		if next < 0 { // a cycle: the diagram checks run first, so a caller bug
+			panic("pipeline: topoOrder on a cyclic graph")
+		}
+		done[next] = true
+		order = append(order, next)
+		for _, u := range users[next] {
+			indeg[u]--
 		}
 	}
 	return order
 }
 
-func (s *Spec) bundleHash() string {
-	h := sha256.Sum256([]byte("mill-bundle-v1\n" + s.Path + "\n" + hex.EncodeToString(s.src[:])))
-	return "sha256:" + hex.EncodeToString(h[:])
+func joinPath(parent, key string) string {
+	if parent == "" {
+		return key
+	}
+	return parent + "." + key
 }

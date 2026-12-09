@@ -1,0 +1,6 @@
+error[M2120]: `table.concat` would build text longer than 1048576 bytes
+   ┌─ testdata/bad/concat_too_long.lua:4:1
+   │
+ 4 │ local s = table.concat({ big, big })
+   │ ^
+  help: mill explain M2120

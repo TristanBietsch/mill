@@ -179,6 +179,20 @@ func sortedKeys(m map[string]bool) []string {
 	return out
 }
 
+// String returns the template's text with each expression as ${{ expr }}:
+// the source as written, up to spaces inside the braces.
+func (t *Template) String() string {
+	var b strings.Builder
+	for _, s := range t.segs {
+		if s.isExpr {
+			b.WriteString(open + " " + s.expr + " }}")
+		} else {
+			b.WriteString(s.lit)
+		}
+	}
+	return b.String()
+}
+
 // Refs returns the nodes and inputs referenced by the template.
 func (t *Template) Refs() Refs { return t.refs }
 

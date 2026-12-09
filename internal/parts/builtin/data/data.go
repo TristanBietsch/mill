@@ -139,7 +139,7 @@ func NewAssert() partproto.Part {
 			node := c.Req.Context.Node
 			return errs.Wrap(fmt.Errorf("item: %s", preview(it.Data)), "M5203",
 				"node %q: assertion failed: %s", node, oneLine(c.Req.Host.Expr.Source("that"))).InNode(node).
-				WithHelp("to keep going, add `else: route` (items go to the else port) or `else: drop`")
+				WithHelp(`to keep going, set ["else"] = "route" (items go to the else port) or "drop"`)
 		})
 }
 
@@ -147,7 +147,7 @@ func NewAssert() partproto.Part {
 //
 // with: message (string, optional).
 func NewFail() partproto.Part {
-	return partproto.Batch(partproto.Manifest{ID: "fail", Flags: partproto.Flags{Light: true}},
+	return partproto.Batch(partproto.Manifest{ID: "fail", Flags: partproto.Flags{Light: true, Silent: true}},
 		func(_ context.Context, c *partproto.NodeCtx, _ []core.Item) error {
 			msg, _ := c.Req.With["message"].(string)
 			if strings.TrimSpace(msg) == "" {

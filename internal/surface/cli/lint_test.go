@@ -11,20 +11,25 @@ import (
 )
 
 // branchDrop is an `if` whose false port nothing reads: one M3030 warning.
-const branchDrop = "mill: 1\nname: drop\nnodes:\n  src:\n    uses: sh\n    with: {run: \"echo 1\"}\n" +
-	"  pick:\n    uses: if\n    in: src\n    with: {cond: \"${{ item == 1 }}\"}\n" +
-	"  yes:\n    uses: map\n    in: pick.true\n    with: {expr: ok}\n"
+const (
+	branchDrop    = "%% mill: 1\nflowchart TD\n    src --> pick{pick}\n    pick -->|true| yes\n"
+	branchDropLua = `return { nodes = {
+  src = { uses = "sh", with = { run = "echo 1" } },
+  pick = { uses = "if", with = { cond = "${{ item == 1 }}" } },
+  yes = { uses = "map", with = { expr = "ok" } },
+} }`
+)
 
 // TestLint_SameErrorAsRun: for every code lint can give before a run exists
 // (review focus 2), lint and run report the same code, position and exit.
 func TestLint_SameErrorAsRun(t *testing.T) {
-	head := "mill: 1\nname: x\nnodes:\n"
-	cases := []struct{ code, src string }{
-		{"M3001", head + "  a:\n    uses: sh\n    cache: 3\n"},
-		{"M3010", head + "  a:\n    uses: http\n"},
-		{"M3011", head + "  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n  b:\n    uses: sh\n    in: a.maybe\n    with: {run: cat}\n"},
-		{"M3012", head + "  a:\n    uses: sh\n    with: {run: \"echo ${{ nodes.zz.item }}\"}\n"},
-		{"M3013", head + "  a:\n    uses: sh\n    with: {run: \"echo ${{ inputs.repo }}\"}\n"},
+	two := "%% mill: 1\nflowchart TD\n    a -->|maybe| b\n"
+	cases := []struct{ code, mmd, lua string }{
+		{"M3001", oneNode, oneSpec(`{ uses = "sh", cache = 3 }`)},
+		{"M3010", oneNode, oneSpec(`{ uses = "http" }`)},
+		{"M3011", two, `return { nodes = { a = { uses = "sh", with = { run = "echo 1" } }, b = { uses = "sh", with = { run = "cat" } } } }`},
+		{"M3012", oneNode, oneSpec(`{ uses = "sh", with = { run = "echo ${{ nodes.zz.item }}" } }`)},
+		{"M3013", oneNode, oneSpec(`{ uses = "sh", with = { run = "echo ${{ inputs.repo }}" } }`)},
 	}
 	type got struct {
 		exit  int
@@ -58,12 +63,12 @@ func TestLint_SameErrorAsRun(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.code, func(t *testing.T) {
-			file, _ := pipelineFile(t, c.src)
+			file, _ := pipelineFile(t, c.mmd, c.lua)
 			check(t, c.code, []string{"run", file, "--json"}, []string{"lint", file, "--json"})
 		})
 	}
 	t.Run("M1201", func(t *testing.T) {
-		file := filepath.Join(t.TempDir(), "nope.mill.yaml")
+		file := filepath.Join(t.TempDir(), "nope.mmd")
 		check(t, "M1201", []string{"run", file, "--json"}, []string{"lint", file, "--json"})
 	})
 	t.Run("M1308", func(t *testing.T) {
@@ -72,7 +77,7 @@ func TestLint_SameErrorAsRun(t *testing.T) {
 }
 
 func TestLint_WarningExit0(t *testing.T) {
-	file, _ := pipelineFile(t, branchDrop)
+	file, _ := pipelineFile(t, branchDrop, branchDropLua)
 	code, stdout, stderr := runMain(t, "lint", file)
 	if code != 0 {
 		t.Fatalf("exit = %d, want 0; stderr:\n%s", code, stderr)
@@ -89,18 +94,18 @@ func TestLint_WarningExit0(t *testing.T) {
 }
 
 func TestLint_StrictWarningExit5(t *testing.T) {
-	file, _ := pipelineFile(t, branchDrop)
+	file, _ := pipelineFile(t, branchDrop, branchDropLua)
 	if code, _, stderr := runMain(t, "lint", "--strict", file); code != 5 {
 		t.Fatalf("exit = %d, want 5; stderr:\n%s", code, stderr)
 	}
-	clean, _ := pipelineFile(t, "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	clean, _ := pipelineFile(t, oneNode, oneSpec(`{ uses = "sh", with = { run = "echo 1" } }`))
 	if code, _, stderr := runMain(t, "lint", "--strict", clean); code != 0 {
 		t.Fatalf("clean file: exit = %d, want 0; stderr:\n%s", code, stderr)
 	}
 }
 
 func TestLint_MissingFileExit2(t *testing.T) {
-	code, _, stderr := runMain(t, "lint", filepath.Join(t.TempDir(), "nope.mill.yaml"))
+	code, _, stderr := runMain(t, "lint", filepath.Join(t.TempDir(), "nope.mmd"))
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2", code)
 	}
@@ -121,8 +126,8 @@ func TestLint_NoFileM1308(t *testing.T) {
 }
 
 func TestLint_JSONShape(t *testing.T) {
-	warn, _ := pipelineFile(t, branchDrop)
-	missing := filepath.Join(t.TempDir(), "nope.mill.yaml")
+	warn, _ := pipelineFile(t, branchDrop, branchDropLua)
+	missing := filepath.Join(t.TempDir(), "nope.mmd")
 	code, stdout, stderr := runMain(t, "lint", warn, missing, "--json")
 	if code != 2 {
 		t.Errorf("exit = %d, want 2 (the first failing file's error)", code)
@@ -164,7 +169,7 @@ func TestLint_JSONShape(t *testing.T) {
 // TestLint_ExamplesClean: every shipped example lints with no error and no
 // warning (open doubt 2).
 func TestLint_ExamplesClean(t *testing.T) {
-	files, err := filepath.Glob("../../../examples/*.mill.yaml")
+	files, err := filepath.Glob("../../../examples/*.mmd")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no examples: %v", err)
 	}

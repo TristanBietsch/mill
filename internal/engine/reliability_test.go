@@ -77,9 +77,9 @@ func failing(flags partproto.Flags, failures int32, err error) (partproto.Part, 
 
 func transient() *errs.Error { return errs.New("M5201", "boom").WithClass(errs.ClassTransient) }
 
-func start(t *testing.T, ctx context.Context, parts reg, src string, o engine.Options) <-chan engine.Result {
+func start(t *testing.T, ctx context.Context, parts reg, mmd, lua string, o engine.Options) <-chan engine.Result {
 	t.Helper()
-	g := compile(t, parts, src)
+	g := compile(t, parts, mmd, lua) //nolint:contextcheck // compiling is not part of the run
 	done := make(chan engine.Result, 1)
 	go func() { done <- runEngine(t, ctx, g, o) }()
 	return done
@@ -123,14 +123,12 @@ func errCodeOf(m map[string]any) string {
 	return code
 }
 
-const retryOnly = `mill: 1
-name: r
-nodes:
-  build:
-    uses: p
-    retry: {max: 2, backoff: "fixed(10s)", on: [class:transient]}
-outputs:
-  n: ${{ nodes.build.item.try }}
+const buildMMD = "%% mill: 1\nflowchart TD\n    build\n"
+
+const retryOnlyLua = `return {
+  pipeline = { outputs = { n = "${{ nodes.build.item.try }}" } },
+  nodes = { build = { uses = "p", retry = { max = 2, backoff = "fixed(10s)", on = { "class:transient" } } } },
+}
 `
 
 func TestRetry_NewAttemptPerTry(t *testing.T) {
@@ -140,7 +138,7 @@ func TestRetry_NewAttemptPerTry(t *testing.T) {
 	o := opts(t, parts, clk)
 	prog := make(progress, 64)
 	o.Progress = prog
-	done := start(t, context.Background(), parts, retryOnly, o)
+	done := start(t, context.Background(), parts, buildMMD, retryOnlyLua, o)
 
 	for attempt := int32(1); attempt <= 2; attempt++ {
 		l := waitBackoff(t, prog, clk)
@@ -206,14 +204,14 @@ func TestRetry_DefaultPolicyTable(t *testing.T) {
 		name    string
 		flags   partproto.Flags
 		err     error
-		retry   string // extra node key
+		retry   string // extra Lua node field
 		attempt int32  // attempts the part is expected to run
 	}{
 		{"transient and idempotent", idem, transient(), "", 3},
 		{"transient, not idempotent, not retryable", partproto.Flags{}, transient(), "", 1},
 		{"transient, not idempotent, retryable", partproto.Flags{}, retryable, "", 3},
 		{"user class", idem, errs.New("M5201", "bad input"), "", 1},
-		{"max 0 never retries", idem, transient(), "retry: {max: 0}", 1},
+		{"max 0 never retries", idem, transient(), ", retry = { max = 0 }", 1},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -223,8 +221,8 @@ func TestRetry_DefaultPolicyTable(t *testing.T) {
 			o := opts(t, parts, clk)
 			prog := make(progress, 64)
 			o.Progress = prog
-			src := "mill: 1\nname: d\nnodes:\n  build:\n    uses: p\n    " + tc.retry + "\n"
-			done := start(t, context.Background(), parts, src, o)
+			lua := "return { nodes = { build = { uses = \"p\"" + tc.retry + " } } }\n"
+			done := start(t, context.Background(), parts, buildMMD, lua, o)
 			for range tc.attempt - 1 {
 				waitBackoff(t, prog, clk)
 				clk.Advance(time.Minute)
@@ -249,8 +247,8 @@ func TestRetry_HonoursRetryAfter(t *testing.T) {
 	o := opts(t, parts, clk)
 	prog := make(progress, 64)
 	o.Progress = prog
-	src := "mill: 1\nname: ra\nnodes:\n  build:\n    uses: p\n    retry: {max: 1, backoff: \"fixed(1s)\", on: [class:rate_limited]}\n"
-	done := start(t, context.Background(), parts, src, o)
+	lua := `return { nodes = { build = { uses = "p", retry = { max = 1, backoff = "fixed(1s)", on = { "class:rate_limited" } } } } }`
+	done := start(t, context.Background(), parts, buildMMD, lua, o)
 
 	waitBackoff(t, prog, clk)
 	clk.Advance(39 * time.Second)
@@ -275,8 +273,8 @@ func TestRetry_ExhaustedFailsRun(t *testing.T) {
 	o := opts(t, parts, clk)
 	prog := make(progress, 64)
 	o.Progress = prog
-	src := "mill: 1\nname: ex\nnodes:\n  build:\n    uses: p\n    retry: {max: 1, backoff: \"fixed(10s)\", on: [class:transient]}\n"
-	done := start(t, context.Background(), parts, src, o)
+	lua := `return { nodes = { build = { uses = "p", retry = { max = 1, backoff = "fixed(10s)", on = { "class:transient" } } } } }`
+	done := start(t, context.Background(), parts, buildMMD, lua, o)
 
 	waitBackoff(t, prog, clk)
 	clk.Advance(10 * time.Second)
@@ -317,22 +315,30 @@ func TestRetry_EachRetriesOnlyFailed(t *testing.T) {
 		}),
 		"sum": emitPart(),
 	}
-	src := `mill: 1
-name: each
-nodes:
-  src: {uses: src}
-  work:
-    uses: work
-    in: src
-    mode: each
-    retry: {max: 1, backoff: "fixed(10ms)", on: [class:transient]}
-  sum: {uses: sum, in: work}
-outputs:
-  got: ${{ nodes.work.items }}
+	mmd := `%% mill: 1
+flowchart TD
+    src
+    work
+    sum
+    src --> work
+    work --> sum
+`
+	lua := `return {
+  pipeline = { outputs = { got = "${{ nodes.work.items }}" } },
+  nodes = {
+    src = { uses = "src" },
+    work = {
+      uses = "work",
+      mode = "each",
+      retry = { max = 1, backoff = "fixed(10ms)", on = { "class:transient" } },
+    },
+    sum = { uses = "sum" },
+  },
+}
 `
 	// A real clock with a 10ms backoff: the fake clock cannot tell which
 	// timers belong to which node-run here.
-	res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clock.Real{})))
+	res := await(t, start(t, context.Background(), parts, mmd, lua, opts(t, parts, clock.Real{})))
 
 	if res.State != core.StateDone {
 		t.Fatalf("state %s err %v", res.State, res.Err)
@@ -363,7 +369,7 @@ func TestCancel_DuringBackoff(t *testing.T) {
 	o.Progress = prog
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	done := start(t, ctx, parts, retryOnly, o)
+	done := start(t, ctx, parts, buildMMD, retryOnlyLua, o)
 
 	waitBackoff(t, prog, clk)
 	cancel()
@@ -387,6 +393,8 @@ func TestCancel_DuringBackoff(t *testing.T) {
 	}
 }
 
+const slowMMD = "%% mill: 1\nflowchart TD\n    slow\n"
+
 // blocking is a part that waits for its context to end and reports it.
 func blocking(started chan<- struct{}) partproto.Part {
 	return part(partproto.Flags{}, func(ctx context.Context, _ *partproto.NodeCtx, _ []core.Item) error {
@@ -400,8 +408,7 @@ func TestTimeout_FailsNodeRun(t *testing.T) {
 	clk := clock.NewFake(t0)
 	started := make(chan struct{}, 1)
 	parts := reg{"p": blocking(started)}
-	src := "mill: 1\nname: to\nnodes:\n  slow:\n    uses: p\n    timeout: 5s\n"
-	done := start(t, context.Background(), parts, src, opts(t, parts, clk))
+	done := start(t, context.Background(), parts, slowMMD, `return { nodes = { slow = { uses = "p", timeout = "5s" } } }`, opts(t, parts, clk))
 
 	<-started
 	clk.BlockUntil(1)
@@ -431,8 +438,12 @@ func TestTimeout_IsAFailure(t *testing.T) {
 		clk := clock.NewFake(t0)
 		started := make(chan struct{}, 1)
 		parts := reg{"p": blocking(started)}
-		src := "mill: 1\nname: to\nnodes:\n  slow:\n    uses: p\n    timeout: 5s\n    on_error: continue\noutputs:\n  s: ${{ nodes.slow.state }}\n"
-		done := start(t, context.Background(), parts, src, opts(t, parts, clk))
+		lua := `return {
+  pipeline = { outputs = { s = "${{ nodes.slow.state }}" } },
+  nodes = { slow = { uses = "p", timeout = "5s", on_error = "continue" } },
+}
+`
+		done := start(t, context.Background(), parts, slowMMD, lua, opts(t, parts, clk))
 		<-started
 		clk.BlockUntil(1)
 		clk.Advance(5 * time.Second)
@@ -453,11 +464,14 @@ func TestTimeout_IsAFailure(t *testing.T) {
 			}
 			return c.Emit(map[string]int{"ok": 1})
 		})}
-		src := "mill: 1\nname: to\nnodes:\n  slow:\n    uses: p\n    timeout: 5s\n    retry: {max: 1, backoff: \"fixed(1s)\", on: [class:timeout]}\n"
+		lua := `return {
+  nodes = { slow = { uses = "p", timeout = "5s", retry = { max = 1, backoff = "fixed(1s)", on = { "class:timeout" } } } },
+}
+`
 		o := opts(t, parts, clk)
 		prog := make(progress, 64)
 		o.Progress = prog
-		done := start(t, context.Background(), parts, src, o)
+		done := start(t, context.Background(), parts, slowMMD, lua, o)
 		<-started
 		clk.BlockUntil(1)
 		clk.Advance(5 * time.Second)
@@ -514,12 +528,16 @@ func (s *lateSession) EndOfInput(ctx context.Context) error {
 	return nil
 }
 
+const (
+	quickMMD = "%% mill: 1\nflowchart TD\n    quick\n"
+	quickLua = `return { nodes = { quick = { uses = "p", timeout = "5s" } } }`
+)
+
 func TestTimeout_DoneWins(t *testing.T) {
 	t.Run("clock advanced after the run", func(t *testing.T) {
 		clk := clock.NewFake(t0)
 		parts := reg{"p": emitPart(`{"ok":1}`)}
-		src := "mill: 1\nname: to\nnodes:\n  quick:\n    uses: p\n    timeout: 5s\n"
-		res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clk)))
+		res := await(t, start(t, context.Background(), parts, quickMMD, quickLua, opts(t, parts, clk)))
 		clk.Advance(time.Hour)
 		if res.State != core.StateDone || clk.Pending() != 0 {
 			t.Errorf("state %s err %v, %d timers pending", res.State, res.Err, clk.Pending())
@@ -528,8 +546,7 @@ func TestTimeout_DoneWins(t *testing.T) {
 	t.Run("timer fires after Done", func(t *testing.T) {
 		clk := clock.NewFake(t0)
 		parts := reg{"p": lateDone{clk: clk, d: time.Minute}}
-		src := "mill: 1\nname: to\nnodes:\n  quick:\n    uses: p\n    timeout: 5s\n"
-		res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clk)))
+		res := await(t, start(t, context.Background(), parts, quickMMD, quickLua, opts(t, parts, clk)))
 		if res.State != core.StateDone || res.Err != nil {
 			t.Fatalf("state %s err %v", res.State, res.Err)
 		}
@@ -543,8 +560,7 @@ func TestTimeout_DoneWins(t *testing.T) {
 		clk := clock.NewFake(t0)
 		own := partproto.Failure{Class: errs.ClassAuth, Code: "M6300", Message: "agent is not signed in", ExitCode: 3}
 		parts := reg{"p": lateDone{clk: clk, d: time.Minute, fail: &own}}
-		src := "mill: 1\nname: to\nnodes:\n  quick:\n    uses: p\n    timeout: 5s\n"
-		res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clk)))
+		res := await(t, start(t, context.Background(), parts, quickMMD, quickLua, opts(t, parts, clk)))
 		e, ok := errs.As(res.Err)
 		if res.State != core.StateFailed || !ok || e.Code != "M6300" || e.Class != errs.ClassAuth {
 			t.Fatalf("state %s err %v, want the part's own M6300 (auth), not a timeout", res.State, res.Err)
@@ -557,7 +573,22 @@ func TestTimeout_DoneWins(t *testing.T) {
 func TestBudget_StopSurvivesCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	parts := reg{"spend": spender(150, nil)}
-	src := "mill: 1\nname: b\nbudget: {max_tokens: 100}\nnodes:\n  slow: {uses: slow}\n  spend: {uses: spend, needs: [gate]}\n  gate: {uses: gate}\n"
+	mmd := `%% mill: 1
+flowchart TD
+    start([start])
+    slow
+    spend
+    gate
+    start --> slow
+    start --> spend
+    start --> gate
+    gate -.-> spend
+`
+	lua := `return {
+  pipeline = { budget = { max_tokens = 100 } },
+  nodes = { slow = { uses = "slow" }, spend = { uses = "spend" }, gate = { uses = "gate" } },
+}
+`
 	started := make(chan struct{})
 	parts["gate"] = part(partproto.Flags{}, func(context.Context, *partproto.NodeCtx, []core.Item) error { <-started; return nil })
 	parts["slow"] = part(partproto.Flags{}, func(ctx context.Context, _ *partproto.NodeCtx, _ []core.Item) error {
@@ -566,7 +597,7 @@ func TestBudget_StopSurvivesCancel(t *testing.T) {
 		cancel()       // then the caller cancels too, before the run ends
 		return ctx.Err()
 	})
-	res := await(t, start(t, ctx, parts, src, opts(t, parts, clock.Real{})))
+	res := await(t, start(t, ctx, parts, mmd, lua, opts(t, parts, clock.Real{})))
 	if res.State != core.StateCancelled || res.Reason != "budget" || errCode(t, res.Err) != "M4101" {
 		t.Fatalf("state %s reason %q err %v, want cancelled/budget/M4101", res.State, res.Reason, res.Err)
 	}
@@ -616,18 +647,30 @@ func TestBudget_Tokens(t *testing.T) {
 				}),
 				"down": emitPart(`{"never":1}`),
 			}
-			src := `mill: 1
-name: b
-budget: {max_tokens: ` + tc.pipelineMax + `}
-nodes:
-  first: {uses: first}
-  second: {uses: second, in: first}
-  slow: {uses: slow}
-  down: {uses: down, in: second}
+			mmd := `%% mill: 1
+flowchart TD
+    first
+    second
+    slow
+    down
+    done([done])
+    first --> second
+    second --> down
+    slow --> done
+`
+			lua := `return {
+  pipeline = { budget = { max_tokens = ` + tc.pipelineMax + ` } },
+  nodes = {
+    first = { uses = "first" },
+    second = { uses = "second" },
+    slow = { uses = "slow" },
+    down = { uses = "down" },
+  },
+}
 `
 			o := opts(t, parts, clock.Real{})
 			o.BudgetTokens = tc.budgetTokens
-			res := await(t, start(t, context.Background(), parts, src, o))
+			res := await(t, start(t, context.Background(), parts, mmd, lua, o))
 
 			if res.State != core.StateCancelled || res.Reason != "budget" || errCode(t, res.Err) != "M4101" {
 				t.Fatalf("state %s reason %q err %v", res.State, res.Reason, res.Err)
@@ -668,10 +711,14 @@ nodes:
 	}
 }
 
+const (
+	onlyMMD = "%% mill: 1\nflowchart TD\n    only\n"
+	onlyLua = `return { pipeline = { budget = { max_tokens = 100 } }, nodes = { only = { uses = "p" } } }`
+)
+
 func TestBudget_HitOnLastNode(t *testing.T) {
 	parts := reg{"p": spender(150, nil)}
-	src := "mill: 1\nname: b\nbudget: {max_tokens: 100}\nnodes:\n  only: {uses: p}\n"
-	res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clock.Real{})))
+	res := await(t, start(t, context.Background(), parts, onlyMMD, onlyLua, opts(t, parts, clock.Real{})))
 
 	if res.State != core.StateCancelled || res.Reason != "budget" || errCode(t, res.Err) != "M4101" {
 		t.Fatalf("state %s reason %q err %v", res.State, res.Reason, res.Err)
@@ -687,8 +734,7 @@ func TestBudget_HitOnLastNode(t *testing.T) {
 
 func TestBudget_UnderLimitIsDone(t *testing.T) {
 	parts := reg{"p": spender(100, nil)}
-	src := "mill: 1\nname: b\nbudget: {max_tokens: 100}\nnodes:\n  only: {uses: p}\n"
-	res := await(t, start(t, context.Background(), parts, src, opts(t, parts, clock.Real{})))
+	res := await(t, start(t, context.Background(), parts, onlyMMD, onlyLua, opts(t, parts, clock.Real{})))
 	if res.State != core.StateDone || res.Reason != "" || res.Err != nil {
 		t.Errorf("state %s reason %q err %v: reaching the limit is not exceeding it", res.State, res.Reason, res.Err)
 	}

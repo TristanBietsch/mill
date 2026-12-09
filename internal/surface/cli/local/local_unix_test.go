@@ -33,7 +33,7 @@ func TestLocal_CancelNeverFailed(t *testing.T) {
 	done := make(chan outcome, 1)
 	go func() {
 		res, err := local.Run(ctx, local.Options{
-			File:      "../../../../examples/cancel.mill.yaml",
+			File:      "../../../../examples/cancel.mmd",
 			Inputs:    map[string]any{"secs": json.Number("318"), "pidfile": pidfile},
 			StoreRoot: t.TempDir(),
 		})

@@ -11,22 +11,35 @@ import (
 	"github.com/TristanBietsch/mill/internal/errs"
 )
 
-// fanInPipeline: src emits N items, mid is a batch node (every mid item has
-// all N src items as parents), work is an each node that reads the lineage.
-const fanInPipeline = `mill: 1
-name: fanin
-nodes:
-  src: {uses: src}
-  mid: {uses: mid, in: src}
-  work:
-    uses: work
-    in: mid
-    mode: each
-    concurrency: 8
-    with: {i: "${{ item.n }}", src: "${{ nodes.src.item }}", mid: "${{ nodes.mid.item }}"}
-  sum: {uses: sum, in: work}
-outputs:
-  got: ${{ nodes.work.items }}
+// fanInMMD and fanInLua: src emits N items, mid is a batch node (every mid
+// item has all N src items as parents), work is an each node that reads the
+// lineage.
+const fanInMMD = `%% mill: 1
+flowchart TD
+    src
+    mid
+    work
+    sum
+    src --> mid
+    mid --> work
+    src -.-> work
+    work --> sum
+`
+
+const fanInLua = `return {
+  pipeline = { outputs = { got = "${{ nodes.work.items }}" } },
+  nodes = {
+    src = { uses = "src" },
+    mid = { uses = "mid" },
+    work = {
+      uses = "work",
+      mode = "each",
+      concurrency = 8,
+      with = { i = "${{ item.n }}", src = "${{ nodes.src.item }}", mid = "${{ nodes.mid.item }}" },
+    },
+    sum = { uses = "sum" },
+  },
+}
 `
 
 func fanInParts(n int) reg {
@@ -49,7 +62,7 @@ func fanInParts(n int) reg {
 func TestLineage_FanInResultUnchanged(t *testing.T) {
 	const n = 6
 	parts := fanInParts(n)
-	res := runEngine(t, context.Background(), compile(t, parts, fanInPipeline), opts(t, parts, clock.Real{}))
+	res := runEngine(t, context.Background(), compile(t, parts, fanInMMD, fanInLua), opts(t, parts, clock.Real{}))
 	if res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
 	}
@@ -67,13 +80,25 @@ func TestLineage_FanInResultUnchanged(t *testing.T) {
 	}
 }
 
-const chainPipeline = `mill: 1
-name: chain
-nodes:
-  src: {uses: src}
-  a: {uses: work, in: src, mode: each, concurrency: 8, with: {n: "${{ item.n }}"}}
-  b: {uses: work, in: a, mode: each, concurrency: 8, with: {n: "${{ item.n }}"}}
-  sum: {uses: sum, in: b}
+const chainMMD = `%% mill: 1
+flowchart TD
+    src
+    a
+    b
+    sum
+    src --> a
+    a --> b
+    b --> sum
+`
+
+const chainLua = `return {
+  nodes = {
+    src = { uses = "src" },
+    a = { uses = "work", mode = "each", concurrency = 8, with = { n = "${{ item.n }}" } },
+    b = { uses = "work", mode = "each", concurrency = 8, with = { n = "${{ item.n }}" } },
+    sum = { uses = "sum" },
+  },
+}
 `
 
 // BenchmarkEngine_EachChain runs src(N) -> each -> each: 2N node-runs, each
@@ -83,7 +108,7 @@ func BenchmarkEngine_EachChain(b *testing.B) {
 	for _, n := range []int{1000, 10000} {
 		b.Run(fmt.Sprintf("N=%d", n), func(b *testing.B) {
 			parts := fanInParts(n)
-			g := compile(b, parts, chainPipeline)
+			g := compile(b, parts, chainMMD, chainLua)
 			for b.Loop() {
 				res := engine.Run(context.Background(), g, engine.Options{
 					Parts: parts, Clock: clock.Real{}, StoreRoot: b.TempDir(), Sched: engine.NewScheduler(),
@@ -103,7 +128,7 @@ func BenchmarkLineage_FanIn(b *testing.B) {
 	for _, n := range []int{1000, 10000} {
 		b.Run(fmt.Sprintf("N=%d", n), func(b *testing.B) {
 			parts := fanInParts(n)
-			g := compile(b, parts, fanInPipeline)
+			g := compile(b, parts, fanInMMD, fanInLua)
 			for b.Loop() {
 				res := engine.Run(context.Background(), g, engine.Options{
 					Parts: parts, Clock: clock.Real{}, StoreRoot: b.TempDir(), Sched: engine.NewScheduler(),

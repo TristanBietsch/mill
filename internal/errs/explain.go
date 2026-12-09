@@ -10,8 +10,13 @@ var pages embed.FS
 
 // Explain returns the explain page for code (spec §29.5), without a trailing
 // newline. The code may be lowercase or lack its M: "m3012" and "3012" work.
+// A retired code gets a short page that says what replaced it.
 func Explain(code string) (string, bool) {
-	b, err := pages.ReadFile("explain/" + Normalize(code) + ".md")
+	code = Normalize(code)
+	if page, ok := retired[code]; ok {
+		return page, true
+	}
+	b, err := pages.ReadFile("explain/" + code + ".md")
 	if err != nil {
 		return "", false
 	}

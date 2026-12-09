@@ -1,0 +1,6 @@
+error[M2120]: `nodes.a.with.run` is not valid UTF-8 text
+   ┌─ testdata/bad/invalid_utf8.lua:5:40
+   │
+ 5 │     a = { uses = "sh", with = { run = "\255" } },
+   │                                        ^
+  help: mill explain M2120

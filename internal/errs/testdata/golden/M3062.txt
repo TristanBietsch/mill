@@ -1,0 +1,6 @@
+error[M3062]: the edge test --> stop leaves a diamond and has no label
+   ┌─ nightly.mmd:9:10
+   │
+ 9 │     test --> stop
+   │          ^^^
+  help: label it with a port of test: test -->|true| stop; ports: true, false  ·  mill explain M3062

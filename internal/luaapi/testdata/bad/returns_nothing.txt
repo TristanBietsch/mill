@@ -1,0 +1,6 @@
+error[M2120]: the spec file returns nothing
+   ┌─ testdata/bad/returns_nothing.lua:5:1
+   │
+ 5 │ }
+   │ ^
+  help: end it with: return { pipeline = { … }, nodes = { … } }  ·  mill explain M2120

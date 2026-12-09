@@ -32,19 +32,35 @@ Limits for a run: tokens, money, wall time, node count, concurrent agents. Hitti
 
 ## bundle
 
-A plugin that mostly contains pipelines. What `mill export` produces and `mill import` consumes.
+A plugin that mostly contains pipelines. What `mill export` produces and `mill import` consumes from v0.5; in 1.0 they move one `.mmd` + `.lua` pair.
 
 ## cache
 
 Reuse of a node-run's stored output when its key (part, config, inputs) matches. A reused node-run has state `cached`. See [spec §15.4](spec/15-execution.md#154-caching).
 
+## canonical form
+
+The one way `mill fmt` prints a diagram, so the same graph always gives the same bytes. See [spec §7.6](spec/07-pipeline-format.md#76-canonical-form-mill-fmt).
+
 ## destructive
 
 A part capability flag for actions with outside effects: push, merge, send, delete, pay. A pipeline may use a destructive part only if `policy.allow_destructive` lists it. `--dry-run` skips them. See [spec §22](spec/22-security.md#22-security-and-trust).
 
+## diagram
+
+A pipeline's `<name>.mmd`: a Mermaid flowchart in mill's v1 subset, the only source of the pipeline's structure. See [spec §7.4](spec/07-pipeline-format.md#74-the-diagram).
+
+## dotted edge
+
+`a -.-> b`: `b` waits for `a` and reads nothing from it. Order only.
+
 ## edge
 
-A connection from one port to another. It carries a stream of items. Usually inferred from references. See [spec §7.4](spec/07-pipeline-format.md#74-the-diagram).
+A connection from one port to another, drawn in the pipeline's `.mmd` diagram. A solid edge carries a stream of items; a dotted edge only orders. See [spec §7.4](spec/07-pipeline-format.md#74-the-diagram).
+
+## end node
+
+A stadium node (`done([done])`) with edges in only. It marks where branches finish and does nothing at run time. See [spec §7.4](spec/07-pipeline-format.md#74-the-diagram).
 
 ## error class
 
@@ -142,6 +158,18 @@ How a run is referenced on the CLI: full id, `pipeline#number`, `pipeline#last`,
 
 A named set of sounds for TUI and run events (`millrace`, `foundry`, `chiptune`, `bell`, `off`). See [spec Appendix A](spec/appendix-a-soundsets.md#appendix-a-reference-soundsets).
 
+## spec file
+
+A pipeline's `<name>.lua`: plain data with the pipeline's settings and one node spec per diagram node, loaded in a data-only sandbox. Not to be confused with the product spec in `docs/spec/`. See [spec §7.2](spec/07-pipeline-format.md#72-pipeline-keys).
+
+## start node
+
+A stadium node (`start([start])`) with edges out only. The run's input items go to its successors. At most one per diagram.
+
+## subgraph
+
+`subgraph id [Title]` … `end` in a diagram: a sub-pipeline. Validated and drawn; `mill run` refuses it (`M3065`) until the `pipeline` part ships.
+
 ## trigger
 
 Something that starts runs: manual, cron, webhook, file watch, git, poll, stdin, MCP call, another run's event. See [spec §13](spec/13-triggers.md#13-triggers).
@@ -149,6 +177,10 @@ Something that starts runs: manual, cron, webhook, file watch, git, poll, stdin,
 ## trust
 
 Explicit approval, recorded by file hash, for pipelines, plugins and project config that came from elsewhere. `mill trust <file|dir>`. A changed file needs trust again.
+
+## version line
+
+`%% mill: 1`, the required first line of a diagram. A higher number than mill knows is `M2302`.
 
 ## workspace
 

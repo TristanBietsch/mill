@@ -1,0 +1,6 @@
+error[M3060]: node "publish" has no spec
+   ┌─ nightly.mmd:5:5
+   │
+ 5 │     publish[Publish]
+   │     ^^^^^^^
+  help: add publish = { uses = "…" } to nodes in nightly.lua  ·  mill explain M3060

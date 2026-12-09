@@ -1,0 +1,6 @@
+error[M3004]: `on_error` must be fail or continue, not "route"
+   ┌─ testdata/bad/bad_on_error.lua:5:36
+   │
+ 5 │     a = { uses = "sh", on_error = "route" },
+   │                                    ^
+  help: mill explain M3004

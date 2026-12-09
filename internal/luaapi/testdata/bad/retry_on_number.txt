@@ -1,0 +1,6 @@
+error[M3004]: `retry.on` must be a matcher or a list of matchers such as class:transient
+   ┌─ testdata/bad/retry_on_number.lua:5:39
+   │
+ 5 │     a = { uses = "sh", retry = { on = 7 } },
+   │                                       ^
+  help: mill explain M3004

@@ -1,1 +1,1 @@
-{"error":{"code":"M2003","class":"refused","message":"cannot read pipeline file","where":{"file":"nightly.mill.yaml"},"suggestions":[],"help":[],"retryable":false,"cause":{"message":"open nightly.mill.yaml: permission denied"},"docs":"mill explain M2003"}}
+{"error":{"code":"M2003","class":"refused","message":"cannot read pipeline file","where":{"file":"nightly.mmd"},"suggestions":[],"help":[],"retryable":false,"cause":{"message":"open nightly.mmd: permission denied"},"docs":"mill explain M2003"}}

@@ -20,6 +20,7 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/core"
+	"github.com/TristanBietsch/mill/internal/core/event"
 	"github.com/TristanBietsch/mill/internal/core/fold"
 	"github.com/TristanBietsch/mill/internal/engine/sched"
 	"github.com/TristanBietsch/mill/internal/errs"
@@ -56,6 +57,13 @@ type Options struct {
 	// BudgetTokens, when above zero, replaces the pipeline's
 	// budget.max_tokens (`mill run --budget-tokens`).
 	BudgetTokens int64
+	// OnEvent, when set, sees every event right after it is logged, on the
+	// run actor's goroutine: it must return quickly and must not call back
+	// into the run (the live diagram of `mill run`, spec §17.7).
+	OnEvent func(event.Event)
+	// Freeze, base name → content, is copied into the run dir's pipeline/
+	// before the run starts: the pipeline as it ran (storage.md §1).
+	Freeze map[string][]byte
 }
 
 // Default sizes of the fixed slot pools (engine.md §5).

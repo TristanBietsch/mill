@@ -65,25 +65,45 @@ func TestParallel_IndependentNodesOverlap(t *testing.T) {
 		})
 	}
 	parts := reg{"a": wait(aStarted, bStarted), "b": wait(bStarted, aStarted), "join": emitPart(`"ok"`)}
-	g := compile(t, parts, "mill: 1\nname: par\nnodes:\n  a: {uses: a}\n  b: {uses: b}\n  c: {uses: join, in: [a, b]}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+    b
+    c
+    a --> c
+    b --> c
+`, `return {
+  nodes = { a = { uses = "a" }, b = { uses = "b" }, c = { uses = "join" } },
+}
+`)
 	if res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{})); res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
 	}
 }
 
-const eachPipeline = `mill: 1
-name: each
-nodes:
-  src: {uses: src}
-  work:
-    uses: work
-    in: src
-    mode: each
-    concurrency: %d
-    with: {n: "${{ item.n }}", total: "${{ size(items) }}"}
-  sum: {uses: sum, in: work}
-outputs:
-  got: ${{ nodes.work.items }}
+const eachMMD = `%% mill: 1
+flowchart TD
+    src
+    work
+    sum
+    src --> work
+    work --> sum
+`
+
+// eachLua takes the concurrency of work.
+const eachLua = `return {
+  pipeline = { outputs = { got = "${{ nodes.work.items }}" } },
+  nodes = {
+    src = { uses = "src" },
+    work = {
+      uses = "work",
+      mode = "each",
+      concurrency = %d,
+      with = { n = "${{ item.n }}", total = "${{ size(items) }}" },
+    },
+    sum = { uses = "sum" },
+  },
+}
 `
 
 // An each node runs once per item; its output is in input order whatever
@@ -119,7 +139,7 @@ func TestEach_OutputInInputOrder(t *testing.T) {
 			return raw(fmt.Sprintf(`%d`, len(in))), nil
 		}),
 	}
-	g := compile(t, parts, fmt.Sprintf(eachPipeline, 3))
+	g := compile(t, parts, eachMMD, fmt.Sprintf(eachLua, 3))
 	var prog bytes.Buffer
 	o := opts(t, parts, clock.Real{})
 	o.Progress = &prog
@@ -174,7 +194,7 @@ func TestEach_ConcurrencyCap(t *testing.T) {
 		}),
 		"sum": emitPart(),
 	}
-	g := compile(t, parts, fmt.Sprintf(eachPipeline, 2))
+	g := compile(t, parts, eachMMD, fmt.Sprintf(eachLua, 2))
 	if res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{})); res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
 	}
@@ -197,7 +217,7 @@ func TestEach_ZeroItems(t *testing.T) {
 			return nil, nil
 		}),
 	}
-	g := compile(t, parts, fmt.Sprintf(eachPipeline, 2))
+	g := compile(t, parts, eachMMD, fmt.Sprintf(eachLua, 2))
 	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	if res.Err != nil || !ran {
 		t.Fatalf("err %v, downstream ran %v", res.Err, ran)
@@ -224,16 +244,25 @@ func TestEach_LineageItem(t *testing.T) {
 			return nil, nil
 		}),
 	}
-	g := compile(t, parts, `mill: 1
-name: lin
-nodes:
-  src: {uses: src}
-  tag: {uses: tag, in: src, mode: each}
-  work:
-    uses: work
-    in: tag
-    mode: each
-    with: {mine: "${{ item.tagged }}", origin: "${{ nodes.src.item.n }}"}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    src
+    tag
+    work
+    src --> tag
+    tag --> work
+    src -.-> work
+`, `return {
+  nodes = {
+    src = { uses = "src" },
+    tag = { uses = "tag", mode = "each" },
+    work = {
+      uses = "work",
+      mode = "each",
+      with = { mine = "${{ item.tagged }}", origin = "${{ nodes.src.item.n }}" },
+    },
+  },
+}
 `)
 	if res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{})); res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
@@ -272,7 +301,15 @@ func TestWhen(t *testing.T) {
 					return nil, nil
 				}),
 			}
-			g := compile(t, parts, "mill: 1\nname: w\nnodes:\n  src: {uses: src}\n  gate:\n    uses: gate\n    in: src\n    when: \""+c.when+"\"\n  after: {uses: after, in: gate}\noutputs:\n  v: ${{ nodes.gate.item }}\n")
+			g := compile(t, parts, "%% mill: 1\nflowchart TD\n    src --> gate\n    gate --> after\n", `return {
+  pipeline = { outputs = { v = "${{ nodes.gate.item }}" } },
+  nodes = {
+    src = { uses = "src" },
+    gate = { uses = "gate", when = "`+c.when+`" },
+    after = { uses = "after" },
+  },
+}
+`)
 			res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 			if ran != c.wantRan {
 				t.Errorf("gate ran = %v, want %v", ran, c.wantRan)
@@ -306,20 +343,29 @@ func TestWhen(t *testing.T) {
 
 // on_error decides what a failure means (spec §15.8).
 func TestOnError(t *testing.T) {
-	const src = `mill: 1
-name: oe
-nodes:
-  src: {uses: src}
-  work:
-    uses: work
-    in: src
-    mode: each
-    on_error: %s
-  after: {uses: after, in: work}
-  beside: {uses: beside, needs: [after]}
-outputs:
-  n: ${{ size(nodes.work.items) }}
-  state: ${{ nodes.work.state }}
+	// beside has only a dotted edge in, so the start feeds it.
+	const mmd = `%% mill: 1
+flowchart TD
+    start([start])
+    src
+    work
+    after
+    beside
+    start --> src
+    start --> beside
+    src --> work
+    work --> after
+    after -.-> beside
+`
+	const lua = `return {
+  pipeline = { outputs = { n = "${{ size(nodes.work.items) }}", state = "${{ nodes.work.state }}" } },
+  nodes = {
+    src = { uses = "src" },
+    work = { uses = "work", mode = "each", on_error = "%s" },
+    after = { uses = "after" },
+    beside = { uses = "beside" },
+  },
+}
 `
 	for _, mode := range []string{"fail", "continue"} {
 		t.Run(mode, func(t *testing.T) {
@@ -343,7 +389,7 @@ outputs:
 					return nil, nil
 				}),
 			}
-			g := compile(t, parts, fmt.Sprintf(src, mode))
+			g := compile(t, parts, mmd, fmt.Sprintf(lua, mode))
 			var prog bytes.Buffer
 			o := opts(t, parts, clock.Real{})
 			o.Progress = &prog
@@ -408,7 +454,18 @@ func TestFailFast_CancelsSiblings(t *testing.T) {
 		}),
 		"never": emitPart(),
 	}
-	g := compile(t, parts, "mill: 1\nname: ff\nnodes:\n  slow: {uses: slow}\n  bad: {uses: bad}\n  never: {uses: never, in: slow}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    slow
+    bad
+    never
+    done([done])
+    slow --> never
+    bad --> done
+`, `return {
+  nodes = { slow = { uses = "slow" }, bad = { uses = "bad" }, never = { uses = "never" } },
+}
+`)
 	t0 := time.Now()
 	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	if time.Since(t0) > 20*time.Second {
@@ -442,7 +499,7 @@ func TestCancel_MidEach(t *testing.T) {
 		}),
 		"sum": emitPart(),
 	}
-	g := compile(t, parts, fmt.Sprintf(eachPipeline, 2))
+	g := compile(t, parts, eachMMD, fmt.Sprintf(eachLua, 2))
 	res := runEngine(t, ctx, g, opts(t, parts, clock.Real{}))
 	if res.State != core.StateCancelled || !errors.Is(res.Err, context.Canceled) {
 		t.Fatalf("state %s err %v", res.State, res.Err)
@@ -471,7 +528,13 @@ func TestWorker_PanicIsInternal(t *testing.T) {
 	parts := reg{"p": fn(func(context.Context, map[string]any, []json.RawMessage) ([]json.RawMessage, error) {
 		panic("part bug")
 	})}
-	g := compile(t, parts, "mill: 1\nname: pn\nnodes:\n  a: {uses: p}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    a
+`, `return {
+  nodes = { a = { uses = "p" } },
+}
+`)
 	res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{}))
 	if res.State != core.StateFailed || errCode(t, res.Err) != "M0001" || !strings.Contains(errs.Human(res.Err), "panicked") {
 		t.Fatalf("state %s err %v", res.State, res.Err)
@@ -496,12 +559,20 @@ func TestSched_AgentPool(t *testing.T) {
 			return nil
 		})
 	parts := reg{"src": seq(8), "agent": agent}
-	g := compile(t, parts, `mill: 1
-name: ag
-nodes:
-  src: {uses: src}
-  one: {uses: agent, in: src, mode: each, concurrency: 8}
-  two: {uses: agent, in: src, mode: each, concurrency: 8}
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    src
+    one
+    two
+    src --> one
+    src --> two
+`, `return {
+  nodes = {
+    src = { uses = "src" },
+    one = { uses = "agent", mode = "each", concurrency = 8 },
+    two = { uses = "agent", mode = "each", concurrency = 8 },
+  },
+}
 `)
 	if res := runEngine(t, context.Background(), g, opts(t, parts, clock.Real{})); res.Err != nil {
 		t.Fatal(errs.Human(res.Err))
@@ -515,7 +586,15 @@ nodes:
 func TestStdout_ConcurrentWritesAreWhole(t *testing.T) {
 	parts := realParts(clock.Real{})
 	parts["src"] = seq(40)
-	g := compile(t, parts, "mill: 1\nname: so\nnodes:\n  src: {uses: src}\n  show: {uses: stdout, in: src, mode: each, concurrency: 16}\n")
+	g := compile(t, parts, `%% mill: 1
+flowchart TD
+    src
+    show
+    src --> show
+`, `return {
+  nodes = { src = { uses = "src" }, show = { uses = "stdout", mode = "each", concurrency = 16 } },
+}
+`)
 	var out bytes.Buffer
 	o := opts(t, parts, clock.Real{})
 	o.Out = &out

@@ -1,0 +1,14 @@
+# width=80 canvas=75x13
+                                                 ┌ publi… ─┐
+                                                 │internati│
+                                                 │onalizati│
+┌ colle… ─┐  ╭ summa… ─╮  ┌ review ─┐          ┌▶│onlocaliz├┐
+│gather   │  │summarize│  │◇ does   │          │ │ationpip…││
+│the      │  │every    │  │  the    ├─ appro… ─┘ └─────────┘│
+│merged   ├─▶│change   ├─▶│  summary│                       │
+│pull…    │  │into one…│  │  follow…├─ needs… ─┐ ┌ revise ─┐├▶( finished… )
+└─────────┘  ╰─────────╯  └─────────┘          │ │rewrite  ││
+                                               │ │the      ││
+                                               └▶│paragraph├┘
+                                                 │s the…   │
+                                                 └─────────┘

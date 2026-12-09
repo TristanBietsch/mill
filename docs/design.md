@@ -4,7 +4,7 @@ One page on what mill is and how it looks and feels. The spec is the reference: 
 
 ## What mill is
 
-A terminal-native pipeline engine for agents, code and automations. You describe a pipeline as a graph of steps (agent calls, shell commands, HTTP requests, MCP tools, checks, branches, loops) in a `*.mill.yaml` file. A local daemon runs it by hand, on a schedule, or when something happens. Every step is a filter: items in, items out, so mill pipes into `jq`, `grep` and other pipelines ([§1](spec/01-summary.md#1-summary), [§6](spec/06-data-model.md#6-data-model-items-artifacts-workspaces)).
+A terminal-native pipeline engine for agents, code and automations. You describe a pipeline as a graph of steps (agent calls, shell commands, HTTP requests, MCP tools, checks, branches, loops) in a Mermaid diagram (`<name>.mmd`) with a Lua spec file (`<name>.lua`) for each step's settings. A local daemon runs it by hand, on a schedule, or when something happens. Every step is a filter: items in, items out, so mill pipes into `jq`, `grep` and other pipelines ([§1](spec/01-summary.md#1-summary), [§6](spec/06-data-model.md#6-data-model-items-artifacts-workspaces)).
 
 It sits next to [rex](https://github.com/TristanBietsch/rex): rex holds the agent sessions that need a person, mill runs the work that needs no one. mill doesn't depend on rex.
 

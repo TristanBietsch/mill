@@ -1,0 +1,6 @@
+error[M2120]: `setmetatable` is not available in a spec file: it holds data, with only string, table and math
+   ┌─ testdata/bad/forbidden_setmetatable.lua:3:1
+   │
+ 3 │ local t = setmetatable({}, {})
+   │ ^
+  help: mill explain M2120

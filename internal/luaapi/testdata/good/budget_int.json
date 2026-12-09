@@ -1,0 +1,58 @@
+{
+  "budget": {
+    "MaxTokens": 500000,
+    "MaxWall": 0,
+    "MaxNodes": 0
+  },
+  "description": "",
+  "inputs": null,
+  "nodes": [
+    {
+      "ID": "fetch",
+      "Uses": "sh",
+      "Model": "",
+      "IO": "",
+      "With": {
+        "run": "curl -sS https://example.com"
+      },
+      "WithPos": {
+        "run": {
+          "Line": 7,
+          "Col": 23
+        }
+      },
+      "Mode": "",
+      "Concurrency": 0,
+      "When": "",
+      "OnError": "",
+      "Pos": {
+        "Line": 5,
+        "Col": 5
+      },
+      "UsesPos": {
+        "Line": 6,
+        "Col": 15
+      },
+      "WhenPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "Retry": {
+        "backoff": "fixed(1s)",
+        "max": 0,
+        "on": [
+          "exit:7"
+        ]
+      }
+    }
+  ],
+  "outputs": null
+}

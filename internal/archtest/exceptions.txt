@@ -4,4 +4,5 @@ internal/surface/cli/local  internal/engine        M2  --local root wires the en
 internal/surface/cli/local  internal/parthost      M2  same
 internal/surface/cli/local  internal/parts         M2  same (M0 registers built-ins here)
 internal/surface/cli/local  internal/runner        M2  same
+internal/surface/cli/local  internal/luaapi        M2  same (loads the node spec files)
 internal/surface/cli/local  internal/assemble      -   permanent from M2: the --local composition root (D32)

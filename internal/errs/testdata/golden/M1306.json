@@ -1,1 +1,1 @@
-{"error":{"code":"M1306","class":"user","message":"unknown command \"rnu\"","where":{},"suggestions":["run"],"help":["mill run \u003cpipeline.mill.yaml\u003e"],"retryable":false,"cause":null,"docs":"mill explain M1306"}}
+{"error":{"code":"M1306","class":"user","message":"unknown command \"rnu\"","where":{},"suggestions":["run"],"help":["mill run \u003cpipeline.mmd\u003e"],"retryable":false,"cause":null,"docs":"mill explain M1306"}}

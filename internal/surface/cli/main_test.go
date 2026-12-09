@@ -61,39 +61,50 @@ func TestMainRunNoFile(t *testing.T) {
 	}
 }
 
-// pipelineFile writes a pipeline to a temp dir and points the data dir there.
-func pipelineFile(t *testing.T, src string) (file, data string) {
+// pipelineFile writes p.mmd and p.lua to a temp dir, points the data dir
+// there and returns the .mmd path.
+func pipelineFile(t *testing.T, mmd, lua string) (file, data string) {
 	t.Helper()
 	dir := t.TempDir()
 	data = filepath.Join(dir, "data")
 	t.Setenv("MILL_DATA_DIR", data)
-	p := filepath.Join(dir, "p.mill.yaml")
-	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+	p := filepath.Join(dir, "p.mmd")
+	if err := os.WriteFile(p, []byte(mmd), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "p.lua"), []byte(lua), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return p, data
 }
 
+// oneNode is the diagram of a pipeline with one node, a.
+const oneNode = "%% mill: 1\nflowchart TD\n    a\n"
+
+// oneSpec is the spec file of oneNode with a's spec table.
+func oneSpec(spec string) string { return "return { nodes = { a = " + spec + " } }\n" }
+
 func TestMainRunExitCodes(t *testing.T) {
-	ok := "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n"
-	failing := "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 4\"}\n"
-	typo := failing + "  b:\n    uses: sh\n    with: {run: \"echo ${{ nodes.aa.item }}\"}\n"
+	ok := oneSpec(`{ uses = "sh", with = { run = "echo 1" } }`)
+	failing := oneSpec(`{ uses = "sh", with = { run = "exit 4" } }`)
+	typoDiagram := "%% mill: 1\nflowchart TD\n    a --> b\n"
+	typo := `return { nodes = { a = { uses = "sh", with = { run = "exit 4" } }, b = { uses = "sh", with = { run = "echo ${{ nodes.aa.item }}" } } } }`
 	cases := []struct {
-		name, src string
-		args      []string
-		want      int
-		stderr    string
+		name, mmd, lua string
+		args           []string
+		want           int
+		stderr         string
 	}{
-		{"done", ok, nil, 0, "✓"},
-		{"failed", failing, nil, 1, "run dir: "},
-		{"compile error", typo, nil, 5, "error[M3012]"},
-		{"unknown input", ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
-		{"unknown flag", ok, []string{"--nope"}, 5, "error[M1301]"},
-		{"flag typo", ok, []string{"--jsno"}, 5, "did you mean  --json"},
+		{"done", oneNode, ok, nil, 0, "✓"},
+		{"failed", oneNode, failing, nil, 1, "run dir: "},
+		{"compile error", typoDiagram, typo, nil, 5, "error[M3012]"},
+		{"unknown input", oneNode, ok, []string{"--input", "x=1"}, 5, "error[M1303]"},
+		{"unknown flag", oneNode, ok, []string{"--nope"}, 5, "error[M1301]"},
+		{"flag typo", oneNode, ok, []string{"--jsno"}, 5, "did you mean  --json"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			p, _ := pipelineFile(t, c.src)
+			p, _ := pipelineFile(t, c.mmd, c.lua)
 			code, _, stderr := runMain(t, append([]string{"run", p}, c.args...)...)
 			if code != c.want {
 				t.Errorf("exit code = %d, want %d\nstderr:\n%s", code, c.want, stderr)
@@ -134,8 +145,7 @@ func echoOnPath(t *testing.T) {
 // A run that a token budget stopped exits 9 (§17.2); any other cancelled
 // run exits 1.
 func TestMainRunBudgetExit(t *testing.T) {
-	agent := "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with:\n" +
-		"      agent: echo\n      prompt: a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens\n"
+	agent := oneSpec(`{ uses = "agent", with = { agent = "echo", prompt = "a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens" } }`)
 	cases := []struct {
 		name   string
 		args   []string
@@ -153,7 +163,7 @@ func TestMainRunBudgetExit(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			echoOnPath(t)
-			p, _ := pipelineFile(t, agent)
+			p, _ := pipelineFile(t, oneNode, agent)
 			code, _, stderr := runMain(t, append([]string{"run", p}, c.args...)...)
 			if code != c.want {
 				t.Errorf("exit code = %d, want %d\nstderr:\n%s", code, c.want, stderr)
@@ -168,7 +178,7 @@ func TestMainRunBudgetExit(t *testing.T) {
 // --local changes nothing in M1: the same exit codes and error.
 func TestMainRunBudgetExit_Local(t *testing.T) {
 	echoOnPath(t)
-	p, _ := pipelineFile(t, "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with: {agent: echo, prompt: \"a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens\"}\n")
+	p, _ := pipelineFile(t, oneNode, oneSpec(`{ uses = "agent", with = { agent = "echo", prompt = "a prompt that is longer than ten bytes, so the echo agent reports more than ten tokens" } }`))
 	if code, _, stderr := runMain(t, "run", p, "--local", "--budget-tokens", "1k"); code != 0 {
 		t.Fatalf("1k: exit code = %d, want 0\nstderr:\n%s", code, stderr)
 	}
@@ -178,27 +188,27 @@ func TestMainRunBudgetExit_Local(t *testing.T) {
 	}
 }
 
-// examples/budget-stop.mill.yaml stops on its own budget: exit 9.
+// examples/budget-stop.mmd stops on its own budget: exit 9.
 func TestMainRunBudgetStopExample(t *testing.T) {
 	echoOnPath(t)
 	t.Setenv("MILL_DATA_DIR", t.TempDir())
-	code, _, stderr := runMain(t, "run", "../../../examples/budget-stop.mill.yaml", "--local")
+	code, _, stderr := runMain(t, "run", "../../../examples/budget-stop.mmd", "--local")
 	if code != 9 || !strings.Contains(stderr, "M4101") {
 		t.Errorf("exit code = %d, want 9 with M4101\nstderr:\n%s", code, stderr)
 	}
 }
 
 func TestParseRun_Local(t *testing.T) {
-	for _, args := range [][]string{{"--local", "p.mill.yaml"}, {"p.mill.yaml", "--local"}, {"p.mill.yaml", "--input", "a=1", "--local"}} {
+	for _, args := range [][]string{{"--local", "p.mmd"}, {"p.mmd", "--local"}, {"p.mmd", "--input", "a=1", "--local"}} {
 		f, err := parseRun(args)
-		if err != nil || !f.local || f.file != "p.mill.yaml" {
+		if err != nil || !f.local || f.file != "p.mmd" {
 			t.Errorf("parseRun(%v) = %+v, %v; want local and the file", args, f, err)
 		}
 	}
-	if f, err := parseRun([]string{"p.mill.yaml"}); err != nil || f.local {
+	if f, err := parseRun([]string{"p.mmd"}); err != nil || f.local {
 		t.Errorf("without the flag: %+v, %v", f, err)
 	}
-	_, err := parseRun([]string{"p.mill.yaml", "--lokal"})
+	_, err := parseRun([]string{"p.mmd", "--lokal"})
 	e, ok := errs.As(err)
 	if !ok || e.Code != "M1301" || len(e.Suggestions) == 0 || e.Suggestions[0] != "--local" {
 		t.Errorf("--lokal: err = %v, want M1301 suggesting --local", err)
@@ -207,7 +217,7 @@ func TestParseRun_Local(t *testing.T) {
 
 func TestMainRunBudgetJSONRecord(t *testing.T) {
 	echoOnPath(t)
-	p, _ := pipelineFile(t, "mill: 1\nname: spend\nnodes:\n  ask:\n    uses: agent\n    with: {agent: echo, prompt: \"a prompt that is longer than ten bytes\"}\n")
+	p, _ := pipelineFile(t, oneNode, oneSpec(`{ uses = "agent", with = { agent = "echo", prompt = "a prompt that is longer than ten bytes" } }`))
 	code, stdout, _ := runMain(t, "run", p, "--budget-tokens", "10", "--json")
 	if code != 9 {
 		t.Fatalf("exit code = %d, want 9", code)
@@ -225,8 +235,7 @@ func TestMainRunBudgetJSONRecord(t *testing.T) {
 }
 
 func TestMainRunJSONRecordOnFailure(t *testing.T) {
-	failing := "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 4\"}\n"
-	p, _ := pipelineFile(t, failing)
+	p, _ := pipelineFile(t, oneNode, oneSpec(`{ uses = "sh", with = { run = "exit 4" } }`))
 	code, stdout, _ := runMain(t, "run", p, "--json")
 	if code != 1 {
 		t.Fatalf("exit code = %d, want 1", code)
@@ -238,8 +247,8 @@ func TestMainRunJSONRecordOnFailure(t *testing.T) {
 	if err := json.Unmarshal([]byte(stdout), &rec); err != nil {
 		t.Fatalf("stdout is not one JSON record: %v\n%q", err, stdout)
 	}
-	if rec.State != "failed" || len(rec.Run) != 32 || rec.Pipeline != "f" || rec.Dir == "" {
-		t.Errorf("record = %+v, want state failed, a 32-char run id, pipeline f and a dir", rec)
+	if rec.State != "failed" || len(rec.Run) != 32 || rec.Pipeline != "p" || rec.Dir == "" {
+		t.Errorf("record = %+v, want state failed, a 32-char run id, pipeline p and a dir", rec)
 	}
 }
 
@@ -278,11 +287,11 @@ func TestMainExitCodeFollowsClass(t *testing.T) {
 		want int
 		code string
 	}{
-		{[]string{"run", filepath.Join(t.TempDir(), "nope.mill.yaml")}, 2, "M1201"},
+		{[]string{"run", filepath.Join(t.TempDir(), "nope.mmd")}, 2, "M1201"},
 		{[]string{"explain", "M9999"}, 2, "M1310"},
 		{[]string{"rnu"}, 5, "M1306"},
 		{[]string{"run"}, 5, "M1308"},
-		{[]string{"run", "a.yaml", "b.yaml"}, 5, "M1312"},
+		{[]string{"run", "a.mmd", "b.mmd"}, 5, "M1312"},
 	}
 	for _, c := range cases {
 		code, _, stderr := runMain(t, c.args...)
@@ -320,7 +329,7 @@ func TestNoDirectWrites(t *testing.T) {
 // and exits 5 (class user).
 func TestRun_BadSettingExits5(t *testing.T) {
 	t.Setenv("MILL_MAX_CONCURRENT_AGENTS", "0")
-	p, _ := pipelineFile(t, "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	p, _ := pipelineFile(t, oneNode, oneSpec(`{ uses = "sh", with = { run = "echo 1" } }`))
 	code, stdout, stderr := runMain(t, "run", p)
 	if code != 5 || !strings.HasPrefix(stderr, "error[M8002]") || !strings.Contains(stderr, "MILL_MAX_CONCURRENT_AGENTS") {
 		t.Fatalf("exit %d, stderr %q, want 5 and M8002 naming the variable", code, stderr)

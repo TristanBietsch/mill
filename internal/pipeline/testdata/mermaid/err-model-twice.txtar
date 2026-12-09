@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "agent", model = "opus", with = { agent = "claude", model = "haiku", prompt = "hi" } } } }
+-- want --
+error[M3004]: node "a" sets its model twice, in `model` and `with.model`
+   ┌─ p.lua:1:51
+   │
+ 1 │ return { nodes = { a = { uses = "agent", model = "opus", with = { agent = "claude", model = "haiku", prompt = "hi" } } } }
+   │                                                   ^
+  help: keep one  ·  mill explain M3004

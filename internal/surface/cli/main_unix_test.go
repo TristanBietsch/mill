@@ -15,7 +15,7 @@ import (
 // TestMainRunSIGTERM covers SIGTERM (testscript's kill only sends INT and
 // KILL): the run ends cancelled, exit 1.
 func TestMainRunSIGTERM(t *testing.T) {
-	p, data := pipelineFile(t, "mill: 1\nname: z\nnodes:\n  nap:\n    uses: sh\n    with: {run: \"sleep 312\"}\n")
+	p, data := pipelineFile(t, oneNode, oneSpec(`{ uses = "sh", with = { run = "sleep 312" } }`))
 	type result struct {
 		code   int
 		stderr string

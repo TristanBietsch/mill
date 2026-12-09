@@ -1,0 +1,12 @@
+%% mill: 1
+flowchart TD
+    a[A]
+    subgraph outer [Outer]
+        b[B]
+        subgraph inner [Inner]
+            c[C]
+        end
+        b --> c
+    end
+    a --> b
+    a --> c

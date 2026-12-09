@@ -1,6 +1,6 @@
 error[M3030]: port "false" of node "test" is not read by any node
-   ┌─ nightly.mill.yaml:22:3
+   ┌─ nightly.mmd:4:5
    │
-22 │   test:
-   │   ^^^^
-  help: read it with "in: <node>.<port>", or ignore this warning: items sent there are dropped  ·  mill explain M3030
+ 4 │     test{Tests pass?}
+   │     ^^^^
+  help: draw an edge from it, test -->|false| <node>, or ignore this warning: items sent there are dropped  ·  mill explain M3030

@@ -22,13 +22,12 @@ func caretOf(t *testing.T, e *errs.Error) string {
 	return ""
 }
 
-// TestHuman_Caret pins the caret art for spec §29.2's source line. The
-// spec's own art disagrees with itself (col 13, carets at 19); here col 23
+// TestHuman_Caret pins the caret art for spec §29.2's source line: col 25
 // and span 5 put the carets under "plann".
 func TestHuman_Caret(t *testing.T) {
 	e := errs.New("M3012", `unknown node "plann" in expression`).
-		At("review.mill.yaml", 41, 23).WithSpan(5).
-		Src("      show: ${{ nodes.plann.item.plan }}").Suggest("nodes.plan")
+		At(".mill/pipelines/issue-to-pr.lua", 41, 25).WithSpan(5).
+		Src(`      show = "${{ nodes.plann.item.plan }}",`).Suggest("nodes.plan")
 	got := []byte(errs.Human(e) + "\n")
 	path := filepath.Join("testdata", "caret.txt")
 	if *update {
@@ -43,14 +42,14 @@ func TestHuman_Caret(t *testing.T) {
 	if string(got) != string(want) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
-	src, caret := "      show: ${{ nodes.plann.item.plan }}", caretOf(t, e)
+	src, caret := `      show = "${{ nodes.plann.item.plan }}",`, caretOf(t, e)
 	if i := strings.Index(caret, "^"); strings.Index(src, "plann") != i-len("   │ ") || strings.Count(caret, "^") != 5 {
 		t.Errorf("carets not under plann: %q", caret)
 	}
 }
 
 func TestHuman_CaretTab(t *testing.T) {
-	e := errs.New("M3001", "unknown key").At("p.yaml", 3, 3).Src("\t\tx: 1").WithSpan(1)
+	e := errs.New("M3001", "unknown key").At("p.lua", 3, 3).Src("\t\tx = 1").WithSpan(1)
 	if got, want := caretOf(t, e), "   │ \t\t^"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -58,26 +57,26 @@ func TestHuman_CaretTab(t *testing.T) {
 
 func TestHuman_CaretMultibyte(t *testing.T) {
 	// "é" and "日" are 2 and 3 bytes but one terminal column each.
-	src := "é日: ${{ nodes.zz }}"
+	src := `é日 = "${{ nodes.zz }}"`
 	col := strings.Index(src, "zz") + 1
-	e := errs.New("M3012", "unknown node").At("p.yaml", 3, col).Src(src).WithSpan(2)
-	if got, want := caretOf(t, e), "   │ "+strings.Repeat(" ", 14)+"^^"; got != want {
+	e := errs.New("M3012", "unknown node").At("p.lua", 3, col).Src(src).WithSpan(2)
+	if got, want := caretOf(t, e), "   │ "+strings.Repeat(" ", 16)+"^^"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	// A span over multibyte runes counts runes, not bytes.
-	e = errs.New("M3001", "unknown key").At("p.yaml", 3, 1).Src(src).WithSpan(len("é日"))
+	e = errs.New("M3001", "unknown key").At("p.lua", 3, 1).Src(src).WithSpan(len("é日"))
 	if got, want := caretOf(t, e), "   │ ^^"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 }
 
 func TestHuman_CaretPastEnd(t *testing.T) {
-	e := errs.New("M3001", "unknown key").At("p.yaml", 3, 3).Src("  ab").WithSpan(10)
+	e := errs.New("M3001", "unknown key").At("p.lua", 3, 3).Src("  ab").WithSpan(10)
 	if got, want := caretOf(t, e), "   │   ^^"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
 	// A column past the end puts one caret at the end of the line.
-	e = errs.New("M3001", "unknown key").At("p.yaml", 3, 9).Src("  ab").WithSpan(3)
+	e = errs.New("M3001", "unknown key").At("p.lua", 3, 9).Src("  ab").WithSpan(3)
 	if got, want := caretOf(t, e), "   │   "+"  ^"; got != want {
 		t.Errorf("got %q, want %q", got, want)
 	}
@@ -85,9 +84,9 @@ func TestHuman_CaretPastEnd(t *testing.T) {
 
 func TestHuman_NoSourceNoCaret(t *testing.T) {
 	for _, e := range []*errs.Error{
-		errs.New("M3001", "unknown key").At("p.yaml", 3, 3).WithSpan(4),
-		errs.New("M3001", "unknown key").At("p.yaml", 0, 0).Src("  abcd").WithSpan(4),
-		errs.New("M3001", "unknown key").At("p.yaml", 3, 0).Src("  abcd").WithSpan(4),
+		errs.New("M3001", "unknown key").At("p.lua", 3, 3).WithSpan(4),
+		errs.New("M3001", "unknown key").At("p.lua", 0, 0).Src("  abcd").WithSpan(4),
+		errs.New("M3001", "unknown key").At("p.lua", 3, 0).Src("  abcd").WithSpan(4),
 	} {
 		if got := errs.Human(e); strings.Contains(got, "^") {
 			t.Errorf("caret without source or column:\n%s", got)
@@ -96,7 +95,7 @@ func TestHuman_NoSourceNoCaret(t *testing.T) {
 }
 
 func TestWarning_Header(t *testing.T) {
-	e := errs.New("M3030", `port "false" of node "t" is not read by any node`).At("p.yaml", 4, 3).Src("  t:").WithSpan(1)
+	e := errs.New("M3030", `port "false" of node "t" is not read by any node`).At("p.mmd", 4, 5).Src("    t{T?}").WithSpan(1)
 	w, h := errs.Warning(e), errs.Human(e)
 	if !strings.HasPrefix(w, `warning[M3030]: port "false"`) {
 		t.Errorf("header: %s", w)
@@ -107,11 +106,11 @@ func TestWarning_Header(t *testing.T) {
 }
 
 func TestJSON_Span(t *testing.T) {
-	with := string(errs.JSON(errs.New("M3001", "unknown key").At("p.yaml", 3, 3).WithSpan(4)))
+	with := string(errs.JSON(errs.New("M3001", "unknown key").At("p.lua", 3, 3).WithSpan(4)))
 	if !strings.Contains(with, `"col":3,"span":4`) {
 		t.Errorf("span missing: %s", with)
 	}
-	without := string(errs.JSON(errs.New("M3001", "unknown key").At("p.yaml", 3, 3)))
+	without := string(errs.JSON(errs.New("M3001", "unknown key").At("p.lua", 3, 3)))
 	if strings.Contains(without, "span") {
 		t.Errorf("span present when unset: %s", without)
 	}

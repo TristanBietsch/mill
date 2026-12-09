@@ -1,6 +1,2 @@
-error[M1210]: pipeline name "Nightly Sweep" must be kebab-case
-   ┌─ nightly.mill.yaml:2:7
-   │
- 2 │ name: Nightly Sweep
-   │       ^
-  help: use lowercase letters, digits and dashes: nightly-sweep  ·  mill explain M1210
+error[M1210]: pipeline name "Nightly Sweep" must be lowercase kebab-case
+  help: use lowercase letters, digits and dashes, e.g. nightly-sweep  ·  mill explain M1210

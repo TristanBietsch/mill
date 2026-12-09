@@ -1,0 +1,10 @@
+%% mill: 1
+%% The Mermaid demo: a start, a branch, and items out on stdout.
+flowchart TD
+    start([start]) --> gen[make items]
+    gen --> big{n > 1?}
+    big -->|true| keep[keep it]
+    big -->|false| note[note it]
+    keep --> print[print]
+    note --> print
+    print --> done([done])

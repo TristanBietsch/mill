@@ -1,0 +1,7 @@
+error[M3061]: spec "publsh" has no node in the diagram
+   ┌─ nightly.lua:12:5
+   │
+12 │     publsh = { uses = "sh", with = { run = "./publish.sh" } },
+   │     ^^^^^^
+  did you mean  publish
+  help: mill explain M3061

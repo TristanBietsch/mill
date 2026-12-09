@@ -1,1 +1,1 @@
-{"error":{"code":"M3011","class":"user","message":"node \"test\" (check) has no port \"fail\"","where":{"file":"nightly.mill.yaml","line":22,"col":9},"suggestions":[],"help":["in: test.true  ·  in: test.false"],"retryable":false,"cause":null,"docs":"mill explain M3011"}}
+{"error":{"code":"M3011","class":"user","message":"node \"test\" (check) has no port \"fail\"","where":{"file":"nightly.mmd","line":9,"col":10,"span":3},"suggestions":[],"help":["ports: true, false"],"retryable":false,"cause":null,"docs":"mill explain M3011"}}

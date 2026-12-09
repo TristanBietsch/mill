@@ -1,0 +1,6 @@
+error[M3004]: `retry.backoff` is not valid: backoff "exp(2s)": exp takes 2 or 3 arguments, got 1
+   ┌─ testdata/bad/retry_bad_backoff.lua:5:45
+   │
+ 5 │     a = { uses = "sh", retry = { backoff = "exp(2s)" } },
+   │                                             ^
+  help: mill explain M3004

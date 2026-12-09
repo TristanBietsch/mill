@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a{a} -->|out| b[b]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "stdout" },
+  },
+}
+-- want --
+error[M3063]: node "a" is a diamond, but its part "sh" has no branch ports
+   ┌─ p.mmd:3:5
+   │
+ 3 │     a{a} -->|out| b[b]
+   │     ^
+  help: draw it as a[label], or use check, if or assert  ·  mill explain M3063

@@ -1,32 +1,30 @@
 # pipeline
 
-**Path:** `internal/pipeline` + `pipeline/ir`, `pipeline/pipe`, `pipeline/yamledit`, `pipeline/layout` (backend layout, accepted 2026-11-11)  
-**Status:** planned · first built in M0 (subset), M1 (lint), M5 (YAML edits), v0.3 (layout)  
-**Spec v2 path (superseded):** `internal/pipeline`  
-**Depends on:** expr, the errors package  
-**Depended on by:** sched, server, cli, tui
+**Path:** `internal/pipeline`, with `internal/mermaid` (the diagram) and `internal/luaapi` (the spec file). Planned later: `pipeline/pipe`, `pipeline/edit` (quick fixes)  
+**Status:** built for Mermaid pipelines (`CompileMermaid`, `CheckDiagram`, `Unconnected`) on `feat/mermaid-compile`  
+**Depends on:** mermaid, expr, partproto, errs, core/budget, core/retry  
+**Depended on by:** luaapi, engine, parthost, cli (`surface/cli/local`)
 
 ## Purpose
 
-Parses `*.mill.yaml` with positions, lints, infers edges, and compiles to an immutable execution graph. Also surgical YAML edits for `mill node`/`edge` and the editor, and graph layout.
+Checks a pipeline's `.mmd` diagram against its `.lua` spec and compiles the pair into an immutable execution graph. `internal/mermaid` parses and prints the diagram. `internal/luaapi` loads the spec file in the data-only sandbox. `internal/render` draws the graph.
 
 ## Owns
 
-- Parse with line and column for every key.
-- Lint rules and their M-codes (`M2xxx`, `M3xxx`).
-- Edge inference.
+- The checks and their codes (`M2xxx`, `M3xxx`) that need both files: node and spec match, shapes and parts, port labels, orphans, cycles, upstream reads (`M3067`).
+- Edges taken from the diagram as written. There is no edge inference.
 - Compile at a fixed content hash.
-- Comment-preserving edits; layout sidecar read and write.
 
 ## Invariants
 
 - A run executes the pipeline version it started with.
-- A broken pipeline is never saved without `--force`.
+- The diagram is the only source of structure. The spec file never adds nodes or edges.
 
 ## Spec
 
 - [§7 Pipeline format](../../spec/07-pipeline-format.md#7-pipeline-file-format)
-- [§7.4 Edge inference](../../spec/07-pipeline-format.md#74-the-diagram)
+- [§7.4 The diagram](../../spec/07-pipeline-format.md#74-the-diagram)
 - [§7.7 Validation](../../spec/07-pipeline-format.md#77-validation-mill-validate)
+- Contract summary: [../interfaces/pipeline-format.md](../interfaces/pipeline-format.md)
 
-When code exists, rewrite this file from the source: entry points, public surface, internal structure, side effects, tests, gotchas.
+When this module settles, rewrite this file from the source: entry points, public surface, internal structure, side effects, tests, gotchas.

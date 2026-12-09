@@ -1,0 +1,6 @@
+error[M3001]: unknown key "needs"
+   ┌─ testdata/bad/node_key_needs.lua:6:24
+   │
+ 6 │     b = { uses = "sh", needs = { "a" } },
+   │                        ^^^^^
+  help: the diagram (.mmd) holds every edge; draw it there  ·  mill explain M3001

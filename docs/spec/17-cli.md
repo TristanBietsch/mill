@@ -9,12 +9,13 @@ mill pipe '<expr>' [--save name] [--dry-run] [--stdin] [--each]   (1.x)
 mill new <name> [--from template:<id>|pipeline:<p>] [--scope project|user]  # writes <name>.mmd + <name>.lua (§17.8)
 mill ls [--filter expr] [--group by] [--sort by] [--json]
 mill show <pipeline> [--outline]
-mill render <pipeline|file|-> [--width N]   # the diagram as box-drawing text (§17.7)
-mill render <run> [--width N]          # the run's diagram with its node states
-mill validate [<pipeline|file|->...] [--spec <file>] [--json] [--strict] [--fix] [--code Mxxxx --node n]
-                                       # alias: mill lint · --fix: safe fixes only · --spec: the spec file for piped input
+mill render <pipeline|file|-> [--width N] [--no-color]   # the diagram as box-drawing text (§17.7)
+mill render <run> [--width N] [--no-color] [--store dir]   # the run's diagram with its node states
+mill validate <pipeline|file|->... [--spec <file>] [--json] [--strict] [--fix] [--code Mxxxx --node n]
+                                       # alias: mill lint · --fix: safe fixes only · --spec: the spec file to use
+                                       # no argument reads a piped diagram, else M1308; the first error per file
 mill fmt [-w] <file|->                 # canonical form (§7.6); -w rewrites the file
-mill edit <pipeline> [--spec]          # $EDITOR on the .mmd (--spec: the .lua); re-renders on save
+mill edit <pipeline> [--spec]          # $EDITOR on the .mmd (--spec: the .lua); renders when you quit
 mill import <file.mmd> [--spec <file.lua>] [--scope project|user]   # validate, then copy the pair in
 mill export <pipeline> [--dir d]       # write the pair
 mill estimate <pipeline> [--json]      # cost and time per node and per run
@@ -56,7 +57,7 @@ mill setup | doctor | update | uninstall
 mill completion bash|zsh|fish
 ```
 
-`import` and `export` in 1.0 move a `.mmd` + `.lua` pair and nothing else. Bundles (`.millpkg`), gists, n8n, and Mermaid and GitHub Actions export stay in 1.x (M9, v0.6) and are not specified here (§9.9, §9.10, §23.3).
+`import` and `export` in 1.0 move a `.mmd` + `.lua` pair and nothing else. Bundles (`.millpkg`), gists, n8n and GitHub Actions export stay in 1.x (M9, v0.6) and are not specified here (§9.9, §9.10, §23.3).
 
 ### 17.2 Exit codes
 
@@ -171,7 +172,7 @@ Joins get a `◀ joins: a, b` note on the merging node.
 
 **`mill render issue-to-pr`**: the diagram as Unicode box-drawing text, drawn by the renderer in §18.7: a layered layout in the file's direction (`TD` or `LR`), nodes as cards, edges with their port labels. The source already is Mermaid, so there is no SVG or Mermaid output and no browser.
 
-- **Width.** It fits the terminal's width, or 80 columns when stdout is not a terminal. `--width N` sets it.
+- **Width.** `--width N` (20 or more), else the terminal's width, else `$COLUMNS`, else 80.
 - **Big graphs.** On a terminal, a diagram wider or taller than the screen opens in a viewport: arrow keys or `h j k l` pan, `q` or `esc` quits. When stdout is not a terminal, it prints the whole diagram and one line on stderr (`render: 132 columns, wider than 80`).
 - **Input.** A pipeline name, a `.mmd` file, or `-` for stdin (§14.5).
 - **A run.** `mill render issue-to-pr#42` draws the diagram with each node's state from that run (glyph and color, §18.1 rule 8), as it was when the command ran.
@@ -194,14 +195,14 @@ A pipeline is two text files (§7): the `.mmd` diagram and the `.lua` spec. You 
 
 ```sh
 mill new triage                      # .mill/pipelines/triage.mmd + triage.lua, from a template
-mill edit triage                     # $EDITOR on triage.mmd; the diagram re-renders on every save
+mill edit triage                     # $EDITOR on triage.mmd; the diagram renders when you quit
 mill edit triage --spec              # $EDITOR on triage.lua
 mill fmt -w .mill/pipelines/triage.mmd
 mill validate triage && mill render triage
 ```
 
 - **`mill new <name>`** writes a pair that passes `mill validate` (a blank one-node pair, a template with `--from template:<id>`, or a copy of a pipeline with `--from pipeline:<p>`, whose triggers start as `manual`), into the project's pipelines directory (or the user's with `--scope user`, §7.1). It refuses a name that isn't kebab-case (`M1210`) or is taken (`M2205`). There is no wizard and no LLM drafting.
-- **`mill edit <pipeline>`** opens `$EDITOR` on the `.mmd` (`--spec`: the `.lua`). While the editor runs, mill polls the file's modification time and re-renders the diagram in the terminal after every save, with the codes of any problems (§7.8) under it. No file-watching library is involved.
+- **`mill edit <pipeline>`** opens `$EDITOR` on the `.mmd` (`--spec`: the `.lua`). mill draws nothing while the editor runs, because a full-screen editor owns the terminal. When the editor exits, if either file's modification time changed, mill renders the diagram on stderr with the codes of any problems (§7.8) under it. No file-watching library is involved. An editor that cannot start or exits with an error is `M1313` (exit 1); a save made before that stays on disk.
 - **`mill fmt`** prints the `.mmd` in canonical form (§7.6); `-w` rewrites the file. It never touches the `.lua`.
 - **`mill import <file.mmd>`** validates the pair and copies it into the pipelines directory (`--scope`, default `project`). The spec is the `.lua` next to the `.mmd`, or `--spec <file.lua>`. A pair with validation errors, or a name that is taken (`M2205`), is refused and nothing is written. The `.mmd` is written through the canonical printer.
 - **`mill export <pipeline>`** writes the pair to `--dir` (default: the current directory).

@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    t{t} -->|yes| a[a]
+-- p.lua --
+return {
+  nodes = {
+    t = { uses = "check", with = { sh = "true" } },
+    a = { uses = "stdout" },
+  },
+}
+-- want --
+error[M3011]: node "t" (check) has no port "yes"
+   ┌─ p.mmd:3:10
+   │
+ 3 │     t{t} -->|yes| a[a]
+   │          ^^^
+  help: ports: true, false  ·  mill explain M3011

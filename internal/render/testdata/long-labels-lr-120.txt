@@ -1,0 +1,12 @@
+# width=120 canvas=111x11
+                                                                         ┌ publish ──────┐
+                                                                         │internationaliz│
+                                                                       ┌▶│ationlocalizati├┐
+┌ collect_rel… ─┐  ╭ summarize ────╮  ┌ review ───────┐                │ │onpipeline     ││
+│gather the     │  │summarize every│  │◇ does the     ├─ approved_by… ─┘ └───────────────┘│
+│merged pull    ├─▶│change into one├─▶│  summary      │                                   ├▶( finished publi… )
+│requests since…│  │short paragrap…│  │  follow the…  ├─ needs_more_… ─┐ ┌ revise ───────┐│
+└───────────────┘  ╰───────────────╯  └───────────────┘                │ │rewrite the    ││
+                                                                       └▶│paragraphs the ├┘
+                                                                         │reviewer…      │
+                                                                         └───────────────┘

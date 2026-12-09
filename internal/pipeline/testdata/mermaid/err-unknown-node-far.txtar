@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh" },
+    b = { uses = "sh", with = { run = 'echo ${{ nodes["zzzzzz"].item }}' } },
+  },
+}
+-- want --
+error[M3012]: unknown node "zzzzzz" in expression
+   ┌─ p.lua:4:56
+   │
+ 4 │     b = { uses = "sh", with = { run = 'echo ${{ nodes["zzzzzz"].item }}' } },
+   │                                                        ^^^^^^
+  help: known nodes: a, b  ·  mill explain M3012
