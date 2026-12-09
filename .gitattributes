@@ -3,3 +3,6 @@
 # `mill explain` pages into CRLF on the windows CI job (and would embed CRLF in
 # a Windows build). Binary files are detected and left alone.
 * text=auto eol=lf
+
+# CRLF parser fixtures must keep their CR bytes.
+internal/mermaid/testdata/**/*crlf*.mmd -text
