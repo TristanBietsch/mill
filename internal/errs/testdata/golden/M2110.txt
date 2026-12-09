@@ -1,0 +1,6 @@
+error[M2110]: the shape is not closed: expected ']'
+   ┌─ nightly.mmd:4:10
+   │
+ 4 │     fetch[Fetch feeds
+   │          ^
+  help: mill explain M2110

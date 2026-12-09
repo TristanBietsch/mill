@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    ask[ask]
+-- p.lua --
+return {
+  nodes = {
+    ask = { uses = "agent", model = "opus", with = { agent = "claude", prompt = "hi" } },
+  },
+}
+-- want --
+graph p (p.mmd)
+ask 3:5 uses=agent in=[] after=[] source=true model=opus

@@ -1,0 +1,15 @@
+%% mill: 1
+flowchart TD
+    %% a comment
+    fetch[Fetch feeds]
+    sum(Summarize)
+
+    ok{Tests pass?}
+    start([start])
+    start --> fetch --> sum
+    ok -->|true| sum
+    fetch -.-> ok
+
+    subgraph notify [Notify]
+        slack[Slack]
+    end

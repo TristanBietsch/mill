@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { run = "echo" } } } }
+-- want --
+error[M3060]: node "b" has no spec
+   ┌─ p.mmd:3:14
+   │
+ 3 │     a[a] --> b[b]
+   │              ^
+  help: add b = { uses = "…" } to nodes in p.lua  ·  mill explain M3060

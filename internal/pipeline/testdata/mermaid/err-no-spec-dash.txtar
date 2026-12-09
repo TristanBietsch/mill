@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> keep-big[keep]
+-- p.lua --
+return { nodes = { a = { uses = "sh" } } }
+-- want --
+error[M3060]: node "keep-big" has no spec
+   ┌─ p.mmd:3:14
+   │
+ 3 │     a[a] --> keep-big[keep]
+   │              ^^^^^^^^
+  help: add ["keep-big"] = { uses = "…" } to nodes in p.lua  ·  mill explain M3060

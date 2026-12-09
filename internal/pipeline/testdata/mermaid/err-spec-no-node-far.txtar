@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    fetch[fetch]
+-- p.lua --
+return {
+  nodes = {
+    fetch = { uses = "sh", with = { run = "echo" } },
+    summarize = { uses = "sh", with = { run = "echo" } },
+  },
+}
+-- want --
+error[M3061]: spec "summarize" has no node in the diagram
+   ┌─ p.lua:4:5
+   │
+ 4 │     summarize = { uses = "sh", with = { run = "echo" } },
+   │     ^^^^^^^^^
+  help: add the node to the diagram, or remove the spec  ·  mill explain M3061

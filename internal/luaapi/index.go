@@ -11,8 +11,7 @@ import (
 
 // place is where one field of a table constructor is written: its key and
 // the start of its value. A string value's position is where its text
-// starts, after the opening quote or long bracket, as pipeline.Parse records
-// YAML scalars.
+// starts, after the opening quote or long bracket.
 type place struct{ key, val pipeline.Pos }
 
 // index maps a value's path ("nodes.greet.with.run", "with.argv[0]") to

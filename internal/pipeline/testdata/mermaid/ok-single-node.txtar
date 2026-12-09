@@ -1,0 +1,9 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { run = "echo" } } } }
+-- want --
+graph p (p.mmd)
+a 3:5 uses=sh in=[] after=[] source=true

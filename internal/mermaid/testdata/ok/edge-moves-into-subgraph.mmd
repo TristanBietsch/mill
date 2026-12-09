@@ -1,0 +1,10 @@
+%% mill: 1
+flowchart TD
+    subgraph s [S]
+        a[A]
+        b[B]
+    end
+    c[C]
+    %% moved into s
+    a --> b
+    c --> a

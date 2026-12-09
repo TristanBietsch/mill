@@ -1,8 +1,0 @@
-mill: 1
-name: bad
-nodes:
-  a:
-    uses: sh
-    with:
-      plain: x ${{ 1 + }} y
-      quoted: "x ${{ 1 + }} y"

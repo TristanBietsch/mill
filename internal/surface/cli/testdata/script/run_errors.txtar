@@ -1,10 +1,10 @@
 # missing file
-! exec mill run nope.mill.yaml
+! exec mill run nope.mmd
 stderr 'error\[M1201\]'
 ! stdout .
 
 # unknown flag
-! exec mill run ok.mill.yaml --nope
+! exec mill run ok.mmd --nope
 stderr 'error\[M1301\]'
 
 # no file
@@ -12,51 +12,63 @@ stderr 'error\[M1301\]'
 stderr 'error\[M1308\]'
 
 # compile error: positioned
-! exec mill run typo.mill.yaml
+! exec mill run typo.mmd
 stderr 'error\[M3012\]'
 stderr '┌─'
 
+# a diagram with no spec file next to it
+! exec mill run nospec.mmd
+stderr 'error\[M2130\]'
+stderr 'write nospec.lua'
+
 # unknown part
-! exec mill run part.mill.yaml
+! exec mill run part.mmd
 stderr 'error\[M3010\]'
 
 # failing node: run fails, run dir reported, exit 1
-! exec mill run fail.mill.yaml
+! exec mill run fail.mmd
 stderr 'error\[M5201\]'
 stderr 'run dir: '
 ! stdout .
 
 # --store keeps runs out of the data dir
-exec mill run ok.mill.yaml --store $WORK/mystore
+exec mill run ok.mmd --store $WORK/mystore
 exists mystore/runs
 
--- ok.mill.yaml --
-mill: 1
-name: ok
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo 1"}
--- typo.mill.yaml --
-mill: 1
-name: typo
-nodes:
-  plan:
-    uses: sh
-    with: {run: "echo 1"}
-  show:
-    uses: sh
-    with: {run: "echo ${{ nodes.plann.item }}"}
--- part.mill.yaml --
-mill: 1
-name: part
-nodes:
-  a:
-    uses: http
--- fail.mill.yaml --
-mill: 1
-name: fail
-nodes:
-  a:
-    uses: sh
-    with: {run: "exit 3"}
+-- ok.mmd --
+%% mill: 1
+flowchart TD
+    a
+-- ok.lua --
+return {
+  nodes = { a = { uses = "sh", with = { run = "echo 1" } } },
+}
+-- typo.mmd --
+%% mill: 1
+flowchart TD
+    plan --> show
+-- typo.lua --
+return {
+  nodes = {
+    plan = { uses = "sh", with = { run = "echo 1" } },
+    show = { uses = "sh", with = { run = "echo ${{ nodes.plann.item }}" } },
+  },
+}
+-- part.mmd --
+%% mill: 1
+flowchart TD
+    a
+-- part.lua --
+return { nodes = { a = { uses = "http" } } }
+-- nospec.mmd --
+%% mill: 1
+flowchart TD
+    a
+-- fail.mmd --
+%% mill: 1
+flowchart TD
+    a
+-- fail.lua --
+return {
+  nodes = { a = { uses = "sh", with = { run = "exit 3" } } },
+}

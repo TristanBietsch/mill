@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    s([s]) -->|go| a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { run = "cat" } } } }
+-- want --
+error[M3011]: start "s" has no port "go"
+   ┌─ p.mmd:3:12
+   │
+ 3 │     s([s]) -->|go| a[a]
+   │            ^^^
+  help: remove the label  ·  mill explain M3011

@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> mid([mid]) --> b[b]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "sh", with = { run = "cat" } },
+  },
+}
+-- want --
+error[M3064]: stadium "mid" has edges in and out
+   ┌─ p.mmd:3:14
+   │
+ 3 │     a[a] --> mid([mid]) --> b[b]
+   │              ^^^
+  help: a start has only edges out and an end only edges in; draw it as id[label] to make it a node  ·  mill explain M3064

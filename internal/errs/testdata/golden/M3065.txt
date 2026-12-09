@@ -1,0 +1,6 @@
+error[M3065]: subgraph "notify" is a sub-pipeline, which mill cannot run yet
+   ┌─ nightly.mmd:10:5
+   │
+10 │     subgraph notify [Notify]
+   │     ^^^^^^^^
+  help: move its nodes out of the subgraph to run it; validate accepts it  ·  mill explain M3065

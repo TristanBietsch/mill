@@ -1,6 +1,6 @@
-error[M3201]: `nodes` must be a table of named keys, not a list
+error[M3004]: `nodes` must be a table of named keys, not a list
    ┌─ testdata/bad/nodes_not_named.lua:4:11
    │
  4 │   nodes = { "a", "b" },
    │           ^
-  help: mill explain M3201
+  help: mill explain M3004

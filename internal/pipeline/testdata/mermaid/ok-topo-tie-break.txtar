@@ -1,0 +1,23 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    c[c] --> d[d]
+    b[b] --> e[e]
+    a[a] --> c
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh" },
+    b = { uses = "sh" },
+    c = { uses = "sh" },
+    d = { uses = "sh" },
+    e = { uses = "sh" },
+  },
+}
+-- want --
+graph p (p.mmd)
+b 4:5 uses=sh in=[] after=[] source=true
+e 4:14 uses=sh in=[b] after=[b] source=false
+a 5:5 uses=sh in=[] after=[] source=false
+c 3:5 uses=sh in=[a] after=[a] source=false
+d 3:14 uses=sh in=[c] after=[c] source=false

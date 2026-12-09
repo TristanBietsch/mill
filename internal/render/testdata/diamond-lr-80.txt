@@ -1,0 +1,8 @@
+# width=80 canvas=79x7
+                                                       ┌ passed ─────┐
+                            ┌ gate ───────┐         ┌─▶│tests passed ├┐
+           ┌ test ───────┐  │◇ tests pass?├─ true ──┘  └─────────────┘│
+( start )─▶│run tests    ├─▶│             ├─ false ──┐                ├▶( end )
+           └─────────────┘  └─────────────┘          │ ┌ failed ─────┐│
+                                                     └▶│tests failed ├┘
+                                                       └─────────────┘

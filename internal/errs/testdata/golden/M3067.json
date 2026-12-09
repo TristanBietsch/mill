@@ -1,0 +1,1 @@
+{"error":{"code":"M3067","class":"user","message":"node \"notify\" reads nodes.lint, but \"lint\" is not upstream of it in the diagram","where":{"file":"nightly.lua","line":14,"col":60,"span":4},"suggestions":[],"help":["add an order edge: lint -.-\u003e notify"],"retryable":false,"cause":null,"docs":"mill explain M3067"}}

@@ -1,0 +1,12 @@
+# width=120 canvas=107x11
+                                                ┌ matrix ─┐
+                                                │build    │
+                                                │matrix   │
+                                                └────┬────┘
+     ┌───────────┬───────────┬───────────┬───────────┼───────────┬───────────┬───────────┬───────────┐
+     ▼           ▼           ▼           ▼           ▼           ▼           ▼           ▼           ▼
+┌ linux… ─┐ ┌ linux… ─┐ ┌ linux… ─┐ ╭ darwi… ─╮ ╭ darwi… ─╮ ┌ windo… ─┐ ┌ windo… ─┐ ┌ freeb… ─┐ ┌ openb… ─┐
+│build    │ │build    │ │build    │ │build    │ │build    │ │build    │ │build    │ │build    │ │build    │
+│linux    │ │linux    │ │linux 386│ │darwin   │ │darwin   │ │windows  │ │windows  │ │freebsd  │ │openbsd  │
+│amd64    │ │arm64    │ └─────────┘ │amd64    │ │arm64    │ │amd64    │ │arm64    │ │amd64    │ │amd64    │
+└─────────┘ └─────────┘             ╰─────────╯ ╰─────────╯ └─────────┘ └─────────┘ └─────────┘ └─────────┘

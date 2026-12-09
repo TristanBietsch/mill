@@ -1,4 +1,4 @@
--- want: M3201 4:40
+-- want: M3004 4:40
 -- max_tokens is a number or text, not a boolean.
 return {
   pipeline = { budget = { max_tokens = true } },

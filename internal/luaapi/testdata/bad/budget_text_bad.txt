@@ -1,6 +1,6 @@
-error[M3201]: `budget.max_tokens` is not valid: invalid count "lots": want a positive whole number such as 1500
+error[M3004]: `budget.max_tokens` is not valid: invalid count "lots": want a positive whole number such as 1500
    ┌─ testdata/bad/budget_text_bad.lua:4:41
    │
  4 │   pipeline = { budget = { max_tokens = "lots" } },
    │                                         ^
-  help: `budget.max_tokens` is not valid: invalid count "lots": want a positive whole number such as 1500, 500k, 2m or 1_000_000  ·  mill explain M3201
+  help: `budget.max_tokens` is not valid: invalid count "lots": want a positive whole number such as 1500, 500k, 2m or 1_000_000  ·  mill explain M3004

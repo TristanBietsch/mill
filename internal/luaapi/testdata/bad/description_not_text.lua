@@ -1,4 +1,4 @@
--- want: M3201 4:30
+-- want: M3004 4:30
 -- The description is text.
 return {
   pipeline = { description = 42 },

@@ -1,4 +1,4 @@
--- want: M3201 5:53
+-- want: M3004 5:53
 -- Concurrency stops at 1024.
 return {
   nodes = {

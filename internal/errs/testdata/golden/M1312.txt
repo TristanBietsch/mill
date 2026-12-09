@@ -1,2 +1,2 @@
-error[M1312]: unexpected argument "extra.yaml"
+error[M1312]: unexpected argument "extra.mmd"
   help: mill run takes one pipeline file  ·  mill explain M1312

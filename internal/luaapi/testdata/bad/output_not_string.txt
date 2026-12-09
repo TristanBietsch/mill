@@ -1,6 +1,6 @@
-error[M3201]: output "count" must be an expression string, not a number
+error[M3004]: output "count" must be an expression string, not a number
    ┌─ testdata/bad/output_not_string.lua:4:36
    │
  4 │   pipeline = { outputs = { count = 5 } },
    │                                    ^
-  help: mill explain M3201
+  help: mill explain M3004

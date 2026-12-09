@@ -1,0 +1,23 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    t{tests pass?}
+    t -->|true| ok[ok]
+    t -->|false| bad[bad]
+    ok --> say[say]
+    bad --> say
+-- p.lua --
+return {
+  nodes = {
+    t = { uses = "check", with = { sh = "true" } },
+    ok = { uses = "map", with = { expr = "pass" } },
+    bad = { uses = "map", with = { expr = "fail" } },
+    say = { uses = "stdout" },
+  },
+}
+-- want --
+graph p (p.mmd)
+t 3:5 uses=check in=[] after=[] source=true
+ok 4:17 uses=map in=[t.true] after=[t] source=false
+bad 5:18 uses=map in=[t.false] after=[t] source=false
+say 6:12 uses=stdout in=[ok bad] after=[ok bad] source=false

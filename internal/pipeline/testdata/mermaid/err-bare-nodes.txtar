@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { x = "${{ nodes }}" } } } }
+-- want --
+error[M3101]: reference nodes by a literal id (nodes.<id> or nodes["<id>"]) so mill can order steps
+   ┌─ p.lua:1:57
+   │
+ 1 │ return { nodes = { a = { uses = "sh", with = { x = "${{ nodes }}" } } } }
+   │                                                         ^
+  help: mill explain M3101

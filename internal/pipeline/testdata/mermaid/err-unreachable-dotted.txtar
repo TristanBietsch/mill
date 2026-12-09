@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> stop[stop] --> b[b]
+    a -.-> b
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    stop = { uses = "fail" },
+    b = { uses = "sh", with = { run = "cat" } },
+  },
+}
+-- want --
+error[M3024]: node "b" is unreachable: "stop" never emits items
+   ┌─ p.mmd:3:29
+   │
+ 3 │     a[a] --> stop[stop] --> b[b]
+   │                             ^
+  help: connect it after a node that emits items  ·  mill explain M3024

@@ -26,13 +26,24 @@ func buildEchoAgent(t *testing.T) string {
 	return bin
 }
 
-func write(t *testing.T, name, src string) string {
+// write writes name.mmd and name.lua into a new temp dir and returns the
+// .mmd path.
+func write(t *testing.T, name, mmd, lua string) string {
 	t.Helper()
 	p := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+	if err := os.WriteFile(p+".mmd", []byte(mmd), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	return p
+	if err := os.WriteFile(p+".lua", []byte(lua), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p + ".mmd"
+}
+
+// one is a one-node pipeline: node a with the given spec table.
+func one(t *testing.T, name, spec string) string {
+	t.Helper()
+	return write(t, name, "%% mill: 1\nflowchart TD\n    a\n", "return { nodes = { a = "+spec+" } }\n")
 }
 
 func code(t *testing.T, err error) string {
@@ -46,21 +57,14 @@ func code(t *testing.T, err error) string {
 
 func TestLocal_RegistersBuiltins(t *testing.T) {
 	t.Setenv("PATH", buildEchoAgent(t)+string(os.PathListSeparator)+"/usr/bin:/bin") // never a dir that could hold the real claude
-	file := write(t, "all.mill.yaml", `mill: 1
-name: all
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo '\"hi\"'"}
-  b:
-    uses: agent
-    in: [a]
-    with: {agent: echo, prompt: "say hi"}
-  c:
-    uses: stdout
-    in: [b]
-outputs:
-  said: ${{ nodes.b.item }}
+	file := write(t, "all", "%% mill: 1\nflowchart TD\n    a --> b --> c\n", `return {
+  pipeline = { outputs = { said = "${{ nodes.b.item }}" } },
+  nodes = {
+    a = { uses = "sh", with = { run = [[echo '"hi"']] } },
+    b = { uses = "agent", with = { agent = "echo", prompt = "say hi" } },
+    c = { uses = "stdout" },
+  },
+}
 `)
 	var out, prog bytes.Buffer
 	res, err := local.Run(context.Background(), local.Options{
@@ -81,7 +85,7 @@ outputs:
 }
 
 func TestLocal_UnknownPartFailsAtCompile(t *testing.T) {
-	file := write(t, "http.mill.yaml", "mill: 1\nname: h\nnodes:\n  a:\n    uses: http\n")
+	file := one(t, "http", `{ uses = "http" }`)
 	root := t.TempDir()
 	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: root})
 	if code(t, err) != "M3010" {
@@ -96,15 +100,10 @@ func TestLocal_UnknownPartFailsAtCompile(t *testing.T) {
 }
 
 func TestLocal_UnknownInput(t *testing.T) {
-	file := write(t, "in.mill.yaml", `mill: 1
-name: in
-inputs:
-  repo: {type: string}
-  count: {type: number}
-nodes:
-  a:
-    uses: sh
-    with: {run: "echo 1"}
+	file := write(t, "in", "%% mill: 1\nflowchart TD\n    a\n", `return {
+  pipeline = { inputs = { repo = { type = "string" }, count = { type = "number" } } },
+  nodes = { a = { uses = "sh", with = { run = "echo 1" } } },
+}
 `)
 	cases := []struct{ given, help string }{
 		{"rep", "repo"},
@@ -131,7 +130,7 @@ nodes:
 }
 
 func TestLocal_FailedAndCancelled(t *testing.T) {
-	file := write(t, "fail.mill.yaml", "mill: 1\nname: f\nnodes:\n  a:\n    uses: sh\n    with: {run: \"exit 2\"}\n")
+	file := one(t, "fail", `{ uses = "sh", with = { run = "exit 2" } }`)
 	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
 	if err == nil || res.State != "failed" || res.Dir == "" {
 		t.Fatalf("res=%+v err=%v", res, err)
@@ -139,7 +138,7 @@ func TestLocal_FailedAndCancelled(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	slow := write(t, "slow.mill.yaml", "mill: 1\nname: s\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	slow := one(t, "slow", `{ uses = "sh", with = { run = "echo 1" } }`)
 	res, err = local.Run(ctx, local.Options{File: slow, StoreRoot: t.TempDir()})
 	if !errors.Is(err, context.Canceled) || res.State != "cancelled" {
 		t.Fatalf("res=%+v err=%v", res, err)
@@ -147,7 +146,7 @@ func TestLocal_FailedAndCancelled(t *testing.T) {
 }
 
 func TestLocal_MissingFile(t *testing.T) {
-	_, err := local.Run(context.Background(), local.Options{File: "/nonexistent/x.mill.yaml", StoreRoot: t.TempDir()})
+	_, err := local.Run(context.Background(), local.Options{File: "/nonexistent/x.mmd", StoreRoot: t.TempDir()})
 	if code(t, err) != "M1201" {
 		t.Fatalf("err = %v", err)
 	}
@@ -158,9 +157,9 @@ func TestLocal_MissingFile(t *testing.T) {
 func TestLocal_MaxNodesFromEnv(t *testing.T) {
 	t.Setenv("MILL_MAX_CONCURRENT_NODES", "1")
 	log := filepath.Join(t.TempDir(), "log")
-	step := `{run: "echo start >> ` + log + `; sleep 0.3; echo end >> ` + log + `"}`
-	file := write(t, "two.mill.yaml", "mill: 1\nname: two\nnodes:\n  a:\n    uses: sh\n    with: "+step+
-		"\n  b:\n    uses: sh\n    with: "+step+"\n")
+	step := `{ uses = "sh", with = { run = "echo start >> ` + log + `; sleep 0.3; echo end >> ` + log + `" } }`
+	file := write(t, "two", "%% mill: 1\nflowchart TD\n    start([start]) --> a\n    start --> b\n",
+		"return { nodes = { a = "+step+", b = "+step+" } }\n")
 	var prog bytes.Buffer
 	if _, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir(), Progress: &prog}); err != nil {
 		t.Fatalf("Run: %v\n%s", err, prog.String())
@@ -176,7 +175,7 @@ func TestLocal_MaxNodesFromEnv(t *testing.T) {
 
 func TestLocal_BadSettingStopsRun(t *testing.T) {
 	t.Setenv("MILL_MAX_CONCURRENT_AGENTS", "abc")
-	file := write(t, "ok.mill.yaml", "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	file := one(t, "ok", `{ uses = "sh", with = { run = "echo 1" } }`)
 	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
 	if code(t, err) != "M8002" || res.Dir != "" {
 		t.Fatalf("res = %+v err = %v, want M8002 and no run dir", res, err)
@@ -185,7 +184,7 @@ func TestLocal_BadSettingStopsRun(t *testing.T) {
 
 func TestLocal_SettingWarning(t *testing.T) {
 	t.Setenv("MILL_MAX_CONCURENT_AGENTS", "2")
-	file := write(t, "ok.mill.yaml", "mill: 1\nname: ok\nnodes:\n  a:\n    uses: sh\n    with: {run: \"echo 1\"}\n")
+	file := one(t, "ok", `{ uses = "sh", with = { run = "echo 1" } }`)
 	var prog bytes.Buffer
 	if _, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir(), Progress: &prog}); err != nil {
 		t.Fatal(err)
@@ -205,8 +204,7 @@ func TestLogs_ByteFaithful(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The step prints the raw bytes to both streams, then one JSON item.
-	file := write(t, "logs.mill.yaml", "mill: 1\nname: logs\nnodes:\n  a:\n    uses: sh\n    io: text\n    with:\n      run: |\n"+
-		"        cat '"+raw+"' >&2\n        cat '"+raw+"'\n")
+	file := one(t, "logs", `{ uses = "sh", io = "text", with = { run = "cat '`+raw+`' >&2; cat '`+raw+`'" } }`)
 	res, err := local.Run(context.Background(), local.Options{File: file, StoreRoot: t.TempDir()})
 	if err != nil {
 		t.Fatalf("run: %v", err)

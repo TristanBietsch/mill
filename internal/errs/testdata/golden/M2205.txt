@@ -1,0 +1,3 @@
+error[M2205]: pipeline "triage" already exists
+   ┌─ .mill/pipelines/triage.mmd
+  help: pick another name, or delete .mill/pipelines/triage.mmd first  ·  mill explain M2205

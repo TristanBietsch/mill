@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { argv = { "echo", "${{ 1 + }}" } } } } }
+-- want --
+error[M3101]: Syntax error: mismatched input '<EOF>' expecting {'[', '{', '(', '.', '-', '!', 'true', 'false', 'null', NUM_FLOAT, NUM_INT, NUM_UINT, STRING, BYTES, IDENTIFIER}
+   ┌─ p.lua:1:73
+   │
+ 1 │ return { nodes = { a = { uses = "sh", with = { argv = { "echo", "${{ 1 + }}" } } } } }
+   │                                                                         ^
+  help: mill explain M3101

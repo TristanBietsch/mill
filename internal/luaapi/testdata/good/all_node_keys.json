@@ -72,6 +72,10 @@
         "Line": 9,
         "Col": 21
       },
+      "ModelPos": {
+        "Line": 7,
+        "Col": 16
+      },
       "Timeout": "30m0s",
       "Retry": {
         "backoff": "exp(2s, x2, max 5m0s)",

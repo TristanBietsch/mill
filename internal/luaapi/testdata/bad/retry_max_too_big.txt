@@ -1,6 +1,6 @@
-error[M3201]: `retry.max` must be a whole number from 0 to 20
+error[M3004]: `retry.max` must be a whole number from 0 to 20
    ┌─ testdata/bad/retry_max_too_big.lua:5:40
    │
  5 │     a = { uses = "sh", retry = { max = 21 } },
    │                                        ^
-  help: mill explain M3201
+  help: mill explain M3004

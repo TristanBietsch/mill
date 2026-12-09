@@ -1,0 +1,6 @@
+error[M3004]: `retry.max` must be a whole number from 0 to 20
+   ┌─ testdata/bad/retry_max_text.lua:5:41
+   │
+ 5 │     a = { uses = "sh", retry = { max = "two" } },
+   │                                         ^
+  help: mill explain M3004

@@ -1,0 +1,17 @@
+%% mill: 1
+flowchart TD
+    ws[worktree]
+    plan[plan]
+    scope{in scope?}
+    hand-back[comment on the issue]
+    build[implement until green]
+    review[review]
+    pr[draft PR]
+    ping[ping Slack]
+    ws --> plan
+    plan --> scope
+    scope -->|out| build
+    scope -->|else| hand-back
+    build --> review
+    review --> pr
+    pr --> ping

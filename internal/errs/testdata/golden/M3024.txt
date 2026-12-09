@@ -1,0 +1,6 @@
+error[M3024]: node "notify" is unreachable: "stop" never emits items
+   ┌─ nightly.mmd:7:5
+   │
+ 7 │     notify[Notify]
+   │     ^^^^^^
+  help: connect it after a node that emits items  ·  mill explain M3024

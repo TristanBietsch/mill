@@ -1,0 +1,9 @@
+%% mill: 1
+flowchart TD
+    %% before a
+    a[A]
+    %% before b, odd indent
+    b[B]
+    a --> b
+    %% before the edge
+    a -.-> b

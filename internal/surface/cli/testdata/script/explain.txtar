@@ -9,7 +9,7 @@ exec mill explain 6101
 stdout '^M6101  '
 
 # every error names its own page
-! exec mill run nope.mill.yaml
+! exec mill run nope.mmd
 stderr 'mill explain M1201'
 
 # unknown code: suggestion on stderr, nothing on stdout

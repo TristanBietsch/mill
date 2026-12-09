@@ -1,0 +1,6 @@
+error[M3063]: node "test" is a diamond, but its part "sh" has no branch ports
+   ┌─ nightly.mmd:4:5
+   │
+ 4 │     test{Tests pass?}
+   │     ^^^^
+  help: draw it as test[label], or use check, if or assert  ·  mill explain M3063

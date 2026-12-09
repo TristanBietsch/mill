@@ -1,0 +1,6 @@
+error[M3004]: `retry.backoff` must be text such as "exp(2s, x2, max 5m)"
+   ┌─ testdata/bad/retry_backoff_not_text.lua:5:44
+   │
+ 5 │     a = { uses = "sh", retry = { backoff = { 1 } } },
+   │                                            ^
+  help: mill explain M3004

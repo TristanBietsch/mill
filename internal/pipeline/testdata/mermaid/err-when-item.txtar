@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] --> b[b]
+-- p.lua --
+return { nodes = { a = { uses = "sh" }, b = { uses = "sh", when = "${{ item.ok }}" } } }
+-- want --
+error[M3101]: `when` is decided once for the node and cannot read `item`
+   ┌─ p.lua:1:68
+   │
+ 1 │ return { nodes = { a = { uses = "sh" }, b = { uses = "sh", when = "${{ item.ok }}" } } }
+   │                                                                    ^
+  help: use `items`, or a filter node to choose per item  ·  mill explain M3101

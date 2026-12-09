@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", model = "opus", with = { run = "echo" } } } }
+-- want --
+error[M3004]: `model` is for agent nodes; "a" uses "sh"
+   ┌─ p.lua:1:48
+   │
+ 1 │ return { nodes = { a = { uses = "sh", model = "opus", with = { run = "echo" } } } }
+   │                                                ^
+  help: remove model  ·  mill explain M3004

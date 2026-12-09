@@ -1,4 +1,4 @@
--- want: M3201 5:45
+-- want: M3004 5:45
 -- exp takes 2 or 3 arguments.
 return {
   nodes = {

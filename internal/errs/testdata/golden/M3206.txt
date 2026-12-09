@@ -1,0 +1,6 @@
+error[M3206]: part "approve" waits for a person; a pipeline never does
+   ┌─ nightly.lua:9:22
+   │
+ 9 │     gate = { uses = "approve" },
+   │                      ^^^^^^^
+  help: replace it with a handoff  ·  mill explain M3206

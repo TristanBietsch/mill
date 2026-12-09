@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a] -->|err| b[b]
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "echo" } },
+    b = { uses = "stdout" },
+  },
+}
+-- want --
+error[M3011]: node "a" (sh) has no port "err"
+   ┌─ p.mmd:3:10
+   │
+ 3 │     a[a] -->|err| b[b]
+   │          ^^^
+  help: ports: out  ·  mill explain M3011

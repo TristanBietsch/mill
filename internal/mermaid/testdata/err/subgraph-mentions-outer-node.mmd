@@ -1,0 +1,9 @@
+%% mill: 1
+flowchart TD
+    x[X]
+    subgraph s [S]
+        a[A]
+        %% moved out
+        a --> x
+        a --> y[Y]
+    end

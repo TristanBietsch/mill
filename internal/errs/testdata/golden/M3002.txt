@@ -1,6 +1,6 @@
-error[M3002]: node "scan" is missing "uses"
-   ┌─ nightly.mill.yaml:8:3
+error[M3002]: node "scan" is missing required key "uses"
+   ┌─ nightly.lua:8:5
    │
- 8 │   scan:
-   │   ^
-  help: mill explain M3002
+ 8 │     scan = { with = { run = "./scan.sh" } },
+   │     ^
+  help: add uses = "sh", "agent" or "stdout"  ·  mill explain M3002

@@ -3,7 +3,7 @@
 # Ctrl-C cancels the run: the node's whole process group is stopped and the
 # run ends cancelled. The interrupt is sent only once the node is running
 # (it writes a marker file first), not after a fixed wait.
-! exec mill run sleep.mill.yaml &mill&
+! exec mill run sleep.mmd &mill&
 exec sh -c 'i=0; until [ -f started ] || [ $i -ge 600 ]; do sleep 0.1; i=$((i+1)); done; [ -f started ]'
 kill -INT mill
 wait mill
@@ -11,10 +11,11 @@ stderr 'cancelled · '
 ! stderr 'context canceled'
 ! exec pgrep -f 'sleep 311'
 
--- sleep.mill.yaml --
-mill: 1
-name: sleepy
-nodes:
-  nap:
-    uses: sh
-    with: {run: "touch started; sleep 311"}
+-- sleep.mmd --
+%% mill: 1
+flowchart TD
+    nap
+-- sleep.lua --
+return {
+  nodes = { nap = { uses = "sh", with = { run = "touch started; sleep 311" } } },
+}

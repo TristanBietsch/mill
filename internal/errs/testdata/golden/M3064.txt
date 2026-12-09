@@ -1,0 +1,6 @@
+error[M3064]: stadium "done" has edges in and out
+   ┌─ nightly.mmd:6:5
+   │
+ 6 │     done([done])
+   │     ^^^^
+  help: a start has only edges out and an end only edges in; draw it as id[label] to make it a node  ·  mill explain M3064

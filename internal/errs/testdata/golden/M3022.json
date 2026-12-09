@@ -1,0 +1,1 @@
+{"error":{"code":"M3022","class":"user","message":"node \"lint\" has no edges","where":{"file":"nightly.mmd","line":6,"col":5,"span":4},"suggestions":[],"help":["connect it, or delete it"],"retryable":false,"cause":null,"docs":"mill explain M3022"}}

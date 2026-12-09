@@ -1,6 +1,6 @@
-error[M3201]: `timeout` must be a duration above 0 and up to 24h, such as 30s or 2h, not "25h"
+error[M3004]: `timeout` must be a duration above 0 and up to 24h, such as 30s or 2h, not "25h"
    ┌─ testdata/bad/timeout_too_long.lua:5:35
    │
  5 │     a = { uses = "sh", timeout = "25h" },
    │                                   ^
-  help: mill explain M3201
+  help: mill explain M3004

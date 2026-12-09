@@ -41,6 +41,10 @@
         "Line": 0,
         "Col": 0
       },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
+      },
       "Retry": {
         "backoff": "linear(2s, +2s, max 1m0s)",
         "max": 20,

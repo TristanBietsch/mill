@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", concurrency = 2, with = { run = "echo" } } } }
+-- want --
+error[M3004]: `concurrency` needs `mode: each`
+   ┌─ p.lua:1:53
+   │
+ 1 │ return { nodes = { a = { uses = "sh", concurrency = 2, with = { run = "echo" } } } }
+   │                                                     ^
+  help: add mode: each, or remove concurrency  ·  mill explain M3004

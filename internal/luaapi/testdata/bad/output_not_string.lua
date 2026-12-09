@@ -1,4 +1,4 @@
--- want: M3201 4:36
+-- want: M3004 4:36
 -- An output is a CEL expression string.
 return {
   pipeline = { outputs = { count = 5 } },

@@ -1,0 +1,6 @@
+error[M3022]: node "lint" has no edges
+   ┌─ nightly.mmd:6:5
+   │
+ 6 │     lint[Lint]
+   │     ^^^^
+  help: connect it, or delete it  ·  mill explain M3022

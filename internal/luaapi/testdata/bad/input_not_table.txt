@@ -1,6 +1,6 @@
-error[M3201]: `input repo` must be a table of named keys, not a string
+error[M3004]: `input repo` must be a table of named keys, not a string
    ┌─ testdata/bad/input_not_table.lua:4:35
    │
  4 │   pipeline = { inputs = { repo = "string" } },
    │                                   ^
-  help: mill explain M3201
+  help: mill explain M3004

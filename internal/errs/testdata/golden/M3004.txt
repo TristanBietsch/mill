@@ -1,0 +1,6 @@
+error[M3004]: `mode` must be batch or each, not "stream"
+   ┌─ nightly.lua:10:40
+   │
+10 │     triage = { uses = "agent", mode = "stream" },
+   │                                        ^
+  help: mill explain M3004

@@ -1,6 +1,6 @@
 # Examples
 
-Pipelines you can run with `mill run` (in-process; `--local` says so explicitly and keeps that meaning once a daemon exists). Check one without running it with `mill lint <file>`. Each one is also run by `internal/surface/cli/testdata/script/examples.txtar`, so they stay working.
+Pipelines you can run with `mill run` (in-process; `--local` says so explicitly and keeps that meaning once a daemon exists). Each is a pair: `<name>.mmd`, the Mermaid diagram, and `<name>.lua`, the spec of each node (spec §7). Check one without running it with `mill validate <file>`, draw it with `mill render <file>`. Each one is also run by `internal/surface/cli/testdata/script/examples.txtar`, so they stay working.
 
 Build the binary first:
 
@@ -13,8 +13,8 @@ go install ./cmd/mill      # puts mill in $(go env GOPATH)/bin, usually ~/go/bin
 Two `sh` steps and an output.
 
 ```sh
-mill run examples/hello.mill.yaml | jq -r .greeting     # hello, mill
-mill run examples/hello.mill.yaml --json | jq .outputs.greeting
+mill run examples/hello.mmd | jq -r .greeting     # hello, mill
+mill run examples/hello.mmd --json | jq .outputs.greeting
 ```
 
 ## pipe-demo
@@ -22,7 +22,7 @@ mill run examples/hello.mill.yaml --json | jq .outputs.greeting
 Items in on stdin, through `jq`, filtered, out on stdout. mill behaves like any other filter.
 
 ```sh
-printf '{"n":1}\n{"n":2}\n{"n":3}\n' | mill run examples/pipe-demo.mill.yaml --stdin
+printf '{"n":1}\n{"n":2}\n{"n":3}\n' | mill run examples/pipe-demo.mmd --stdin
 # {"n":20}
 # {"n":30}
 ```
@@ -32,9 +32,9 @@ printf '{"n":1}\n{"n":2}\n{"n":3}\n' | mill run examples/pipe-demo.mill.yaml --s
 Runs `govulncheck` on a Go repo, asks an agent to triage the findings, and writes a dated note.
 
 ```sh
-mill run examples/nightly-vuln-sweep-lite.mill.yaml
-mill run examples/nightly-vuln-sweep-lite.mill.yaml --input repo=~/code/app --input notes=~/notes/security
-mill run examples/nightly-vuln-sweep-lite.mill.yaml --input agent=claude/sonnet
+mill run examples/nightly-vuln-sweep-lite.mmd
+mill run examples/nightly-vuln-sweep-lite.mmd --input repo=~/code/app --input notes=~/notes/security
+mill run examples/nightly-vuln-sweep-lite.mmd --input agent=claude/sonnet
 ```
 
 | Input | Default | Meaning |
@@ -48,7 +48,7 @@ It needs `go`, `jq` and a signed-in `claude` on PATH. `govulncheck` runs through
 ### Run it every night from cron
 
 ```cron
-30 3 * * * PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/nightly-vuln-sweep-lite.mill.yaml >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
+30 3 * * * PATH=/opt/homebrew/bin:/usr/local/go/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/nightly-vuln-sweep-lite.mmd >> $HOME/.local/state/mill/vuln-sweep.log 2>&1
 ```
 
 Why the `PATH=` part: cron starts jobs with a minimal PATH (`/usr/bin:/bin`) that doesn't include Homebrew, where `claude` and `jq` usually live, or Go. Without it the run fails with `M6101 claude not found on PATH`. mill passes PATH, HOME and a few locale variables to each step and nothing else, so the PATH you set here is the PATH the steps see.
@@ -60,8 +60,8 @@ Create the log folder once: `mkdir -p ~/.local/state/mill`. Each run also keeps 
 A step that fails twice and is tried again, a step with a deadline, and a token limit for the whole run.
 
 ```sh
-mill run examples/retry-and-budget.mill.yaml
-mill run examples/nightly-vuln-sweep-lite.mill.yaml --budget-tokens 200k
+mill run examples/retry-and-budget.mmd
+mill run examples/nightly-vuln-sweep-lite.mmd --budget-tokens 200k
 ```
 
 - `retry:` says how often (`max`), how long to wait (`backoff`) and for which failures (`on`: `exit:7`, `class:rate_limited`, `code:M6201`). Each try is its own node-run with its own logs (`flaky@1`, `flaky@2`, …). Without `retry:`, mill retries twice, and only failures that are safe to repeat.
@@ -73,7 +73,7 @@ mill run examples/nightly-vuln-sweep-lite.mill.yaml --budget-tokens 200k
 An agent that is rate limited once and answers on the next try, with no `retry:` key.
 
 ```sh
-mill run examples/retry-rate-limit.mill.yaml
+mill run examples/retry-rate-limit.mmd
 ```
 
 - The echo agent fails the first call with `429 rate limit, retry after 1s`. mill reads that as `M6201`, class `rate_limited`, and because the agent is read-only the default policy tries again after at least 1s (`↻` on stderr).
@@ -84,8 +84,8 @@ mill run examples/retry-rate-limit.mill.yaml
 Runs one step once per item, two at a time, and keeps the results in input order.
 
 ```sh
-mill run examples/each-fanout.mill.yaml
-mill run examples/each-fanout.mill.yaml --input 'words=one two'
+mill run examples/each-fanout.mmd
+mill run examples/each-fanout.mmd --input 'words=one two'
 ```
 
 `mode: each` gives every item its own run of the step (its own logs under `logs/shout[0]@1…`), `concurrency` caps how many run at once, and `when` skips a step for the whole run. Steps that do not depend on each other always run at the same time.
@@ -95,8 +95,8 @@ mill run examples/each-fanout.mill.yaml --input 'words=one two'
 Runs a test command and takes one of two branches by its exit code. It shows the parts that need no shell and no agent: `check`, `map`, `exec`, and `in: node.port`.
 
 ```sh
-mill run examples/check-and-branch.mill.yaml --input repo=~/code/app
-mill run examples/check-and-branch.mill.yaml --input repo=. --input 'test=make check'
+mill run examples/check-and-branch.mmd --input repo=~/code/app
+mill run examples/check-and-branch.mmd --input repo=. --input 'test=make check'
 ```
 
 `check` never fails the run because the command failed: it puts one item, `{passed, exit_code, output}`, on its `true` or `false` port. The node that reads the other port is skipped, and so is everything that only reads from it.
@@ -112,8 +112,8 @@ Every step that should receive another step's items needs `in: <step>` unless it
 Fetches two feeds, asks an agent for a short summary, and appends it under a dated heading to `brief.md` in your notes folder.
 
 ```sh
-mill run --local examples/morning-brief-lite.mill.yaml
-mill run --local examples/morning-brief-lite.mill.yaml --input feed_a=https://example.com/feed.xml --input notes=~/notes/daily
+mill run --local examples/morning-brief-lite.mmd
+mill run --local examples/morning-brief-lite.mmd --input feed_a=https://example.com/feed.xml --input notes=~/notes/daily
 ```
 
 | Input | Default | Meaning |
@@ -130,7 +130,7 @@ mill run --local examples/morning-brief-lite.mill.yaml --input feed_a=https://ex
 It needs `curl` and a signed-in `claude` on PATH.
 
 ```cron
-0 7 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/morning-brief-lite.mill.yaml >> $HOME/.local/state/mill/morning-brief.log 2>&1
+0 7 * * * PATH=/opt/homebrew/bin:/usr/bin:/bin $HOME/go/bin/mill run --local $HOME/Documents/personal/dev/mill/examples/morning-brief-lite.mmd >> $HOME/.local/state/mill/morning-brief.log 2>&1
 ```
 
 ## budget-stop
@@ -138,7 +138,7 @@ It needs `curl` and a signed-in `claude` on PATH.
 A run stopped by its token budget: the test agent reports more tokens than `budget.max_tokens: 10` allows, so the run stops with `M4101` and exit code 9.
 
 ```sh
-mill run --local examples/budget-stop.mill.yaml; echo "exit $?"     # exit 9
+mill run --local examples/budget-stop.mmd; echo "exit $?"     # exit 9
 ```
 
 ## cancel
@@ -146,7 +146,7 @@ mill run --local examples/budget-stop.mill.yaml; echo "exit $?"     # exit 9
 The Ctrl-C test fixture: an agent whose child process sleeps (`secs`, default 317) and writes its pid to `pidfile` (default `/tmp/mill-cancel.pid`). Press Ctrl-C: the run ends `cancelled`, and the child is gone too.
 
 ```sh
-mill run --local examples/cancel.mill.yaml --input secs=30
+mill run --local examples/cancel.mmd --input secs=30
 ```
 
 `retry-rate-limit`, `budget-stop` and `cancel` use the echo test agent, so they cost nothing. Put it on PATH first: `go build -o ~/go/bin/mill-echo-agent ./internal/testutil/echoagent`.

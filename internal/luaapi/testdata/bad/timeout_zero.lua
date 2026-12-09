@@ -1,4 +1,4 @@
--- want: M3201 5:35
+-- want: M3004 5:35
 -- A timeout must be above 0.
 return {
   nodes = {

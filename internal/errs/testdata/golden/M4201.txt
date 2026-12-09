@@ -1,2 +1,2 @@
 error[M4201]: node "triage" timed out after 30m0s
-  help: raise it with `timeout:` on the node  ·  mill explain M4201
+  help: raise it with `timeout` on the node  ·  mill explain M4201

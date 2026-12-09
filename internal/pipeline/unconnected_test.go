@@ -5,25 +5,25 @@ import (
 	"testing"
 
 	"github.com/TristanBietsch/mill/internal/errs"
-	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/pipeline"
 )
 
-var branchParts = fakeParts{
-	"sh":     {ID: "sh", Out: []string{"out", "error"}},
-	"if":     {ID: "if", Out: []string{"true", "false"}, PerItem: []string{"cond"}},
-	"check":  {ID: "check", Out: []string{"true", "false"}},
-	"assert": {ID: "assert", Out: []string{"out", "else"}, PerItem: []string{"that"}},
-	"two":    {ID: "two", Out: []string{"out", "error", "extra"}},
-}
-
-func unconnected(t *testing.T, src string) []*errs.Error {
-	t.Helper()
-	env, err := expr.NewEnv()
-	if err != nil {
-		t.Fatal(err)
+// branchParts adds to mmParts a part with an error port and one with a
+// third port.
+var branchParts = func() fakeParts {
+	p := fakeParts{
+		"esh": {ID: "esh", Out: []string{"out", "error"}},
+		"two": {ID: "two", Out: []string{"out", "error", "extra"}},
 	}
-	g, err := pipeline.Compile(parse(t, "mill: 1\nname: t\nnodes:\n"+src), env, branchParts)
+	for k, v := range mmParts {
+		p[k] = v
+	}
+	return p
+}()
+
+func unconnected(t *testing.T, body, lua string) []*errs.Error {
+	t.Helper()
+	g, err := compilePair(t, "p.mmd", []byte(mmHead+body), []byte(lua), branchParts)
 	if err != nil {
 		t.Fatalf("compile: %v", errs.Human(err))
 	}
@@ -31,30 +31,43 @@ func unconnected(t *testing.T, src string) []*errs.Error {
 }
 
 func TestUnconnected_Table(t *testing.T) {
+	const assertRoute = `a = { uses = "assert", with = { that = "true", ["else"] = "route" } }`
 	for _, c := range []struct {
-		name, nodes string
-		want        string // "node.port ..." in order
+		name, body, nodes string
+		outputs           string
+		want              string // "node.port ..." in order
 	}{
-		{"if reads only true", "  t: {uses: if}\n  a: {uses: sh, in: t.true}\n", "t.false"},
-		{"if reads both", "  t: {uses: if}\n  a: {uses: sh, in: t.true}\n  b: {uses: sh, in: t.false}\n", ""},
-		{"nodes.x.items in with", "  t: {uses: if}\n  a: {uses: sh, with: {run: 'echo ${{ nodes.t.items }}'}}\n", ""},
-		{"nodes.x.items in when", "  t: {uses: if}\n  a: {uses: sh, when: '${{ nodes.t.items }}'}\n", ""},
-		{"nodes.x.items in outputs", "  t: {uses: if}\noutputs:\n  o: '${{ nodes.t.items }}'\n", ""},
-		{"nodes.x.items in a nested with list", "  t: {uses: if}\n  a: {uses: sh, with: {env: [{k: '${{ nodes.t.items }}'}]}}\n", ""},
-		{"needs only", "  t: {uses: if}\n  a: {uses: sh, needs: [t]}\n", "t.false t.true"},
-		{"sh error port unread", "  a: {uses: sh}\n", ""},
-		{"error port never warns, others do", "  a: {uses: two}\n", "a.extra a.out"},
-		{"one port part", "  a: {uses: sh}\n  b: {uses: sh, in: a}\n", ""},
-		{"assert else route unread", "  a: {uses: assert, with: {that: 'true', else: route}}\n  b: {uses: sh, in: a}\n", "a.else"},
-		{"assert else route read", "  a: {uses: assert, with: {that: 'true', else: route}}\n  b: {uses: sh, in: a.else}\n  c: {uses: sh, in: a}\n", ""},
-		{"assert else fail", "  a: {uses: assert, with: {that: 'true', else: fail}}\n  b: {uses: sh, in: a}\n", ""},
-		{"assert no else", "  a: {uses: assert, with: {that: 'true'}}\n  b: {uses: sh, in: a}\n", ""},
-		{"assert out unread, else routed and read", "  a: {uses: assert, with: {that: 'true', else: route}}\n  b: {uses: sh, in: a.else}\n", "a.out"},
-		{"check false unread", "  t: {uses: check}\n  a: {uses: sh, in: t.true}\n", "t.false"},
-		{"two nodes sorted by position", "  z: {uses: if}\n  a: {uses: check}\n", "z.false z.true a.false a.true"},
+		{"if reads only true", "    t{t} -->|true| a[a]\n", `t = { uses = "if" }, a = { uses = "sh" }`, "", "t.false"},
+		{"if reads both", "    t{t} -->|true| a[a]\n    t -->|false| b[b]\n",
+			`t = { uses = "if" }, a = { uses = "sh" }, b = { uses = "sh" }`, "", ""},
+		{"nodes.x.items in with", "    s[s] --> a[a]\n    t{t} -.-> a\n",
+			`s = { uses = "sh" }, t = { uses = "if" }, a = { uses = "sh", with = { run = "echo ${{ nodes.t.items }}" } }`, "", ""},
+		{"nodes.x.items in when", "    s[s] --> a[a]\n    t{t} -.-> a\n",
+			`s = { uses = "sh" }, t = { uses = "if" }, a = { uses = "sh", when = "${{ size(nodes.t.items) > 0 }}" }`, "", ""},
+		{"nodes.x.items in outputs", "    t{t}\n", `t = { uses = "if" }`, `o = "${{ nodes.t.items }}"`, ""},
+		{"nodes.x.items in a nested with list", "    s[s] --> a[a]\n    t{t} -.-> a\n",
+			`s = { uses = "sh" }, t = { uses = "if" }, a = { uses = "sh", with = { env = { { k = "${{ nodes.t.items }}" } } } }`, "", ""},
+		{"nodes.x.items in a per-item field", "    s[s] --> a[a]\n    t{t} -.-> a\n",
+			`s = { uses = "sh" }, t = { uses = "if" }, a = { uses = "map", with = { expr = "${{ nodes.t.items }}" } }`, "", ""},
+		{"dotted edge only", "    s[s] --> a[a]\n    t{t} -.-> a\n", `s = { uses = "sh" }, t = { uses = "if" }, a = { uses = "sh" }`, "", "t.false t.true"},
+		{"error port unread", "    a{a}\n", `a = { uses = "esh" }`, "", ""},
+		{"error port never warns, others do", "    a{a}\n", `a = { uses = "two" }`, "", "a.extra a.out"},
+		{"one port part", "    a[a] --> b[b]\n", `a = { uses = "sh" }, b = { uses = "sh" }`, "", ""},
+		{"assert else route unread", "    a{a} -->|out| b[b]\n", assertRoute + `, b = { uses = "sh" }`, "", "a.else"},
+		{"assert else route read", "    a{a} -->|else| b[b]\n    a -->|out| c[c]\n",
+			assertRoute + `, b = { uses = "sh" }, c = { uses = "sh" }`, "", ""},
+		{"assert else fail", "    a{a} -->|out| b[b]\n",
+			`a = { uses = "assert", with = { that = "true", ["else"] = "fail" } }, b = { uses = "sh" }`, "", ""},
+		{"assert no else", "    a{a} -->|out| b[b]\n", `a = { uses = "assert", with = { that = "true" } }, b = { uses = "sh" }`, "", ""},
+		{"assert out unread, else routed and read", "    a{a} -->|else| b[b]\n", assertRoute + `, b = { uses = "sh" }`, "", "a.out"},
+		{"check false unread", "    t{t} -->|true| a[a]\n", `t = { uses = "check" }, a = { uses = "sh" }`, "", "t.false"},
+		// z runs first (a waits for it), but the warnings follow the diagram.
+		{"sorted by position", "    s[s] --> a{a}\n    z{z} -.-> a\n",
+			`s = { uses = "sh" }, a = { uses = "check" }, z = { uses = "if" }`, "", "a.false a.true z.false z.true"},
 	} {
 		var got []string
-		for _, e := range unconnected(t, c.nodes) {
+		lua := "return { pipeline = { outputs = { " + c.outputs + " } }, nodes = { " + c.nodes + " } }"
+		for _, e := range unconnected(t, c.body, lua) {
 			if e.Code != "M3030" {
 				t.Errorf("%s: code %s", c.name, e.Code)
 			}
@@ -67,7 +80,7 @@ func TestUnconnected_Table(t *testing.T) {
 }
 
 func TestUnconnected_Where(t *testing.T) {
-	ws := unconnected(t, "  plan: {uses: if}\n  a: {uses: sh, in: plan.true}\n")
+	ws := unconnected(t, "    plan{plan} -->|true| a[a]\n", `return { nodes = { plan = { uses = "if" }, a = { uses = "sh" } } }`)
 	if len(ws) != 1 {
 		t.Fatalf("got %d warnings", len(ws))
 	}
@@ -76,10 +89,19 @@ func TestUnconnected_Where(t *testing.T) {
 		t.Errorf("message %q class %s", e.Message, e.Class)
 	}
 	w := e.Where
-	if w.File != "t.mill.yaml" || w.Line != 4 || w.Col != 3 || w.Span != 4 || w.Source != "  plan: {uses: if}" {
+	if w.File != "p.mmd" || w.Line != 3 || w.Col != 5 || w.Span != 4 || w.Source != "    plan{plan} -->|true| a[a]" {
 		t.Errorf("where %+v", w)
 	}
-	if got := errs.Warning(e); !strings.HasPrefix(got, "warning[M3030]: ") || !strings.Contains(got, "\n   │   ^^^^\n") {
+	if got := errs.Warning(e); !strings.HasPrefix(got, "warning[M3030]: ") || !strings.Contains(got, "\n   │     ^^^^\n") {
 		t.Errorf("rendering:\n%s", got)
+	}
+}
+
+// A Graph built by hand has no source lines: the warning has none either.
+func TestUnconnected_NoSource(t *testing.T) {
+	g := &pipeline.Graph{File: "x", Nodes: []*pipeline.Node{{ID: "t", Uses: "if", Ports: []string{"true", "false"}, Pos: pipeline.Pos{Line: 9, Col: 1}}}}
+	ws := pipeline.Unconnected(g)
+	if len(ws) != 2 || ws[0].Where.Source != "" {
+		t.Errorf("got %+v", ws)
 	}
 }

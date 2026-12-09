@@ -27,23 +27,37 @@ var codes = []Info{
 	{"M1310", ClassNotFound, "unknown error code"},
 	{"M1311", ClassUser, "stdin line is not valid JSON"},
 	{"M1312", ClassUser, "unexpected argument"},
+	{"M1313", ClassCancelled, "the editor failed"},
 
 	{"M2003", ClassRefused, "cannot read or write a file"},
-	{"M2101", ClassUser, "YAML parse error"},
+	{"M2110", ClassUser, "diagram syntax error"},
+	{"M2111", ClassUser, "diagram feature outside the v1 subset"},
 	{"M2120", ClassUser, "spec file failed in the sandbox"},
+	{"M2130", ClassUser, "the diagram has no spec file"},
+	{"M2205", ClassUser, "the pipeline name is taken"},
+	{"M2302", ClassUser, "the diagram needs a newer mill"},
 
 	{"M3001", ClassUser, "unknown key"},
 	{"M3002", ClassUser, "required key missing"},
+	{"M3004", ClassUser, "invalid setting value"},
 	{"M3010", ClassUser, "unknown part"},
 	{"M3011", ClassUser, "unknown port"},
 	{"M3012", ClassUser, "unknown node in expression"},
 	{"M3013", ClassUser, "unknown input in expression"},
-	{"M3020", ClassUser, "cycle outside a loop"},
-	{"M3021", ClassUser, "ambiguous input"},
+	{"M3020", ClassUser, "cycle in the diagram"},
+	{"M3022", ClassUser, "orphan node"},
+	{"M3024", ClassUser, "unreachable node"},
 	{"M3030", ClassUser, "branch port not connected"},
+	{"M3060", ClassUser, "diagram node has no spec"},
+	{"M3061", ClassUser, "spec has no diagram node"},
+	{"M3062", ClassUser, "edge out of a diamond has no label"},
+	{"M3063", ClassUser, "node shape and part disagree"},
+	{"M3064", ClassUser, "misused start or end node"},
+	{"M3065", ClassUser, "subgraphs cannot run yet"},
+	{"M3067", ClassUser, "expression reads a node that is not upstream"},
 	{"M3101", ClassUser, "expression error"},
 
-	{"M3201", ClassUser, "invalid setting value"},
+	{"M3206", ClassUser, "part waits for a person"},
 
 	{"M4101", ClassBudget, "token budget exceeded"},
 	{"M4201", ClassTimeout, "node timed out"},
@@ -61,6 +75,26 @@ var codes = []Info{
 	{"M6300", ClassAgent, "agent failed"},
 
 	{"M8002", ClassUser, "invalid config setting value"},
+}
+
+// retired maps codes taken out of use to the page `mill explain` shows for
+// them. They stay here so they are never registered again (spec §29.4).
+var retired = map[string]string{
+	"M2101": `M2101  retired: YAML parse error
+
+mill no longer reads YAML pipelines (*.mill.yaml). A pipeline is a diagram,
+<name>.mmd, and a spec file, <name>.lua, next to it.
+
+Fix
+  · diagram syntax errors are M2110; spec file errors are M2120`,
+	"M3021": `M3021  retired: ambiguous input
+
+YAML pipelines guessed a node's input when it had several upstream nodes
+and no in: key. The diagram (.mmd) now draws every edge, so there is
+nothing to guess.
+
+Fix
+  · draw the edges in the diagram: scan --> report, triage --> report`,
 }
 
 var registry = func() map[string]Info {

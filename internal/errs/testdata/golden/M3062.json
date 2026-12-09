@@ -1,0 +1,1 @@
+{"error":{"code":"M3062","class":"user","message":"the edge test --\u003e stop leaves a diamond and has no label","where":{"file":"nightly.mmd","line":9,"col":10,"span":3},"suggestions":[],"help":["label it with a port of test: test --\u003e|true| stop; ports: true, false"],"retryable":false,"cause":null,"docs":"mill explain M3062"}}

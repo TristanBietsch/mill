@@ -1,0 +1,1 @@
+{"error":{"code":"M3004","class":"user","message":"`mode` must be batch or each, not \"stream\"","where":{"file":"nightly.lua","line":10,"col":40},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3004"}}

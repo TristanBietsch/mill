@@ -1,0 +1,19 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    fetch[fetch]
+-- p.lua --
+return {
+  nodes = {
+    fetch = { uses = "sh", with = { run = "echo" } },
+    fetc = { uses = "sh", with = { run = "echo" } },
+  },
+}
+-- want --
+error[M3061]: spec "fetc" has no node in the diagram
+   ┌─ p.lua:4:5
+   │
+ 4 │     fetc = { uses = "sh", with = { run = "echo" } },
+   │     ^^^^
+  did you mean  fetch
+  help: mill explain M3061

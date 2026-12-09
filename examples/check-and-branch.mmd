@@ -1,0 +1,10 @@
+%% mill: 1
+flowchart TD
+    test{tests pass?}
+    passed[passed]
+    failed[failed]
+    say[say]
+    test -->|true| passed
+    test -->|false| failed
+    passed --> say
+    failed --> say

@@ -1,0 +1,5 @@
+# width=80 canvas=78x4
+           ┌ fetch ────┐  ╭ parse ────╮  ┌ transfo… ─┐  ╭ publish ──╮
+           │fetch      │  │parse      │  │transform  │  │publish    │
+( start )─▶│sources    ├─▶│records    ├─▶│rows       ├─▶│report     ├─▶( end )
+           └───────────┘  ╰───────────╯  └───────────┘  ╰───────────╯

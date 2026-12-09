@@ -8,19 +8,17 @@ package local
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
-	"io/fs"
-	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 
 	"github.com/TristanBietsch/mill/internal/clock"
 	"github.com/TristanBietsch/mill/internal/config"
+	"github.com/TristanBietsch/mill/internal/core/event"
 	"github.com/TristanBietsch/mill/internal/engine"
 	"github.com/TristanBietsch/mill/internal/engine/sched"
 	"github.com/TristanBietsch/mill/internal/errs"
-	"github.com/TristanBietsch/mill/internal/expr"
 	"github.com/TristanBietsch/mill/internal/parthost"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/agent"
 	"github.com/TristanBietsch/mill/internal/parts/builtin/cmd"
@@ -40,6 +38,8 @@ type Options struct {
 	Progress  io.Writer         // human progress lines
 	// BudgetTokens, when above zero, overrides the pipeline's budget.max_tokens.
 	BudgetTokens int64
+	// OnEvent sees each event of the run as it is logged (engine.Options).
+	OnEvent func(event.Event)
 }
 
 // Result is the outcome of a run that got as far as creating a run directory.
@@ -70,7 +70,7 @@ func Run(ctx context.Context, o Options) (Result, error) {
 
 	clk := clock.Real{}
 	reg := registry(clk)
-	g, err := compile(o.File, reg)
+	g, p, err := compile(context.WithoutCancel(ctx), o.File, reg) // a cancelled run still gets its run dir
 	if err != nil {
 		return Result{}, err
 	}
@@ -80,8 +80,9 @@ func Run(ctx context.Context, o Options) (Result, error) {
 
 	res := engine.Run(ctx, g, engine.Options{
 		Parts: reg, Clock: clk, StoreRoot: o.StoreRoot, Inputs: o.Inputs,
-		Stdin: o.Stdin, Out: o.Out, Progress: o.Progress, BudgetTokens: o.BudgetTokens,
-		Sched: sched.New(map[string]int{engine.PoolNodes: settings.MaxNodes, engine.PoolAgents: settings.MaxAgents}),
+		Stdin: o.Stdin, Out: o.Out, Progress: o.Progress, BudgetTokens: o.BudgetTokens, OnEvent: o.OnEvent,
+		Freeze: map[string][]byte{filepath.Base(p.Diagram): p.DiagramSrc, filepath.Base(p.Spec): p.SpecSrc},
+		Sched:  sched.New(map[string]int{engine.PoolNodes: settings.MaxNodes, engine.PoolAgents: settings.MaxAgents}),
 	})
 	return Result{
 		RunID: string(res.RunID), Pipeline: g.Name, State: string(res.State), Reason: res.Reason,
@@ -105,28 +106,6 @@ func registry(clk clock.Clock) *parthost.Registry {
 	reg.Register("fail", data.NewFail())
 	reg.Register("noop", data.NewNoop())
 	return reg
-}
-
-// compile reads, parses and compiles file against reg. Run and Lint both go
-// through it, so they report the same error for the same file.
-func compile(file string, reg *parthost.Registry) (*pipeline.Graph, error) {
-	src, err := os.ReadFile(file)
-	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return nil, errs.New("M1201", "pipeline file not found").At(file, 0, 0).
-				WithHelp("mill run <pipeline.mill.yaml>")
-		}
-		return nil, errs.Wrap(err, "M2003", "cannot read pipeline file").At(file, 0, 0)
-	}
-	spec, err := pipeline.Parse(file, src)
-	if err != nil {
-		return nil, err
-	}
-	env, err := expr.NewEnv()
-	if err != nil {
-		return nil, err
-	}
-	return pipeline.Compile(spec, env, reg)
 }
 
 // checkInputs rejects --input names the pipeline does not declare (M1303).

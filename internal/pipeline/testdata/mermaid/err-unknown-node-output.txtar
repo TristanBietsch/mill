@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { pipeline = { outputs = { x = "${{ nodes.b.item }}" } }, nodes = { a = { uses = "sh" } } }
+-- want --
+error[M3012]: unknown node "b" in expression
+   ┌─ p.lua:1:50
+   │
+ 1 │ return { pipeline = { outputs = { x = "${{ nodes.b.item }}" } }, nodes = { a = { uses = "sh" } } }
+   │                                                  ^
+  help: known nodes: a  ·  mill explain M3012

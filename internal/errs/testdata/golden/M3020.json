@@ -1,1 +1,1 @@
-{"error":{"code":"M3020","class":"user","message":"cycle: scan → triage → scan","where":{"file":"nightly.mill.yaml","line":8,"col":3},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3020"}}
+{"error":{"code":"M3020","class":"user","message":"cycle in the diagram: scan → triage → scan","where":{"file":"nightly.mmd","line":8,"col":12,"span":3},"suggestions":[],"help":["remove the edge triage --\u003e scan; repeat work inside one node instead"],"retryable":false,"cause":null,"docs":"mill explain M3020"}}

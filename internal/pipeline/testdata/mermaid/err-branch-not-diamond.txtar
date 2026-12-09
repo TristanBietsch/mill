@@ -1,0 +1,18 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    t[t] -->|true| b[b]
+-- p.lua --
+return {
+  nodes = {
+    t = { uses = "check", with = { sh = "true" } },
+    b = { uses = "stdout" },
+  },
+}
+-- want --
+error[M3063]: node "t" uses "check", a branch part, and must be a diamond
+   ┌─ p.mmd:3:5
+   │
+ 3 │     t[t] -->|true| b[b]
+   │     ^
+  help: draw it as t{label}  ·  mill explain M3063

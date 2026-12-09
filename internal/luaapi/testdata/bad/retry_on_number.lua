@@ -1,4 +1,4 @@
--- want: M3201 5:39
+-- want: M3004 5:39
 -- retry.on is a matcher string or a list of them.
 return {
   nodes = {

@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    s([s]) --> a[a]
+    s -.-> b[b]
+    a --> b
+-- p.lua --
+return {
+  nodes = {
+    a = { uses = "sh", with = { run = "cat" } },
+    b = { uses = "sh", with = { run = "cat" } },
+  },
+}
+-- want --
+error[M3064]: a dotted edge from start "s" orders nothing
+   ┌─ p.mmd:4:7
+   │
+ 4 │     s -.-> b[b]
+   │       ^^^^
+  help: make it solid: s --> b  ·  mill explain M3064

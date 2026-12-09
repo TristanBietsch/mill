@@ -1,1 +1,1 @@
-{"error":{"code":"M3002","class":"user","message":"node \"scan\" is missing \"uses\"","where":{"file":"nightly.mill.yaml","line":8,"col":3},"suggestions":[],"help":[],"retryable":false,"cause":null,"docs":"mill explain M3002"}}
+{"error":{"code":"M3002","class":"user","message":"node \"scan\" is missing required key \"uses\"","where":{"file":"nightly.lua","line":8,"col":5},"suggestions":[],"help":["add uses = \"sh\", \"agent\" or \"stdout\""],"retryable":false,"cause":null,"docs":"mill explain M3002"}}

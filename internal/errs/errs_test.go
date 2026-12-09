@@ -147,14 +147,14 @@ func TestHuman_PlainErrorBecomesInternal(t *testing.T) {
 
 func TestHuman_Position(t *testing.T) {
 	e := errs.New("M3012", `unknown node "plann" in expression`).
-		At("p.mill.yaml", 41, 13).Src("      show: ${{ nodes.plann.item }}").
+		At("p.lua", 41, 15).Src(`      show = "${{ nodes.plann.item }}",`).
 		Suggest("nodes.plan")
 	want := strings.Join([]string{
 		`error[M3012]: unknown node "plann" in expression`,
-		`   ┌─ p.mill.yaml:41:13`,
+		`   ┌─ p.lua:41:15`,
 		`   │`,
-		`41 │       show: ${{ nodes.plann.item }}`,
-		`   │             ^`,
+		`41 │       show = "${{ nodes.plann.item }}",`,
+		`   │               ^`,
 		`  did you mean  nodes.plan`,
 		`  help: mill explain M3012`,
 	}, "\n")
@@ -162,8 +162,8 @@ func TestHuman_Position(t *testing.T) {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 	// One-digit line numbers keep the bar in the same column.
-	one := errs.Human(errs.New("M3001", "unknown key").At("p.yaml", 7, 3).Src("  x: 1"))
-	if !strings.Contains(one, "\n 7 │   x: 1\n") {
+	one := errs.Human(errs.New("M3001", "unknown key").At("p.lua", 7, 3).Src("  x = 1"))
+	if !strings.Contains(one, "\n 7 │   x = 1\n") {
 		t.Errorf("gutter:\n%s", one)
 	}
 }
@@ -217,7 +217,7 @@ type specObject struct {
 
 func TestJSON_ShapeMatchesSpec(t *testing.T) {
 	e := errs.Wrap(errors.New("boom"), "M3012", `unknown node "plann" in expression`).
-		At("p.mill.yaml", 41, 13).InNode("scope").Suggest("nodes.plan.item.plan").WithHelp("mill lint --fix")
+		At("p.lua", 41, 13).InNode("scope").Suggest("nodes.plan.item.plan").WithHelp("mill lint --fix")
 	raw := errs.JSON(e)
 	if bytes.ContainsRune(raw, '\n') {
 		t.Error("JSON is not one line")

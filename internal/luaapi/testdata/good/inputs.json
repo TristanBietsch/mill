@@ -94,6 +94,10 @@
       "ConcurrencyPos": {
         "Line": 0,
         "Col": 0
+      },
+      "ModelPos": {
+        "Line": 0,
+        "Col": 0
       }
     }
   ],

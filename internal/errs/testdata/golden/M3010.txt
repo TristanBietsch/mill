@@ -1,7 +1,7 @@
 error[M3010]: unknown part "sj"
-   ┌─ nightly.mill.yaml:9:11
+   ┌─ nightly.lua:8:22
    │
- 9 │     uses: sj
-   │           ^
+ 8 │     scan = { uses = "sj", with = { run = "./scan.sh" } },
+   │                      ^^
   did you mean  sh
   help: mill explain M3010

@@ -1,4 +1,4 @@
--- want: M3201 5:40
+-- want: M3004 5:40
 -- retry.max stops at 20.
 return {
   nodes = {

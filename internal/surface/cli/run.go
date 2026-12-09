@@ -14,7 +14,9 @@ import (
 
 	"github.com/TristanBietsch/mill/internal/core/budget"
 	"github.com/TristanBietsch/mill/internal/errs"
+	"github.com/TristanBietsch/mill/internal/mermaid"
 	"github.com/TristanBietsch/mill/internal/paths"
+	"github.com/TristanBietsch/mill/internal/render"
 	"github.com/TristanBietsch/mill/internal/surface/cli/core"
 	"github.com/TristanBietsch/mill/internal/surface/cli/local"
 )
@@ -23,11 +25,28 @@ const (
 	exitFailed = 1 // run failed or was cancelled (§17.2)
 	exitBudget = 9 // run stopped by its budget (§17.2)
 
-	runUsage = "mill run <pipeline.mill.yaml> [--input k=v]... [--stdin] [--text] [--json] [--store dir] [--budget-tokens n] [--local]"
+	runUsage = "mill run <pipeline.mmd> [--input k=v]... [--stdin] [--text] [--json] [--store dir] [--budget-tokens n] [--local] [--no-color]"
 )
 
 // runFlagNames backs the did-you-mean for an unknown flag.
-var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store", "--budget-tokens", "--local"}
+var runFlagNames = []string{"--input", "--stdin", "--text", "--json", "--store", "--budget-tokens", "--local", "--no-color"}
+
+// storeRoot is the run store: --store, else the data dir, made absolute.
+func storeRoot(flag string) (string, error) {
+	root := flag
+	if root == "" {
+		var err error
+		if root, err = paths.DataDir(); err != nil {
+			return "", errs.Wrap(err, "M2003", "cannot find the data directory").
+				WithHelp("set MILL_DATA_DIR or pass --store <dir>")
+		}
+	}
+	abs, err := filepath.Abs(root)
+	if err != nil {
+		return "", errs.Wrap(err, "M2003", "cannot resolve the store directory %q", root)
+	}
+	return abs, nil
+}
 
 // runFlags is the parsed `mill run` command line.
 type runFlags struct {
@@ -40,6 +59,8 @@ type runFlags struct {
 	// local is --local. It changes nothing in M1: every run is in-process
 	// (F1); the flag keeps cron lines valid once the daemon is the default.
 	local bool
+	// noColor is --no-color: the live diagram draws without color.
+	noColor bool
 	// budgetTokens is --budget-tokens, 0 when not given.
 	budgetTokens int64
 }
@@ -78,6 +99,8 @@ func parseRun(args []string) (runFlags, error) {
 			f.json = true
 		case "--local":
 			f.local = true
+		case "--no-color":
+			f.noColor = true
 		case "--input":
 			v, err := value(&i, name, inline, hasInline)
 			if err != nil {
@@ -108,9 +131,14 @@ func parseRun(args []string) (runFlags, error) {
 			return f, errs.New("M1301", "unknown flag %q", name).Suggest(errs.Nearest(name, runFlagNames)...).WithHelp(runUsage)
 		}
 	}
-	if f.file == "" {
+	switch f.file {
+	case "":
 		return f, errs.New("M1308", "no pipeline file given").WithHelp(runUsage)
+	case "-": // spec §14.5: stdin carries items, never the pipeline
+		return f, errs.New("M1312", "mill run reads the pipeline from a file; stdin is for items").
+			WithHelp("mill run <pipeline.mmd> --stdin < items.jsonl")
 	}
+	f.file = local.Resolve(f.file)
 	return f, nil
 }
 
@@ -171,23 +199,37 @@ func runCmd(o core.IO, args []string) int {
 			return o.Fail(err)
 		}
 	}
-	root := f.store
-	if root == "" {
-		if root, err = paths.DataDir(); err != nil {
-			return o.Fail(errs.Wrap(err, "M2003", "cannot find the data directory").
-				WithHelp("set MILL_DATA_DIR or pass --store <dir>"))
-		}
-	}
-	if root, err = filepath.Abs(root); err != nil {
-		return o.Fail(errs.Wrap(err, "M2003", "cannot resolve the store directory %q", root))
+	root, err := storeRoot(f.store)
+	if err != nil {
+		return o.Fail(err)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	res, err := local.Run(ctx, local.Options{
+	opts := local.Options{
 		File: f.file, Inputs: f.inputs, Stdin: items, StoreRoot: root,
 		Out: o.Out, Progress: o.Err, BudgetTokens: f.budgetTokens,
-	})
+	}
+	lv := startLive(o, f)
+	if lv != nil {
+		opts.Progress, opts.OnEvent = lv.progress, lv.event
+		if stdoutTTY(o) { // items on the same terminal go above the diagram too
+			opts.Out = lv.items
+		}
+	}
+	stopResize := func() {}
+	if lv != nil {
+		stopResize = onResize(func() {
+			if w, h, ok := stderrSize(o); ok {
+				lv.resize(w, h-1)
+			}
+		})
+	}
+	res, err := local.Run(ctx, opts)
+	stopResize()
+	if lv != nil {
+		lv.flush()
+	}
 
 	if res.RunID == "" { // no run directory: the error decides the exit code
 		return o.Fail(err)
@@ -250,4 +292,45 @@ func printResult(o core.IO, res local.Result, runErr error, asJSON bool) error {
 		return o.Line(res.Outputs)
 	}
 	return nil
+}
+
+// stdoutTTY reports whether stdout is a terminal; tests replace it.
+var stdoutTTY = func(o core.IO) bool {
+	_, ok := terminal(o.Out)
+	return ok
+}
+
+// stderrSize is the size of stderr when it is a terminal; tests replace it.
+var stderrSize = func(o core.IO) (w, h int, ok bool) {
+	fd, ok := terminal(o.Err)
+	if !ok {
+		return 0, 0, false
+	}
+	w, h, err := termSize(fd)
+	return w, h, err == nil && w > 0 && h > 1
+}
+
+// startLive returns the live diagram for a run when stderr is a terminal
+// (spec §17.7): laid out once at the terminal's width, cut to its height.
+// It is nil otherwise, or when the diagram does not parse (the run reports
+// that itself).
+func startLive(o core.IO, f runFlags) *live {
+	w, h, ok := stderrSize(o)
+	if !ok {
+		return nil
+	}
+	src, err := local.ReadDiagram(f.file)
+	if err != nil {
+		return nil
+	}
+	d, err := mermaid.Parse(f.file, src)
+	if err != nil {
+		return nil
+	}
+	g := graphOf(d)
+	lay, err := render.Layout(g, w)
+	if err != nil {
+		return nil
+	}
+	return newLive(o, g, lay, colorOn(o.Err, f.noColor), w, h-1)
 }

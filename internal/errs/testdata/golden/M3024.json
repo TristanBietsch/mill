@@ -1,0 +1,1 @@
+{"error":{"code":"M3024","class":"user","message":"node \"notify\" is unreachable: \"stop\" never emits items","where":{"file":"nightly.mmd","line":7,"col":5,"span":6},"suggestions":[],"help":["connect it after a node that emits items"],"retryable":false,"cause":null,"docs":"mill explain M3024"}}

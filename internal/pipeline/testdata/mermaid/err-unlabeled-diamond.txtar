@@ -1,0 +1,20 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    t{t} -->|true| a[a]
+    t --> b[b]
+-- p.lua --
+return {
+  nodes = {
+    t = { uses = "check", with = { sh = "true" } },
+    a = { uses = "stdout" },
+    b = { uses = "stdout" },
+  },
+}
+-- want --
+error[M3062]: the edge t --> b leaves a diamond and has no label
+   ┌─ p.mmd:4:7
+   │
+ 4 │     t --> b[b]
+   │       ^^^
+  help: label it with a port of t: t -->|true| b; ports: true, false  ·  mill explain M3062

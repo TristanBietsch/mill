@@ -20,7 +20,7 @@ const (
 	codeLua     = "M2120"
 	codeUnknown = "M3001"
 	codeMissing = "M3002"
-	codeValue   = "M3201"
+	codeValue   = "M3004"
 
 	topKeys      = "pipeline, nodes"
 	pipelineKeys = "description, inputs, outputs, budget"
@@ -36,35 +36,12 @@ const (
 	maxSource  = 1 << 20        // largest spec file
 )
 
-// Spec is a loaded node spec file: the `pipeline` settings and one Node per
-// entry in `nodes`. Inputs, Outputs and Nodes are in the order the file
-// writes them; entries the file computes come after, by name.
-type Spec struct {
-	Path        string
-	Description string
-	Inputs      []pipeline.InputDecl
-	Outputs     []pipeline.OutputSpec
-	Budget      budget.Limits // zero when `budget` is absent
-	Nodes       []Node
-}
+// Spec is a loaded node spec file. The type lives in pipeline, which
+// compiles it with the diagram (pipeline.CompileMermaid).
+type Spec = pipeline.SpecFile
 
-// Node is one node's spec (§7.3). With is a plain tree (map[string]any,
-// []any, string, int64, float64, bool); WithPos maps a path in it ("run",
-// "env.HOME", "argv[0]") to where its text starts. Positions of values the
-// file computes are those of the nearest written ancestor.
-type Node struct {
-	ID, Uses, Model, IO string
-	With                map[string]any
-	WithPos             map[string]pipeline.Pos
-	Mode                string // "", "batch" or "each"
-	Concurrency         int    // 0 when unset
-	When                string
-	OnError             string        // "", "fail" or "continue"
-	Retry               *retry.Policy // nil when `retry` is absent
-	Timeout             time.Duration // 0 when `timeout` is absent
-
-	Pos, UsesPos, WhenPos, ConcurrencyPos pipeline.Pos
-}
+// Node is one node's spec (§7.3); see pipeline.NodeDef.
+type Node = pipeline.NodeDef
 
 // Load runs the spec file src in the data-only sandbox with DefaultLimits and
 // checks what it returns. path names the file in diagnostics. Every error is
@@ -176,10 +153,14 @@ func (l *loader) valPos(path string) pipeline.Pos { return l.ix.near(path).val }
 func (l *loader) unknown(path, allowed string) error {
 	k := last(path)
 	help := "allowed here: " + allowed
-	if k == "in" || k == "needs" || k == "edges" {
+	if edgeKey(k) {
 		help = "the diagram (.mmd) holds every edge; draw it there"
 	}
 	e := l.errAt(codeUnknown, "unknown key "+strconv.Quote(k), l.ix.near(path).key, help)
+	if near := errs.Nearest(k, strings.Split(allowed, ", ")); len(near) > 0 && !edgeKey(k) {
+		e = e.Suggest(near...).FixTypo(k, near)
+	}
+	e.Where.Node = nodeOf(path)
 	if at, ok := l.ix.at[path]; ok {
 		span := len(k)
 		if src := l.src(at.key.Line); at.key.Col >= 1 && at.key.Col <= len(src) && src[at.key.Col-1] == '[' {
@@ -190,7 +171,28 @@ func (l *loader) unknown(path, allowed string) error {
 	return e
 }
 
-// value is an M3201 at the value of path. A message over 99 characters is
+// edgeKey is a YAML-era edge key: never a typo of a key close to it ("in"
+// is not "io").
+func edgeKey(k string) bool { return k == "in" || k == "needs" || k == "edges" }
+
+// nodeOf is the node a spec path is under ("nodes.build.retry" → "build"),
+// or "".
+func nodeOf(path string) string {
+	rest, ok := strings.CutPrefix(path, "nodes")
+	switch {
+	case !ok:
+		return ""
+	case strings.HasPrefix(rest, "."):
+		id, _, _ := strings.Cut(rest[1:], ".")
+		return id
+	case strings.HasPrefix(rest, `["`):
+		id, _, _ := strings.Cut(rest[2:], `"]`)
+		return id
+	}
+	return ""
+}
+
+// value is an M3004 at the value of path. A message over 99 characters is
 // cut there and given whole in the help, as pipeline.Parse does.
 func (l *loader) value(path, msg, detail string) error {
 	help := ""
@@ -490,6 +492,7 @@ func (l *loader) node(id string, v any) (Node, error) {
 			n.UsesPos = l.valPos(p)
 			n.Uses, err = l.text(val, p, "uses")
 		case "model":
+			n.ModelPos = l.valPos(p)
 			n.Model, err = l.text(val, p, "model")
 		case "io":
 			n.IO, err = l.text(val, p, "io")

@@ -1,7 +1,7 @@
 error[M3013]: unknown input "rpo" in expression
-   ┌─ nightly.mill.yaml:10:17
+   ┌─ nightly.lua:8:64
    │
-10 │       dir: ${{ inputs.rpo }}
-   │                 ^
+ 8 │     scan = { uses = "sh", with = { run = "./scan.sh ${{ inputs.rpo }}" } },
+   │                                                                ^^^
   did you mean  inputs.repo
   help: mill explain M3013

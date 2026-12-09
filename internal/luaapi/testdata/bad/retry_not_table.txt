@@ -1,6 +1,6 @@
-error[M3201]: `retry` must be a table with max, backoff, on
+error[M3004]: `retry` must be a table with max, backoff, on
    ┌─ testdata/bad/retry_not_table.lua:5:32
    │
  5 │     a = { uses = "sh", retry = 3 },
    │                                ^
-  help: mill explain M3201
+  help: mill explain M3004

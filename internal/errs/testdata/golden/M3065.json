@@ -1,0 +1,1 @@
+{"error":{"code":"M3065","class":"user","message":"subgraph \"notify\" is a sub-pipeline, which mill cannot run yet","where":{"file":"nightly.mmd","line":10,"col":5,"span":8},"suggestions":[],"help":["move its nodes out of the subgraph to run it; validate accepts it"],"retryable":false,"cause":null,"docs":"mill explain M3065"}}

@@ -40,6 +40,10 @@
       "ConcurrencyPos": {
         "Line": 0,
         "Col": 0
+      },
+      "ModelPos": {
+        "Line": 9,
+        "Col": 64
       }
     },
     {
@@ -73,6 +77,10 @@
         "Col": 0
       },
       "ConcurrencyPos": {
+        "Line": 0,
+        "Col": 0
+      },
+      "ModelPos": {
         "Line": 0,
         "Col": 0
       }

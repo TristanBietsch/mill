@@ -1,6 +1,6 @@
-error[M3201]: `retry.on` entry is not valid: matcher "exit:300": exit code "300" must be an integer from 0 to 255
+error[M3004]: `retry.on` entry is not valid: matcher "exit:300": exit code "300" must be an integer from 0 to 255
    ┌─ testdata/bad/retry_bad_on_entry.lua:5:61
    │
  5 │     a = { uses = "sh", retry = { on = { "class:transient", "exit:300" } } },
    │                                                             ^
-  help: mill explain M3201
+  help: mill explain M3004

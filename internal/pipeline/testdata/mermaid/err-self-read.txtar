@@ -1,0 +1,13 @@
+-- p.mmd --
+%% mill: 1
+flowchart TD
+    a[a]
+-- p.lua --
+return { nodes = { a = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } } } }
+-- want --
+error[M3067]: node "a" reads its own items
+   ┌─ p.lua:1:70
+   │
+ 1 │ return { nodes = { a = { uses = "sh", with = { run = "echo ${{ nodes.a.item }}" } } } }
+   │                                                                      ^
+  help: read item or items, the node's input  ·  mill explain M3067
